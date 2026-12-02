@@ -1,0 +1,855 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dev Dialogue — Симулятор IT-співбесід</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+    rel="stylesheet"
+  />
+  <style>
+    :root {
+      --bg: #f7f9fc;
+      --surface: #ffffff;
+      --surface-tint: #edf2fa;
+      --ink: #0f172a;
+      --ink-muted: #475569;
+      --border: #d8e1ee;
+      --accent: #1d4ed8;
+      --accent-hover: #1e40af;
+      --accent-soft: #e0ebff;
+      --ok: #15803d;
+      --ok-soft: #dcfce7;
+    }
+
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      html {
+        scroll-behavior: auto;
+      }
+      * {
+        transition: none !important;
+      }
+    }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      font-size: 16px;
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    a:focus-visible,
+    button:focus-visible,
+    summary:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 3px;
+      border-radius: 6px;
+    }
+
+    .container {
+      width: 100%;
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    /* Header */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: rgba(247, 249, 252, 0.9);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .nav-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 64px;
+      gap: 24px;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 16px;
+      letter-spacing: -0.02em;
+    }
+
+    .brand-mark {
+      width: 28px;
+      height: 28px;
+      border-radius: 7px;
+      background: var(--accent);
+      color: #ffffff;
+      display: grid;
+      place-items: center;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 13px;
+      font-weight: 500;
+    }
+
+    nav {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--ink-muted);
+    }
+
+    nav a:hover {
+      color: var(--ink);
+    }
+
+    .nav-github {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 13px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--surface);
+      color: var(--ink);
+      font-size: 14px;
+      font-weight: 600;
+    }
+
+    .nav-github:hover {
+      border-color: var(--ink);
+    }
+
+    /* Hero */
+    .hero {
+      padding: 72px 0 64px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .hero-grid {
+      display: grid;
+      grid-template-columns: 1.05fr 0.95fr;
+      gap: 48px;
+      align-items: center;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: clamp(2.1rem, 4vw, 3.15rem);
+      line-height: 1.1;
+      letter-spacing: -0.035em;
+      font-weight: 800;
+    }
+
+    .hero-lead {
+      margin: 20px 0 0;
+      max-width: 52ch;
+      font-size: 17px;
+      color: var(--ink-muted);
+    }
+
+    .actions {
+      margin-top: 28px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+    }
+
+    .btn-primary {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 13px 22px;
+      border-radius: 10px;
+      background: var(--accent);
+      color: #ffffff;
+      font-size: 15px;
+      font-weight: 600;
+      transition: background 0.15s ease;
+    }
+
+    .btn-primary:hover {
+      background: var(--accent-hover);
+    }
+
+    .btn-secondary {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 13px 20px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink);
+      font-size: 15px;
+      font-weight: 600;
+      transition: border-color 0.15s ease;
+    }
+
+    .btn-secondary:hover {
+      border-color: var(--ink-muted);
+    }
+
+    .release-note {
+      margin-top: 14px;
+      font-size: 13px;
+      color: var(--ink-muted);
+    }
+
+    .mono {
+      font-family: 'JetBrains Mono', ui-monospace, monospace;
+      font-size: 0.9em;
+    }
+
+    /* Desktop App Preview Window */
+    .app-window {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      overflow: hidden;
+    }
+
+    .window-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 11px 16px;
+      background: var(--surface-tint);
+      border-bottom: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--ink-muted);
+    }
+
+    .window-dots {
+      display: flex;
+      gap: 6px;
+    }
+
+    .window-dots span {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: #c4d0e2;
+    }
+
+    .window-body {
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .msg {
+      padding: 13px 15px;
+      border-radius: 10px;
+      font-size: 14px;
+      line-height: 1.55;
+    }
+
+    .msg-ai {
+      background: var(--bg);
+      border: 1px solid var(--border);
+    }
+
+    .msg-user {
+      background: var(--accent-soft);
+      color: #102a63;
+      margin-left: 24px;
+    }
+
+    .msg-who {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+      margin-bottom: 4px;
+      color: var(--ink-muted);
+    }
+
+    .score-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 14px;
+      border-radius: 10px;
+      background: var(--ok-soft);
+      color: #14532d;
+      font-size: 13px;
+    }
+
+    .score-value {
+      font-weight: 700;
+      font-size: 15px;
+      white-space: nowrap;
+    }
+
+    /* Sections */
+    section.block {
+      padding: 64px 0;
+      border-bottom: 1px solid var(--border);
+    }
+
+    section.block:last-of-type {
+      border-bottom: none;
+    }
+
+    h2 {
+      margin: 0 0 12px;
+      font-size: clamp(1.5rem, 2.6vw, 2rem);
+      letter-spacing: -0.025em;
+      font-weight: 700;
+    }
+
+    .section-intro {
+      margin: 0 0 36px;
+      max-width: 60ch;
+      color: var(--ink-muted);
+    }
+
+    /* Problem -> Solution table-like rows */
+    .problem-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      border-top: 1px solid var(--border);
+      border-left: 1px solid var(--border);
+      background: var(--surface);
+      border-radius: 12px;
+      overflow: hidden;
+    }
+
+    .problem-cell {
+      padding: 24px;
+      border-right: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .problem-cell h3 {
+      margin: 0 0 8px;
+      font-size: 16px;
+      font-weight: 700;
+    }
+
+    .problem-cell p {
+      margin: 0;
+      font-size: 14px;
+      color: var(--ink-muted);
+    }
+
+    /* Download & Setup Steps */
+    .install-layout {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 32px;
+      align-items: start;
+    }
+
+    .download-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 28px;
+    }
+
+    .download-box h3 {
+      margin: 0 0 8px;
+      font-size: 18px;
+    }
+
+    .download-box p {
+      margin: 0 0 20px;
+      font-size: 14px;
+      color: var(--ink-muted);
+    }
+
+    .alt-links {
+      margin-top: 18px;
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      font-size: 13px;
+      color: var(--ink-muted);
+    }
+
+    .alt-links a {
+      color: var(--accent);
+      font-weight: 500;
+    }
+
+    .alt-links a:hover {
+      text-decoration: underline;
+    }
+
+    .steps {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .steps li {
+      display: grid;
+      grid-template-columns: 32px 1fr;
+      gap: 14px;
+      align-items: start;
+    }
+
+    .step-num {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      background: var(--surface-tint);
+      border: 1px solid var(--border);
+      color: var(--accent);
+      font-weight: 700;
+      font-size: 14px;
+      display: grid;
+      place-items: center;
+    }
+
+    .steps strong {
+      display: block;
+      font-size: 15px;
+      margin-bottom: 3px;
+    }
+
+    .steps span {
+      font-size: 14px;
+      color: var(--ink-muted);
+    }
+
+    /* FAQ */
+    .faq-list {
+      max-width: 740px;
+      border-top: 1px solid var(--border);
+    }
+
+    details {
+      border-bottom: 1px solid var(--border);
+      padding: 18px 0;
+    }
+
+    summary {
+      cursor: pointer;
+      list-style: none;
+      font-weight: 600;
+      font-size: 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+    }
+
+    summary::-webkit-details-marker {
+      display: none;
+    }
+
+    summary::after {
+      content: '+';
+      font-size: 20px;
+      font-weight: 400;
+      color: var(--accent);
+    }
+
+    details[open] summary::after {
+      content: '−';
+    }
+
+    details p {
+      margin: 12px 0 0;
+      font-size: 15px;
+      color: var(--ink-muted);
+      max-width: 66ch;
+    }
+
+    /* Team & Contacts */
+    .team-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 20px;
+    }
+
+    .person {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px;
+    }
+
+    .person-name {
+      font-weight: 700;
+      font-size: 16px;
+    }
+
+    .person-role {
+      font-size: 13px;
+      color: var(--ink-muted);
+      margin-top: 2px;
+    }
+
+    .person-links {
+      margin-top: 14px;
+      display: flex;
+      gap: 14px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--accent);
+    }
+
+    .person-links a:hover {
+      text-decoration: underline;
+    }
+
+    /* Footer */
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 28px 0;
+      font-size: 13px;
+      color: var(--ink-muted);
+    }
+
+    .footer-inner {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .footer-links {
+      display: flex;
+      gap: 20px;
+    }
+
+    .footer-links a:hover {
+      color: var(--ink);
+    }
+
+    @media (max-width: 860px) {
+      .hero-grid,
+      .install-layout,
+      .problem-grid,
+      .team-grid {
+        grid-template-columns: 1fr;
+      }
+
+      nav {
+        display: none;
+      }
+
+      .hero {
+        padding: 48px 0;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container nav-bar">
+      <a href="#top" class="brand">
+        <span class="brand-mark">&gt;_</span>
+        <span>Dev Dialogue</span>
+      </a>
+
+      <nav aria-label="Навігація по сторінці">
+        <a href="#about">Про проєкт</a>
+        <a href="#download">Завантаження</a>
+        <a href="#faq">Питання</a>
+        <a href="#team">Контакти</a>
+      </nav>
+
+      <a
+        href="https://github.com/iberikofer/dev-dialogue"
+        target="_blank"
+        rel="noopener noreferrer"
+        class="nav-github"
+      >
+        GitHub
+      </a>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="container hero-grid">
+        <div>
+          <h1>Практика технічних співбесід без стресу та платних підписок</h1>
+          <p class="hero-lead">
+            Dev Dialogue — відкрита настільна програма для Windows, яка проводить реалістичні
+            IT-співбесіди голосом або текстом, оцінює відповіді та формує план підготовки.
+          </p>
+
+          <div class="actions">
+            <a
+              href="https://github.com/iberikofer/dev-dialogue/releases/latest/download/DevDialogue-Setup-x64.exe"
+              class="btn-primary"
+            >
+              Завантажити для Windows
+            </a>
+            <a
+              href="https://github.com/iberikofer/dev-dialogue"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="btn-secondary"
+            >
+              Вихідний код на GitHub
+            </a>
+          </div>
+
+          <p class="release-note">
+            Останній білд завжди береться з GitHub Releases:
+            <span class="mono">DevDialogue-Setup-x64.exe</span> (Windows 10 / 11, 64-bit).
+          </p>
+        </div>
+
+        <div class="app-window" aria-label="Приклад інтерфейсу співбесіди">
+          <div class="window-bar">
+            <div class="window-dots" aria-hidden="true">
+              <span></span><span></span><span></span>
+            </div>
+            <span class="mono">Backend (C# / .NET) — Junior</span>
+          </div>
+          <div class="window-body">
+            <div class="msg msg-ai">
+              <span class="msg-who">Інтерв'юер</span>
+              Чим відрізняється <span class="mono">AsNoTracking()</span> від звичайного запиту в
+              Entity Framework Core і коли його варто вмикати?
+            </div>
+            <div class="msg msg-user">
+              <span class="msg-who">Ваша відповідь</span>
+              Він вимикає Change Tracker у DbContext. Запити на читання працюють швидше і споживають
+              менше пам'яті, але змінені сутності не збережуться автоматично.
+            </div>
+            <div class="score-strip">
+              <span>Точно вказано вплив на пам'ять та сценарій read-only.</span>
+              <span class="score-value">92 / 100</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="about" class="block">
+      <div class="container">
+        <h2>Які проблеми вирішує Dev Dialogue</h2>
+        <p class="section-intro">
+          Створено студентами ВНТУ (ІПЗ ФІТКІ) для підготовки до реальних співбесід за напрямками
+          Frontend, Backend, DevOps, QA та PM.
+        </p>
+
+        <div class="problem-grid">
+          <div class="problem-cell">
+            <h3>Немає з ким потренуватись</h3>
+            <p>
+              Не потрібно шукати ментора чи чекати мок-інтерв'ю. Запускаєте сесію українською або
+              англійською у зручний час.
+            </p>
+          </div>
+          <div class="problem-cell">
+            <h3>Працює навіть без інтернету</h3>
+            <p>
+              Вбудований офлайн-рушій дозволяє проходити базові співбесіди локально, або підключити
+              хмарну LLM (Groq, OpenRouter) за бажанням.
+            </p>
+          </div>
+          <div class="problem-cell">
+            <h3>Чіткий розбір помилок</h3>
+            <p>
+              Після діалогу програма не просто ставить бал, а показує прогалини у відповідях і теми,
+              які варто повторити.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="download" class="block">
+      <div class="container">
+        <h2>Завантаження та запуск</h2>
+        <p class="section-intro">
+          Усі бібліотеки Qt 6, розпізнавання голосу та інтерфейс вже запаковані в один інсталятор.
+          Встановлювати додаткові SDK не потрібно.
+        </p>
+
+        <div class="install-layout">
+          <div class="download-box">
+            <h3>Остання версія для Windows</h3>
+            <p>
+              Автоматична збірка з гілки <span class="mono">main</span>. Посилання завжди веде на
+              найсвіжіший реліз.
+            </p>
+            <a
+              href="https://github.com/iberikofer/dev-dialogue/releases/latest/download/DevDialogue-Setup-x64.exe"
+              class="btn-primary"
+            >
+              Завантажити DevDialogue-Setup-x64.exe
+            </a>
+
+            <div class="alt-links">
+              <a
+                href="https://github.com/iberikofer/dev-dialogue/releases/latest"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Переглянути всі файли релізу та легкий Bootstrapper (2 МБ)
+              </a>
+              <a
+                href="https://github.com/iberikofer/dev-dialogue"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Зібрати вручну з вихідного коду на GitHub
+              </a>
+            </div>
+          </div>
+
+          <ol class="steps">
+            <li>
+              <span class="step-num">1</span>
+              <div>
+                <strong>Завантажте інсталятор</strong>
+                <span>Натисніть кнопку зліва, щоб отримати актуальний <span class="mono">.exe</span> файл.</span>
+              </div>
+            </li>
+            <li>
+              <span class="step-num">2</span>
+              <div>
+                <strong>Пройдіть встановлення</strong>
+                <span>
+                  Якщо Windows SmartScreen покаже попередження про невідомого видавця, оберіть
+                  «Докладніше» і «Виконати в будь-якому разі».
+                </span>
+              </div>
+            </li>
+            <li>
+              <span class="step-num">3</span>
+              <div>
+                <strong>Оберіть трек і почніть діалог</strong>
+                <span>
+                  Відкрийте Dev Dialogue з робочого столу, виберіть напрямок, рівень та режим
+                  (офлайн або хмарний AI).
+                </span>
+              </div>
+            </li>
+          </ol>
+        </div>
+      </div>
+    </section>
+
+    <section id="faq" class="block">
+      <div class="container">
+        <h2>Часті питання</h2>
+        <div class="faq-list">
+          <details open>
+            <summary>Чи програма безкоштовна?</summary>
+            <p>
+              Так, Dev Dialogue — повністю безкоштовний проєкт із відкритим вихідним кодом на GitHub.
+            </p>
+          </details>
+          <details>
+            <summary>Чи потрібен API-ключ для роботи?</summary>
+            <p>
+              Ні. Програма запускається в офлайн-режимі одразу після встановлення. За бажанням у
+              налаштуваннях можна додати власний ключ Groq або OpenRouter.
+            </p>
+          </details>
+          <details>
+            <summary>Де зберігається історія моїх співбесід?</summary>
+            <p>
+              Локально на вашому комп'ютері в зашифрованій базі даних SQLite (AES-256) або на
+              підключеному сервері, якщо ви активуєте синхронізацію.
+            </p>
+          </details>
+          <details>
+            <summary>Як повідомити про помилку або запропонувати ідею?</summary>
+            <p>
+              Створіть Issue у нашому GitHub-репозиторії або напишіть розробникам напряму через
+              контакти нижче.
+            </p>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <section id="team" class="block">
+      <div class="container">
+        <h2>Творці та контакти</h2>
+        <p class="section-intro">
+          Команда студентів Вінницького національного технічного університету (ІПЗ ФІТКІ).
+        </p>
+
+        <div class="team-grid">
+          <div class="person">
+            <div class="person-name">Ім'я Розробника 1</div>
+            <div class="person-role">Desktop (Qt6 / C++20) та архітектура</div>
+            <div class="person-links">
+              <a href="https://github.com/iberikofer" target="_blank" rel="noopener noreferrer">GitHub</a>
+              <a href="mailto:team@example.com">Email</a>
+              <a href="https://t.me/username" target="_blank" rel="noopener noreferrer">Telegram</a>
+            </div>
+          </div>
+
+          <div class="person">
+            <div class="person-name">Ім'я Розробника 2</div>
+            <div class="person-role">Backend (.NET 9), AI та бази даних</div>
+            <div class="person-links">
+              <a href="https://github.com/iberikofer/dev-dialogue" target="_blank" rel="noopener noreferrer">GitHub</a>
+              <a href="mailto:team@example.com">Email</a>
+              <a href="https://t.me/username" target="_blank" rel="noopener noreferrer">Telegram</a>
+            </div>
+          </div>
+
+          <div class="person">
+            <div class="person-name">Ім'я Розробника 3</div>
+            <div class="person-role">Дизайн інтерфейсу, 3D-аватар та веб</div>
+            <div class="person-links">
+              <a href="https://github.com/iberikofer/dev-dialogue" target="_blank" rel="noopener noreferrer">GitHub</a>
+              <a href="mailto:team@example.com">Email</a>
+              <a href="https://t.me/username" target="_blank" rel="noopener noreferrer">Telegram</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-inner">
+      <span>Dev Dialogue — проєкт для студентської олімпіади ВНТУ (ІПЗ ФІТКІ).</span>
+      <div class="footer-links">
+        <a href="https://github.com/iberikofer/dev-dialogue" target="_blank" rel="noopener noreferrer">Репозиторій</a>
+        <a href="https://github.com/iberikofer/dev-dialogue/releases/latest" target="_blank" rel="noopener noreferrer">Релізи</a>
+        <a href="https://github.com/iberikofer/dev-dialogue/issues" target="_blank" rel="noopener noreferrer">Issues</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

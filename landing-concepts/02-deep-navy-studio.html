@@ -1,0 +1,748 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dev Dialogue — AI-симулятор співбесід</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <style>
+    :root {
+      --bg: #0b1220;
+      --surface: #111c30;
+      --surface-raised: #172540;
+      --border: #243554;
+      --ink: #eef4fc;
+      --ink-muted: #93a7c8;
+      --accent: #38bdf8;
+      --accent-hover: #7dd3fc;
+      --accent-ink: #071324;
+    }
+
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      html {
+        scroll-behavior: auto;
+      }
+      * {
+        transition: none !important;
+      }
+    }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      font-size: 16px;
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    h1,
+    h2,
+    h3,
+    .brand {
+      font-family: 'Space Grotesk', sans-serif;
+    }
+
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    a:focus-visible,
+    button:focus-visible,
+    summary:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 3px;
+      border-radius: 6px;
+    }
+
+    .wrap {
+      width: 100%;
+      max-width: 980px;
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    /* Header */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: rgba(11, 18, 32, 0.88);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .header-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 64px;
+    }
+
+    .brand {
+      font-weight: 700;
+      font-size: 18px;
+      letter-spacing: -0.02em;
+    }
+
+    nav {
+      display: flex;
+      gap: 24px;
+      font-size: 14px;
+      color: var(--ink-muted);
+    }
+
+    nav a:hover {
+      color: var(--ink);
+    }
+
+    /* Hero */
+    .hero {
+      padding: 84px 0 56px;
+      text-align: center;
+    }
+
+    .hero h1 {
+      margin: 0 auto;
+      max-width: 18ch;
+      font-size: clamp(2.3rem, 5vw, 3.6rem);
+      line-height: 1.06;
+      letter-spacing: -0.03em;
+    }
+
+    .hero p {
+      margin: 22px auto 0;
+      max-width: 56ch;
+      font-size: 17px;
+      color: var(--ink-muted);
+    }
+
+    .cta-row {
+      margin-top: 32px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 12px;
+    }
+
+    .btn-main {
+      display: inline-flex;
+      align-items: center;
+      padding: 13px 24px;
+      border-radius: 999px;
+      background: var(--accent);
+      color: var(--accent-ink);
+      font-weight: 600;
+      font-size: 15px;
+      transition: background 0.15s ease;
+    }
+
+    .btn-main:hover {
+      background: var(--accent-hover);
+    }
+
+    .btn-ghost {
+      display: inline-flex;
+      align-items: center;
+      padding: 13px 22px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink);
+      font-weight: 500;
+      font-size: 15px;
+      transition: border-color 0.15s ease;
+    }
+
+    .btn-ghost:hover {
+      border-color: var(--accent);
+    }
+
+    /* Interactive Demo Panel (single focal point) */
+    .demo-panel {
+      margin: 52px auto 0;
+      text-align: left;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      overflow: hidden;
+    }
+
+    .demo-tabs {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      padding: 12px 18px;
+      background: var(--surface-raised);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .tab-group {
+      display: flex;
+      gap: 6px;
+    }
+
+    .tab-btn {
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--ink-muted);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 500;
+      padding: 6px 12px;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+
+    .tab-btn[aria-selected='true'] {
+      background: var(--bg);
+      border-color: var(--border);
+      color: var(--accent);
+    }
+
+    .demo-level {
+      font-size: 13px;
+      color: var(--ink-muted);
+    }
+
+    .demo-body {
+      padding: 24px;
+      display: grid;
+      gap: 16px;
+    }
+
+    .demo-q {
+      font-size: 16px;
+      font-weight: 500;
+      color: var(--ink);
+    }
+
+    .demo-a {
+      padding: 14px 16px;
+      border-left: 3px solid var(--accent);
+      background: rgba(56, 189, 248, 0.06);
+      color: var(--ink-muted);
+      font-size: 14px;
+    }
+
+    .demo-feedback {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+      font-size: 14px;
+    }
+
+    .demo-score {
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 18px;
+      font-weight: 700;
+      color: var(--accent);
+      white-space: nowrap;
+    }
+
+    /* Sections */
+    .section {
+      padding: 64px 0;
+      border-top: 1px solid var(--border);
+    }
+
+    .section h2 {
+      margin: 0 0 12px;
+      font-size: clamp(1.55rem, 2.8vw, 2.1rem);
+      letter-spacing: -0.02em;
+    }
+
+    .lead {
+      margin: 0 0 32px;
+      max-width: 60ch;
+      color: var(--ink-muted);
+    }
+
+    /* Horizontal feature rows */
+    .row-list {
+      border-top: 1px solid var(--border);
+    }
+
+    .row-item {
+      display: grid;
+      grid-template-columns: 240px 1fr;
+      gap: 24px;
+      padding: 22px 0;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .row-item h3 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 600;
+    }
+
+    .row-item p {
+      margin: 0;
+      color: var(--ink-muted);
+      font-size: 15px;
+      max-width: 62ch;
+    }
+
+    /* Download split */
+    .download-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 20px;
+    }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 26px;
+    }
+
+    .panel h3 {
+      margin: 0 0 8px;
+      font-size: 18px;
+    }
+
+    .panel p {
+      margin: 0 0 18px;
+      font-size: 14px;
+      color: var(--ink-muted);
+    }
+
+    .file-meta {
+      margin-top: 14px;
+      font-size: 13px;
+      color: var(--ink-muted);
+    }
+
+    .code-line {
+      display: block;
+      margin-top: 10px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 13px;
+      color: var(--accent);
+      overflow-x: auto;
+    }
+
+    /* FAQ */
+    .faq details {
+      border-bottom: 1px solid var(--border);
+      padding: 18px 0;
+    }
+
+    .faq details:first-child {
+      border-top: 1px solid var(--border);
+    }
+
+    .faq summary {
+      cursor: pointer;
+      list-style: none;
+      font-weight: 600;
+      font-size: 15px;
+      display: flex;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .faq summary::-webkit-details-marker {
+      display: none;
+    }
+
+    .faq summary::after {
+      content: '+';
+      color: var(--accent);
+      font-size: 18px;
+    }
+
+    .faq details[open] summary::after {
+      content: '−';
+    }
+
+    .faq p {
+      margin: 12px 0 0;
+      font-size: 14px;
+      color: var(--ink-muted);
+      max-width: 68ch;
+    }
+
+    /* Contacts */
+    .contacts {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px;
+    }
+
+    .contact-card {
+      padding: 20px;
+      border-radius: 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+    }
+
+    .contact-card strong {
+      display: block;
+      font-size: 15px;
+    }
+
+    .contact-card span {
+      display: block;
+      font-size: 13px;
+      color: var(--ink-muted);
+      margin-top: 4px;
+    }
+
+    .contact-links {
+      margin-top: 14px;
+      display: flex;
+      gap: 14px;
+      font-size: 13px;
+      color: var(--accent);
+    }
+
+    .contact-links a:hover {
+      text-decoration: underline;
+    }
+
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 28px 0 40px;
+      font-size: 13px;
+      color: var(--ink-muted);
+    }
+
+    .footer-row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .footer-row a {
+      color: var(--accent);
+    }
+
+    @media (max-width: 780px) {
+      nav {
+        display: none;
+      }
+      .row-item,
+      .download-grid,
+      .contacts {
+        grid-template-columns: 1fr;
+      }
+      .row-item {
+        gap: 8px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap header-inner">
+      <a href="#top" class="brand">Dev Dialogue</a>
+      <nav aria-label="Секції сторінки">
+        <a href="#features">Можливості</a>
+        <a href="#install">Інсталятор</a>
+        <a href="#faq">Питання</a>
+        <a href="#contacts">Команда</a>
+      </nav>
+      <a
+        href="https://github.com/iberikofer/dev-dialogue"
+        target="_blank"
+        rel="noopener noreferrer"
+        class="btn-ghost"
+        style="padding: 7px 14px; font-size: 13px;"
+      >
+        GitHub
+      </a>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="wrap">
+        <h1>Готуйтесь до технічних співбесід у спокійному ритмі</h1>
+        <p>
+          Dev Dialogue — десктопний симулятор IT-співбесід для Windows із голосом, 3D-аватаром та
+          детальним аналізом відповідей. Працює локально або через хмарні LLM.
+        </p>
+
+        <div class="cta-row">
+          <a
+            href="https://github.com/iberikofer/dev-dialogue/releases/latest/download/DevDialogue-Setup-x64.exe"
+            class="btn-main"
+          >
+            Завантажити інсталятор (.exe)
+          </a>
+          <a
+            href="https://github.com/iberikofer/dev-dialogue"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="btn-ghost"
+          >
+            Відкрити репозиторій GitHub
+          </a>
+        </div>
+
+        <div class="demo-panel" aria-label="Приклад діалогу співбесіди">
+          <div class="demo-tabs">
+            <div class="tab-group" role="tablist" aria-label="Напрямок">
+              <button class="tab-btn" role="tab" aria-selected="true" data-track="frontend">
+                Frontend
+              </button>
+              <button class="tab-btn" role="tab" aria-selected="false" data-track="backend">
+                Backend
+              </button>
+              <button class="tab-btn" role="tab" aria-selected="false" data-track="devops">
+                DevOps
+              </button>
+            </div>
+            <span class="demo-level" id="demo-level">React / Next.js (Junior+)</span>
+          </div>
+
+          <div class="demo-body">
+            <div class="demo-q" id="demo-q">
+              Як працює Reconciliation у React і чому не варто використовувати index масиву як key?
+            </div>
+            <div class="demo-a" id="demo-a">
+              При зміні порядку або видаленні елементів React прив'яже локальний стан і фокус полів
+              вводу до неправильного DOM-вузла, бо індекси зсунуться.
+            </div>
+            <div class="demo-feedback">
+              <span id="demo-note">Чітке пояснення ризиків збереження локального стану компонентів.</span>
+              <span class="demo-score" id="demo-score">94 / 100</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="features" class="section">
+      <div class="wrap">
+        <h2>Що всередині проєкту</h2>
+        <p class="lead">
+          Один легкий застосунок замість десятків розрізнених списків запитань.
+        </p>
+
+        <div class="row-list">
+          <div class="row-item">
+            <h3>П'ять напрямків та три рівні</h3>
+            <p>
+              Frontend, Backend, DevOps, QA та PM для рівнів Trainee, Junior і Middle українською чи
+              англійською мовою.
+            </p>
+          </div>
+          <div class="row-item">
+            <h3>Офлайн або хмарний AI</h3>
+            <p>
+              Базові тренування працюють без інтернету і API-ключів. За потреби підключайте Groq,
+              OpenRouter чи будь-який OpenAI-сумісний сервіс.
+            </p>
+          </div>
+          <div class="row-item">
+            <h3>Жива симуляція</h3>
+            <p>
+              Підтримка веб-камери, розпізнавання мовлення, 3D-аватара інтерв'юера та підсумкового
+              звіту з планом навчання.
+            </p>
+          </div>
+          <div class="row-item">
+            <h3>Приватне зберігання</h3>
+            <p>
+              Історія ваших інтерв'ю зберігається локально у зашифрованій SQLite базі даних (AES-256).
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="install" class="section">
+      <div class="wrap">
+        <h2>Як завантажити та запустити</h2>
+        <p class="lead">
+          Кожен новий коміт у гілку main автоматично збирає свіжий Windows-інсталятор у GitHub Releases.
+        </p>
+
+        <div class="download-grid">
+          <div class="panel">
+            <h3>Швидке встановлення (Windows x64)</h3>
+            <p>
+              Повний інсталятор містить усі компоненти Qt 6 і створює ярлик у меню «Пуск». Просто
+              завантажте та двічі натисніть.
+            </p>
+            <a
+              href="https://github.com/iberikofer/dev-dialogue/releases/latest/download/DevDialogue-Setup-x64.exe"
+              class="btn-main"
+            >
+              Завантажити останній білд
+            </a>
+            <div class="file-meta">
+              Файл: DevDialogue-Setup-x64.exe. Також доступний
+              <a
+                href="https://github.com/iberikofer/dev-dialogue/releases/latest"
+                target="_blank"
+                rel="noopener noreferrer"
+                style="color: var(--accent); text-decoration: underline;"
+              >
+                легкий Bootstrapper (2 МБ)
+              </a>.
+            </div>
+          </div>
+
+          <div class="panel">
+            <h3>Для розробників (із коду)</h3>
+            <p>
+              Увесь монорепозиторій відкритий: настільний клієнт (C++20 / Qt 6), сервер (.NET 9) та
+              вебсайт.
+            </p>
+            <code class="code-line">git clone https://github.com/iberikofer/dev-dialogue.git</code>
+            <code class="code-line">cmake -B apps/desktop/build -S apps/desktop</code>
+            <div class="file-meta">
+              Детальна інструкція зі збірки описана у README на GitHub.
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="faq" class="section">
+      <div class="wrap">
+        <h2>Питання та відповіді</h2>
+        <div class="faq">
+          <details>
+            <summary>Чому Windows показує вікно SmartScreen при запуску .exe?</summary>
+            <p>
+              Студентські open-source білди не мають платного сертифіката підпису коду. Натисніть
+              «Докладніше» і «Виконати в будь-якому разі», або перевірте процес збірки в GitHub Actions.
+            </p>
+          </details>
+          <details>
+            <summary>Як оновлюється версія на цій сторінці?</summary>
+            <p>
+              Кнопка веде на постійний URL останнього релізу GitHub Releases, тому користувач завжди
+              завантажує найактуальнішу збірку без ручного оновлення сайту.
+            </p>
+          </details>
+          <details>
+            <summary>Які системні вимоги?</summary>
+            <p>
+              Windows 10 або Windows 11 (64-bit), близько 150 МБ вільного місця на диску. Мікрофон і
+              веб-камера опціональні.
+            </p>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <section id="contacts" class="section">
+      <div class="wrap">
+        <h2>Автори та зв'язок</h2>
+        <p class="lead">
+          Розроблено для студентської олімпіади з програмної інженерії у ВНТУ (ІПЗ ФІТКІ).
+        </p>
+
+        <div class="contacts">
+          <div class="contact-card">
+            <strong>Розробник 1</strong>
+            <span>Qt 6 / C++20 клієнт</span>
+            <div class="contact-links">
+              <a href="https://github.com/iberikofer" target="_blank" rel="noopener noreferrer">GitHub</a>
+              <a href="https://t.me/username" target="_blank" rel="noopener noreferrer">Telegram</a>
+            </div>
+          </div>
+          <div class="contact-card">
+            <strong>Розробник 2</strong>
+            <span>.NET 9 API та AI-логіка</span>
+            <div class="contact-links">
+              <a href="https://github.com/iberikofer/dev-dialogue" target="_blank" rel="noopener noreferrer">GitHub</a>
+              <a href="mailto:team@example.com">Email</a>
+            </div>
+          </div>
+          <div class="contact-card">
+            <strong>Розробник 3</strong>
+            <span>Інтерфейс та 3D-аватар</span>
+            <div class="contact-links">
+              <a href="https://github.com/iberikofer/dev-dialogue" target="_blank" rel="noopener noreferrer">GitHub</a>
+              <a href="https://t.me/username" target="_blank" rel="noopener noreferrer">Telegram</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap footer-row">
+      <span>Dev Dialogue, 2026. Відкритий студентський проєкт ВНТУ.</span>
+      <a href="https://github.com/iberikofer/dev-dialogue" target="_blank" rel="noopener noreferrer">
+        github.com/iberikofer/dev-dialogue
+      </a>
+    </div>
+  </footer>
+
+  <script>
+    const samples = {
+      frontend: {
+        level: 'React / Next.js (Junior+)',
+        q: 'Як працює Reconciliation у React і чому не варто використовувати index масиву як key?',
+        a: 'При зміні порядку або видаленні елементів React прив\'яже локальний стан і фокус полів вводу до неправильного DOM-вузла, бо індекси зсунуться.',
+        note: 'Чітке пояснення ризиків збереження локального стану компонентів.',
+        score: '94 / 100',
+      },
+      backend: {
+        level: 'C# .NET 9 / EF Core (Junior)',
+        q: 'Поясніть різницю між IQueryable та IEnumerable у запитах до бази даних.',
+        a: 'IQueryable формує expression tree і виконує фільтрацію на стороні SQL-сервера, тоді як IEnumerable завантажує дані в пам\'ять і фільтрує вже в застосунку.',
+        note: 'Правильне розуміння місця виконання запиту та навантаження на пам\'ять.',
+        score: '96 / 100',
+      },
+      devops: {
+        level: 'Docker / CI (Junior)',
+        q: 'Навіщо використовувати multi-stage builds у Dockerfile для продакшену?',
+        a: 'Щоб не тягнути компілятори й SDK у фінальний контейнер: залишаються лише зібрані файли, образ стає меншим і безпечнішим.',
+        note: 'Точно названо зменшення розміру образу та поверхні атаки.',
+        score: '95 / 100',
+      },
+    };
+
+    document.querySelectorAll('.tab-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab-btn').forEach((b) => b.setAttribute('aria-selected', 'false'));
+        btn.setAttribute('aria-selected', 'true');
+        const data = samples[btn.dataset.track];
+        document.getElementById('demo-level').textContent = data.level;
+        document.getElementById('demo-q').textContent = data.q;
+        document.getElementById('demo-a').textContent = data.a;
+        document.getElementById('demo-note').textContent = data.note;
+        document.getElementById('demo-score').textContent = data.score;
+      });
+    });
+  </script>
+</body>
+</html>

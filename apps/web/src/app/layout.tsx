@@ -1,10 +1,7 @@
 import type { Metadata } from 'next';
 import localFont from 'next/font/local';
 import './globals.css';
-import { Navbar } from '@/components/Navbar';
-import { BackendStatusBanner } from '@/components/BackendStatusBanner';
-import { Footer } from '@/components/Footer';
-import { AuthProvider } from '@/components/AuthProvider';
+import { AppShell } from '@/components/AppShell';
 
 const geistSans = localFont({
   src: './fonts/GeistVF.woff',
@@ -20,16 +17,13 @@ const geistMono = localFont({
 export const metadata: Metadata = {
   title: 'Dev Dialogue — AI Технічний Симулятор Співбесід',
   description:
-    'Платформа інтерактивної підготовки до технічних співбесід для Frontend, Backend, DevOps, QA та PM з AI-зворотним звʼязком.',
+    'Платформа інтерактивної підготовки до технічних співбесід вдома з живим 3D AI-інтервʼюером.',
   icons: {
-    icon: [
-      { url: '/logo.png', type: 'image/png' },
-    ],
+    icon: [{ url: '/logo.png', type: 'image/png' }],
     shortcut: '/logo.png',
     apple: '/logo.png',
   },
 };
-
 
 export default function RootLayout({
   children,
@@ -42,12 +36,7 @@ export default function RootLayout({
         suppressHydrationWarning
         className={`${geistSans.variable} ${geistMono.variable} font-sans antialiased bg-[#09090b] text-zinc-100 min-h-screen flex flex-col`}
       >
-        <AuthProvider>
-          <Navbar />
-          <BackendStatusBanner />
-          <main className="flex-1">{children}</main>
-          <Footer />
-        </AuthProvider>
+        <AppShell>{children}</AppShell>
       </body>
     </html>
   );
