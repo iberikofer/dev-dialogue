@@ -57,8 +57,13 @@ if (-not (Test-Path (Join-Path $buildDir 'CMakeCache.txt'))) {
         '-S', (Join-Path $root 'apps\desktop'),
         "-DCMAKE_BUILD_TYPE=$Configuration"
     )
-    $msysPrefix = @('C:\msys64\ucrt64', 'E:\Dev\Dependencies\msys2-qt6\ucrt64') |
-        Where-Object { [System.IO.File]::Exists([System.IO.Path]::Combine($_, 'lib\cmake\Qt6\Qt6Config.cmake')) } |
+    $candidates = @('C:\msys64\ucrt64')
+    $gppCmd = Get-Command 'g++' -ErrorAction SilentlyContinue
+    if ($gppCmd) {
+        $candidates = @((Split-Path (Split-Path $gppCmd.Source -Parent) -Parent)) + $candidates
+    }
+    $msysPrefix = $candidates |
+        Where-Object { $_ -and [System.IO.File]::Exists([System.IO.Path]::Combine($_, 'lib\cmake\Qt6\Qt6Config.cmake')) } |
         Select-Object -First 1
     if ($msysPrefix) {
         $cmakeArgs += @(
