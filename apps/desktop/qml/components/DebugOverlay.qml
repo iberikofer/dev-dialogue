@@ -2,33 +2,151 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import QtQuick.Window
 import DevDialogue.App
 
 // Live developer debug inspector (Delete / F12 / Ctrl+D / Debug button):
-// shows active database state, AI engine, 3D Avatar voice/sound/wardrobe studio,
-// live trace and full question pool without overflowing or overlapping.
-ModalOverlay {
+// hosted in a dedicated frameless Window so it stays above native WebView2 child HWNDs.
+Window {
     id: root
 
-    dialogWidth: dockRight ? Math.min(580, Math.max(460, Math.round(root.width * 0.44))) : 860
-    dialogPadding: 20
-    backdropOpacity: dockRight ? 0.25 : 0.8
+    property bool open: false
+    property bool dockRight: false
+    property bool pinned: false
+    property bool hasCustomPosition: false
+    readonly property int dialogPadding: 20
+    readonly property var ownerWin: transientParent
+    readonly property int ownerW: ownerWin ? ownerWin.width : 1280
+    readonly property int ownerH: ownerWin ? ownerWin.height : 820
+    readonly property real maxBodyHeight: Math.max(120, ownerH * 0.9 - dialogPadding * 2)
+
+    signal closeRequested()
+    signal aiSettingsChosen(string provider, bool bypassLocalModels)
+
+    function togglePinned() {
+        pinned = !pinned
+        if (pinned) {
+            hasCustomPosition = true
+        } else {
+            hasCustomPosition = false
+            positionRelativeToOwner()
+        }
+    }
+
+    function positionRelativeToOwner() {
+        const ow = ownerWin ? ownerWin.width : 1280
+        const oh = ownerWin ? ownerWin.height : 820
+        const ox = ownerWin ? ownerWin.x : 0
+        const oy = ownerWin ? ownerWin.y : 0
+        if (dockRight) {
+            x = Math.round(ox + Math.max(16, ow - width - 16))
+            y = Math.round(oy + Math.max(16, (oh - height) / 2))
+        } else {
+            x = Math.round(ox + (ow - width) / 2)
+            y = Math.round(oy + (oh - height) / 2)
+        }
+    }
+
+    function ensureVisibleOnScreen() {
+        const sx = screen ? screen.virtualX : 0
+        const sy = screen ? screen.virtualY : 0
+        const sw = screen ? screen.desktopAvailableWidth : 1920
+        const sh = screen ? screen.desktopAvailableHeight : 1080
+        const visW = Math.max(0, Math.min(x + width, sx + sw) - Math.max(x, sx))
+        const visH = Math.max(0, Math.min(y + height, sy + sh) - Math.max(y, sy))
+        const totalArea = Math.max(1, width * height)
+        if (visW * visH < totalArea * 0.05) {
+            const minVisibleW = Math.min(140, Math.round(width * 0.3))
+            x = Math.max(sx - width + minVisibleW, Math.min(sx + sw - minVisibleW, x))
+            y = Math.max(sy, Math.min(sy + sh - 60, y))
+        }
+    }
+
+    Timer {
+        id: screenClampTimer
+        interval: 120
+        onTriggered: root.ensureVisibleOnScreen()
+    }
+
+    onXChanged: if (open) screenClampTimer.restart()
+    onYChanged: if (open) screenClampTimer.restart()
+
+    visible: open
+    flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
+    color: "transparent"
+    width: Math.min(dockRight ? Math.min(580, Math.max(460, Math.round(ownerW * 0.44))) : 860, ownerW - 32)
+    height: Math.min(headerBar.implicitHeight + 12 + debugContentCol.implicitHeight + dialogPadding * 2, ownerH - 32)
 
     onOpenChanged: {
         if (open) {
             backendVM.refreshDebugInfo()
+            if (!pinned || !hasCustomPosition)
+                positionRelativeToOwner()
+            raise()
+            requestActivate()
         }
+    }
+
+    onActiveChanged: {
+        if (!active && open && !pinned)
+            closeRequested()
+    }
+
+    Shortcut {
+        sequence: "Escape"
+        enabled: root.open && !root.pinned
+        onActivated: root.closeRequested()
     }
 
     readonly property var db: backendVM.debugDatabase || ({})
     readonly property var ai: backendVM.debugAi || ({})
+    readonly property color blobColor: Theme.alpha(Theme.zinc800, 0.78)
+    readonly property color blobBorderColor: Theme.borderStrong
     property bool traceExpanded: false
-    signal aiSettingsChosen(string provider, bool bypassLocalModels)
 
-    ColumnLayout {
-        Layout.fillWidth: true
-        Layout.preferredHeight: Math.min(root.maxBodyHeight, headerBar.implicitHeight + 12 + debugContentCol.implicitHeight)
-        spacing: 12
+    Rectangle {
+        id: card
+        anchors.fill: parent
+        radius: Theme.radiusLg
+        color: Theme.zinc900
+        border.width: 1
+        border.color: root.pinned ? Theme.alpha(Theme.blue500, 0.55) : Theme.borderStrong
+
+        // Top drag handle bar shown when pinned so the user can drag the window by its top border.
+        Rectangle {
+            id: dragHandleLine
+            visible: root.pinned
+            anchors.top: parent.top
+            anchors.topMargin: 7
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: 54
+            height: 4
+            radius: 2
+            z: 2
+            color: topDragArea.containsMouse || topDragArea.pressed ? Theme.blue400 : Theme.zinc600
+        }
+
+        MouseArea {
+            id: topDragArea
+            visible: root.pinned
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            height: 18
+            z: 2
+            hoverEnabled: true
+            cursorShape: Qt.SizeAllCursor
+            onPressed: {
+                root.hasCustomPosition = true
+                root.startSystemMove()
+            }
+        }
+
+        ColumnLayout {
+            id: mainCol
+            anchors.fill: parent
+            anchors.margins: root.dialogPadding
+            spacing: 12
 
         // ------------------------------------------------------------- Fixed Header
         RowLayout {
@@ -108,33 +226,38 @@ ModalOverlay {
             Layout.fillWidth: true
             Layout.fillHeight: true
             contentWidth: width
-            contentHeight: debugContentCol.implicitHeight
+            contentHeight: debugContentCol.implicitHeight + 12
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: ThemedScrollBar {}
 
             ColumnLayout {
                 id: debugContentCol
-                width: debugScroll.width - 12
-                spacing: 14
+                x: 10
+                y: 4
+                width: Math.max(200, debugScroll.width - 30)
+                spacing: 16
 
                 // ------------------------------------------- DB & AI Summary
                 RowLayout {
                     Layout.fillWidth: true
-                    spacing: 10
+                    spacing: 12
 
                     Rectangle {
                         Layout.fillWidth: true
+                        Layout.fillHeight: true
                         Layout.preferredWidth: 1
                         implicitHeight: dbCol.implicitHeight + 20
                         radius: Theme.radiusMd
-                        color: Theme.zinc900
+                        color: root.blobColor
                         border.width: 1
-                        border.color: Theme.borderGlass
+                        border.color: root.blobBorderColor
 
                         ColumnLayout {
                             id: dbCol
-                            anchors.fill: parent
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.top
                             anchors.margins: 10
                             spacing: 4
 
@@ -171,12 +294,13 @@ ModalOverlay {
 
                     Rectangle {
                         Layout.fillWidth: true
+                        Layout.fillHeight: true
                         Layout.preferredWidth: 1
                         implicitHeight: aiCol.implicitHeight + 20
                         radius: Theme.radiusMd
-                        color: Theme.zinc900
+                        color: root.blobColor
                         border.width: 1
-                        border.color: Theme.borderGlass
+                        border.color: root.blobBorderColor
 
                         ColumnLayout {
                             id: aiCol
@@ -297,9 +421,9 @@ ModalOverlay {
                     Layout.fillWidth: true
                     implicitHeight: avatarStudioCol.implicitHeight + 22
                     radius: Theme.radiusMd
-                    color: Theme.zinc900
+                    color: root.blobColor
                     border.width: 1
-                    border.color: Theme.borderGlass
+                    border.color: root.blobBorderColor
 
                     ColumnLayout {
                         id: avatarStudioCol
@@ -559,11 +683,11 @@ ModalOverlay {
                     Layout.fillWidth: true
                     implicitHeight: visionCol.implicitHeight + 24
                     radius: Theme.radiusMd
-                    color: Theme.zinc900
+                    color: root.blobColor
                     border.width: 1
                     border.color: webcamService.active && webcamService.hasFrame
-                        ? Theme.alpha(Theme.emerald500, 0.35)
-                        : Theme.borderFaint
+                        ? Theme.alpha(Theme.emerald500, 0.45)
+                        : root.blobBorderColor
 
                     ColumnLayout {
                         id: visionCol
@@ -720,9 +844,9 @@ ModalOverlay {
                         NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
                     }
                     radius: Theme.radiusMd
-                    color: Theme.zinc900
+                    color: root.blobColor
                     border.width: 1
-                    border.color: Theme.borderFaint
+                    border.color: root.blobBorderColor
                     clip: true
 
                     ListView {
@@ -757,7 +881,7 @@ ModalOverlay {
                         }
                     }
 
-                    // Isolate wheel scrolling to traceList so outer debugScroll never moves while scrolling inside traceBox.
+                    // Pass wheel through to debugScroll when traceList has nothing to scroll or hits a boundary.
                     MouseArea {
                         anchors.fill: parent
                         acceptedButtons: Qt.NoButton
@@ -765,10 +889,14 @@ ModalOverlay {
                         onWheel: (wheel) => {
                             const dy = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.pixelDelta.y
                             const maxY = Math.max(0, traceList.contentHeight - traceList.height)
-                            if (maxY > 0) {
+                            const canScrollUp = dy > 0 && traceList.contentY > 0.5
+                            const canScrollDown = dy < 0 && traceList.contentY < maxY - 0.5
+                            if (maxY > 0 && (canScrollUp || canScrollDown)) {
                                 traceList.contentY = Math.max(0, Math.min(maxY, traceList.contentY - dy * 0.45))
+                                wheel.accepted = true
+                            } else {
+                                wheel.accepted = false
                             }
-                            wheel.accepted = true
                         }
                     }
                 }
@@ -785,15 +913,17 @@ ModalOverlay {
                     Layout.fillWidth: true
                     implicitHeight: 190
                     radius: Theme.radiusMd
-                    color: Theme.zinc900
+                    color: root.blobColor
                     border.width: 1
-                    border.color: Theme.borderFaint
+                    border.color: root.blobBorderColor
                     clip: true
 
                     ListView {
+                        id: poolList
                         anchors.fill: parent
                         anchors.margins: 8
                         spacing: 8
+                        boundsBehavior: Flickable.StopAtBounds
                         model: backendVM.debugQuestionsPool
                         ScrollBar.vertical: ThemedScrollBar {}
 
@@ -803,9 +933,9 @@ ModalOverlay {
                             width: ListView.view.width - 8
                             implicitHeight: qCol.implicitHeight + 14
                             radius: Theme.radiusSm
-                            color: Theme.alpha(Theme.zinc800, 0.45)
+                            color: Theme.alpha(Theme.zinc700, 0.55)
                             border.width: 1
-                            border.color: Theme.borderFaint
+                            border.color: Theme.borderGlass
 
                             ColumnLayout {
                                 id: qCol
@@ -846,8 +976,28 @@ ModalOverlay {
                             }
                         }
                     }
+
+                    // Pass wheel through to debugScroll when poolList has nothing to scroll or hits a boundary.
+                    MouseArea {
+                        anchors.fill: parent
+                        acceptedButtons: Qt.NoButton
+                        z: 2
+                        onWheel: (wheel) => {
+                            const dy = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.pixelDelta.y
+                            const maxY = Math.max(0, poolList.contentHeight - poolList.height)
+                            const canScrollUp = dy > 0 && poolList.contentY > 0.5
+                            const canScrollDown = dy < 0 && poolList.contentY < maxY - 0.5
+                            if (maxY > 0 && (canScrollUp || canScrollDown)) {
+                                poolList.contentY = Math.max(0, Math.min(maxY, poolList.contentY - dy * 0.45))
+                                wheel.accepted = true
+                            } else {
+                                wheel.accepted = false
+                            }
+                        }
+                    }
                 }
             }
+        }
         }
     }
 }

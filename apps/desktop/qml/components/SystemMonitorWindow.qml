@@ -91,7 +91,7 @@ Window {
                     Layout.fillWidth: true
                     implicitHeight: 56
                     radius: Theme.radiusMd
-                    color: Theme.zinc900
+                    color: Theme.backgroundCard
                     border.width: 1
                     border.color: Theme.borderFaint
 
@@ -118,7 +118,7 @@ Window {
                     Layout.fillWidth: true
                     implicitHeight: 56
                     radius: Theme.radiusMd
-                    color: Theme.zinc900
+                    color: Theme.backgroundCard
                     border.width: 1
                     border.color: Theme.borderFaint
 
@@ -145,7 +145,7 @@ Window {
                     Layout.fillWidth: true
                     implicitHeight: 56
                     radius: Theme.radiusMd
-                    color: Theme.zinc900
+                    color: Theme.backgroundCard
                     border.width: 1
                     border.color: Theme.borderFaint
 
@@ -174,7 +174,7 @@ Window {
                 Layout.fillWidth: true
                 implicitHeight: 44
                 radius: Theme.radiusMd
-                color: Theme.zinc900
+                color: Theme.backgroundCard
                 border.width: 1
                 border.color: Theme.borderFaint
                 clip: true
@@ -207,7 +207,7 @@ Window {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 radius: Theme.radiusMd
-                color: Theme.zinc900
+                color: Theme.backgroundCard
                 border.width: 1
                 border.color: Theme.borderFaint
 

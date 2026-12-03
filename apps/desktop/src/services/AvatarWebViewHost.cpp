@@ -393,8 +393,28 @@ void AvatarWebViewHost::ensureInitialized() {
 
     if (!m_impl->hostHwnd) {
         m_impl->parentHwnd = parent;
+        // Clip child WebView2 HWND from the Qt Quick D3D11 parent surface so DWM never
+        // composites stale or see-through frames over/under the native child window.
+        const LONG_PTR parentStyle = GetWindowLongPtrW(parent, GWL_STYLE);
+        if ((parentStyle & WS_CLIPCHILDREN) == 0) {
+            SetWindowLongPtrW(parent, GWL_STYLE, parentStyle | WS_CLIPCHILDREN);
+            SetWindowPos(parent, nullptr, 0, 0, 0, 0,
+                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        }
+
+        static ATOM hostClassAtom = 0;
+        if (!hostClassAtom) {
+            WNDCLASSEXW wc{};
+            wc.cbSize = sizeof(wc);
+            wc.lpfnWndProc = DefWindowProcW;
+            wc.hInstance = GetModuleHandleW(nullptr);
+            wc.hbrBackground = CreateSolidBrush(RGB(14, 14, 17));
+            wc.lpszClassName = L"DevDialogueAvatarHostClass";
+            hostClassAtom = RegisterClassExW(&wc);
+        }
+        const wchar_t* className = hostClassAtom ? L"DevDialogueAvatarHostClass" : L"STATIC";
         m_impl->hostHwnd = CreateWindowExW(
-            0, L"STATIC", L"",
+            0, className, L"",
             WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS | WS_DISABLED,
             0, 0, 10, 10,
             parent, nullptr, GetModuleHandleW(nullptr), nullptr);
@@ -522,12 +542,12 @@ void AvatarWebViewHost::updateHostBounds() {
     m_impl->lastPxBounds = pxBounds;
 
     if (boundsChanged) {
-        SetWindowPos(m_impl->hostHwnd, HWND_TOP, pxX, pxY, pxW, pxH, SWP_NOACTIVATE | SWP_SHOWWINDOW);
         if (m_impl->controller) {
             RECT bounds{0, 0, pxW, pxH};
             m_impl->controller->put_Bounds(bounds);
             m_impl->controller->put_IsVisible(TRUE);
         }
+        SetWindowPos(m_impl->hostHwnd, HWND_TOP, pxX, pxY, pxW, pxH, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     }
     if (needsResizeDispatch && m_pageReady) {
         QTimer::singleShot(40, this, [this]() {

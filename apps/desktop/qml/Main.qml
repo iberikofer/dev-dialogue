@@ -43,16 +43,9 @@ ApplicationWindow {
         ParallelAnimation {
             NumberAnimation {
                 target: windowStage
-                property: "opacity"
-                to: 0.0
-                duration: 85
-                easing.type: Easing.OutCubic
-            }
-            NumberAnimation {
-                target: windowStage
                 property: "scale"
-                to: rootWindow.targetFullscreenState ? 0.975 : 1.02
-                duration: 85
+                to: rootWindow.targetFullscreenState ? 0.985 : 1.015
+                duration: 70
                 easing.type: Easing.OutCubic
             }
         }
@@ -63,25 +56,18 @@ ApplicationWindow {
                     rootWindow.width = rootWindow.windowedWidth
                     rootWindow.height = rootWindow.windowedHeight
                 }
-                windowStage.scale = rootWindow.targetFullscreenState ? 0.965 : 1.025
+                windowStage.scale = rootWindow.targetFullscreenState ? 0.98 : 1.015
             }
         }
         PauseAnimation {
-            duration: 35
+            duration: 20
         }
         ParallelAnimation {
             NumberAnimation {
                 target: windowStage
-                property: "opacity"
-                to: 1.0
-                duration: 190
-                easing.type: Easing.OutCubic
-            }
-            NumberAnimation {
-                target: windowStage
                 property: "scale"
                 to: 1.0
-                duration: 190
+                duration: 140
                 easing.type: Easing.OutCubic
             }
         }
@@ -287,6 +273,14 @@ ApplicationWindow {
 
     Connections {
         target: chatVM
+        function onBusyChanged() {
+            if (!chatVM.isBusy && authVM.isAuthenticated && !backendVM.isOffline)
+                backendVM.refreshDebugInfo()
+        }
+        function onSessionChanged() {
+            if (chatVM.hasActiveSession && authVM.isAuthenticated && !backendVM.isOffline)
+                backendVM.refreshDebugInfo()
+        }
         function onAvatarSpeakRequested(text, emotion, actionsSequence, uiCommands) {
             avatarHost.speak(text, emotion, actionsSequence, uiCommands, chatVM.avatarVoice, chatVM.avatarGender)
         }
@@ -577,6 +571,7 @@ ApplicationWindow {
     }
 
     DebugOverlay {
+        transientParent: rootWindow
         open: rootWindow.debugOpen
         dockRight: rootWindow.pageIndex === 3
         onCloseRequested: rootWindow.debugOpen = false

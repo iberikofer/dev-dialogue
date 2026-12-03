@@ -15,7 +15,7 @@ Item {
     property int dialogWidth: 512
     property int dialogPadding: 28
     property int dialogRadius: Theme.radiusLg
-    property color dialogColor: Theme.zinc950
+    property color dialogColor: Theme.zinc900
     property color dialogBorder: Theme.borderStrong
     property real backdropOpacity: 0.8
     property bool closeOnBackdrop: true

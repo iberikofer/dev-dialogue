@@ -98,7 +98,7 @@ AppPage {
         Layout.maximumWidth: 760
         implicitHeight: tabRow.implicitHeight + 10
         radius: Theme.radiusMd
-        color: Theme.zinc900
+        color: Theme.backgroundCard
         border.width: 1
         border.color: Theme.borderGlass
 
@@ -317,7 +317,7 @@ AppPage {
             Layout.fillWidth: true
             implicitHeight: serversMenuCol.implicitHeight + 20
             radius: Theme.radiusMd
-            color: Theme.zinc900
+            color: Theme.backgroundCard
             border.width: 1
             border.color: Theme.borderFaint
 
@@ -582,7 +582,7 @@ AppPage {
                 Layout.fillWidth: true
                 implicitHeight: holdRow.implicitHeight + 20
                 radius: Theme.radiusMd
-                color: settingsVM.micMode === "hold" ? Theme.alpha(Theme.blue500, 0.14) : Theme.zinc900
+                color: settingsVM.micMode === "hold" ? Theme.alpha(Theme.blue500, 0.14) : Theme.backgroundCard
                 border.width: 1
                 border.color: settingsVM.micMode === "hold" ? Theme.alpha(Theme.blue500, 0.65) : Theme.borderGlass
 
@@ -627,7 +627,7 @@ AppPage {
                 Layout.fillWidth: true
                 implicitHeight: toggleRow.implicitHeight + 20
                 radius: Theme.radiusMd
-                color: settingsVM.micMode === "toggle" ? Theme.alpha(Theme.emerald500, 0.14) : Theme.zinc900
+                color: settingsVM.micMode === "toggle" ? Theme.alpha(Theme.emerald500, 0.14) : Theme.backgroundCard
                 border.width: 1
                 border.color: settingsVM.micMode === "toggle" ? Theme.alpha(Theme.emerald500, 0.65) : Theme.borderGlass
 
@@ -785,7 +785,7 @@ AppPage {
                 Layout.fillWidth: true
                 implicitHeight: bindLayout.implicitHeight + 12
                 radius: Theme.radiusMd
-                color: isListening ? Theme.alpha(Theme.blue500, 0.12) : Theme.zinc900
+                color: isListening ? Theme.alpha(Theme.blue500, 0.12) : Theme.backgroundCard
                 border.width: 1
                 border.color: isListening ? Theme.blue500 : Theme.borderGlass
 
@@ -902,7 +902,7 @@ AppPage {
                         implicitWidth: 128
                         implicitHeight: 26
                         radius: Theme.radiusXs
-                        color: Theme.zinc900
+                        color: Theme.backgroundCard
                         border.width: 1
                         border.color: Theme.borderStrong
                         MonoText {

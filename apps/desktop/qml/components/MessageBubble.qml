@@ -87,7 +87,7 @@ Item {
             implicitWidth: 32
             implicitHeight: 32
             radius: Theme.radiusMd
-            color: Theme.zinc900
+            color: Theme.backgroundCard
             border.width: 1
             border.color: Theme.borderGlass
 
@@ -105,7 +105,7 @@ Item {
             implicitWidth: Math.min(root.maxBubbleWidth, Math.max(body.implicitWidth, time.implicitWidth) + 32)
             implicitHeight: bubbleColumn.implicitHeight + 24
             radius: Theme.radiusLg
-            color: root.isAssistant ? Theme.alpha(Theme.zinc900, 0.9) : "transparent"
+            color: root.isAssistant ? Theme.alpha(Theme.zinc800, 0.85) : "transparent"
             border.width: root.isAssistant ? 1 : 0
             border.color: Theme.borderGlass
 

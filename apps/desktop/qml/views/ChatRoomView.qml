@@ -429,7 +429,7 @@ AppPage {
                                 implicitWidth: 28
                                 implicitHeight: 28
                                 radius: Theme.radiusMd
-                                color: Theme.zinc900
+                                color: Theme.backgroundCard
                                 border.width: 1
                                 border.color: Theme.borderGlass
                                 Icon { anchors.centerIn: parent; name: "bot"; size: 14; color: Theme.sky300 }
@@ -438,7 +438,7 @@ AppPage {
                                 implicitWidth: dots.implicitWidth + 28
                                 implicitHeight: 34
                                 radius: Theme.radiusLg
-                                color: Theme.alpha(Theme.zinc900, 0.9)
+                                color: Theme.alpha(Theme.zinc800, 0.85)
                                 border.width: 1
                                 border.color: Theme.borderGlass
 
