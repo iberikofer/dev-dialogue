@@ -58,7 +58,7 @@ if (-not (Test-Path (Join-Path $buildDir 'CMakeCache.txt'))) {
         "-DCMAKE_BUILD_TYPE=$Configuration"
     )
     $msysPrefix = @('C:\msys64\ucrt64', 'E:\Dev\Dependencies\msys2-qt6\ucrt64') |
-        Where-Object { Test-Path (Join-Path $_ 'lib\cmake\Qt6\Qt6Config.cmake') } |
+        Where-Object { [System.IO.File]::Exists([System.IO.Path]::Combine($_, 'lib\cmake\Qt6\Qt6Config.cmake')) } |
         Select-Object -First 1
     if ($msysPrefix) {
         $cmakeArgs += @(
