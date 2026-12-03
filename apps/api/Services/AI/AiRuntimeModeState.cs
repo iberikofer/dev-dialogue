@@ -33,7 +33,7 @@ public sealed class AiRuntimeModeState
 
         _cloudModel = (config["AI:Model"]
                        ?? Environment.GetEnvironmentVariable("AI_MODEL")
-                       ?? "llama-3.3-70b-versatile").Trim();
+                       ?? "openai/gpt-oss-120b").Trim();
 
         _ollamaUrl = (config["AI:OllamaUrl"]
                       ?? Environment.GetEnvironmentVariable("OLLAMA_URL")
@@ -120,6 +120,15 @@ public sealed class AiRuntimeModeState
                     _ => _ollamaModel
                 };
             }
+        }
+    }
+
+    public void UpdateCloudModel(string model)
+    {
+        if (string.IsNullOrWhiteSpace(model)) return;
+        lock (_sync)
+        {
+            _cloudModel = model.Trim();
         }
     }
 

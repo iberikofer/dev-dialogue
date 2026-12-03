@@ -1289,7 +1289,7 @@ public class OllamaAiService : IAiService
         var model = (_aiMode?.CloudModel
                      ?? _config["AI:Model"]
                      ?? Environment.GetEnvironmentVariable("AI_MODEL")
-                     ?? "llama-3.3-70b-versatile").Trim();
+                     ?? "openai/gpt-oss-120b").Trim();
 
         if (string.IsNullOrWhiteSpace(apiKey))
         {
@@ -1298,37 +1298,32 @@ public class OllamaAiService : IAiService
             return null;
         }
 
-        var payload = new
-        {
-            model,
-            messages = new[]
-            {
-                new { role = "system", content = systemPrompt },
-                new { role = "user", content = userPrompt }
-            },
-            temperature,
-            max_tokens = Math.Max(numPredict, 256)
-        };
-
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Post, $"{baseUrl}/chat/completions")
+            var (status, responseBody) = await SendCloudChatCompletionAsync(baseUrl, apiKey, model, systemPrompt, userPrompt, numPredict, temperature, cancellationToken);
+            if (status == System.Net.HttpStatusCode.NotFound)
             {
-                Content = JsonContent.Create(payload)
-            };
-            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", apiKey);
+                var discoveredModel = await TryDiscoverAvailableCloudChatModelAsync(baseUrl, apiKey, model, cancellationToken);
+                if (!string.IsNullOrWhiteSpace(discoveredModel) && !discoveredModel.Equals(model, StringComparison.OrdinalIgnoreCase))
+                {
+                    _logger.LogWarning("Cloud model '{OldModel}' returned HTTP 404; switching to '{NewModel}'.", model, discoveredModel);
+                    DebugTraceLog.Add("AI Switch", $"Cloud 404 on {model} -> switched to {discoveredModel}");
+                    _aiMode?.UpdateCloudModel(discoveredModel);
+                    model = discoveredModel;
+                    (status, responseBody) = await SendCloudChatCompletionAsync(baseUrl, apiKey, model, systemPrompt, userPrompt, numPredict, temperature, cancellationToken);
+                }
+            }
 
-            using var response = await _httpClient.SendAsync(request, cancellationToken);
-            if (!response.IsSuccessStatusCode)
+            if ((int)status < 200 || (int)status >= 300)
             {
-                var errBody = await response.Content.ReadAsStringAsync(cancellationToken);
                 _logger.LogWarning("Cloud AI call failed ({Status}) for model {Model}: {Body}",
-                    (int)response.StatusCode, model, errBody);
-                DebugTraceLog.Add("AI Error", $"Cloud HTTP {(int)response.StatusCode} ({model})");
+                    (int)status, model, responseBody);
+                DebugTraceLog.Add("AI Error", $"Cloud HTTP {(int)status} ({model})");
                 return null;
             }
 
-            var body = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: cancellationToken);
+            using var doc = JsonDocument.Parse(responseBody);
+            var body = doc.RootElement;
             string rawText = string.Empty;
             if (body.TryGetProperty("choices", out var choices)
                 && choices.ValueKind == JsonValueKind.Array
@@ -1347,6 +1342,84 @@ public class OllamaAiService : IAiService
         {
             _logger.LogWarning(ex, "Cloud AI call failed for model {Model}; using deterministic fallback.", model);
             DebugTraceLog.Add("AI Error", $"Cloud call failed ({model}): {ex.Message}");
+            return null;
+        }
+    }
+
+    private async Task<(System.Net.HttpStatusCode Status, string Body)> SendCloudChatCompletionAsync(
+        string baseUrl,
+        string apiKey,
+        string model,
+        string systemPrompt,
+        string userPrompt,
+        int numPredict,
+        double temperature,
+        CancellationToken cancellationToken)
+    {
+        var payload = new
+        {
+            model,
+            messages = new[]
+            {
+                new { role = "system", content = systemPrompt },
+                new { role = "user", content = userPrompt }
+            },
+            temperature,
+            max_tokens = Math.Max(numPredict, 256)
+        };
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"{baseUrl}/chat/completions")
+        {
+            Content = JsonContent.Create(payload)
+        };
+        request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", apiKey);
+
+        using var response = await _httpClient.SendAsync(request, cancellationToken);
+        var text = await response.Content.ReadAsStringAsync(cancellationToken);
+        return (response.StatusCode, text);
+    }
+
+    private async Task<string?> TryDiscoverAvailableCloudChatModelAsync(
+        string baseUrl,
+        string apiKey,
+        string failedModel,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, $"{baseUrl}/models");
+            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", apiKey);
+            using var response = await _httpClient.SendAsync(request, cancellationToken);
+            if (!response.IsSuccessStatusCode) return null;
+
+            var body = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: cancellationToken);
+            if (!body.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array) return null;
+
+            var candidates = new List<string>();
+            foreach (var item in data.EnumerateArray())
+            {
+                if (!item.TryGetProperty("id", out var idProp) || idProp.ValueKind != JsonValueKind.String) continue;
+                var id = idProp.GetString()?.Trim();
+                if (string.IsNullOrWhiteSpace(id) || id.Equals(failedModel, StringComparison.OrdinalIgnoreCase)) continue;
+                var low = id.ToLowerInvariant();
+                if (low.Contains("whisper") || low.Contains("guard") || low.Contains("orpheus") || low.Contains("tts") || low.Contains("embed"))
+                {
+                    continue;
+                }
+                candidates.Add(id);
+            }
+
+            if (candidates.Count == 0) return null;
+            string[] preferred = ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b", "llama-3.3-70b-versatile", "llama-3.1-8b-instant"];
+            foreach (var pref in preferred)
+            {
+                var found = candidates.FirstOrDefault(c => c.Equals(pref, StringComparison.OrdinalIgnoreCase));
+                if (found != null) return found;
+            }
+            return candidates[0];
+        }
+        catch
+        {
             return null;
         }
     }

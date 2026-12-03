@@ -219,17 +219,62 @@ ApplicationWindow {
         property alias sidebarExpanded: sidebar.expanded
     }
 
+    property bool appliedSavedDevAiMode: false
+    property bool devSettingsLoaded: false
+
+    // F12 Dev Inspector & 3D Avatar studio settings survive restarts and rebuilds.
+    Settings {
+        id: devSettings
+        category: "dev"
+        property string aiProvider: ""
+        property bool bypassLocalModels: false
+        property bool hasSavedAiMode: false
+        property string avatarOutputMode: "voice"
+        property string avatarSoundEffect: "dialogue_blip_soft.wav"
+        property string avatarVoice: "uk-UA-OstapNeural"
+        property string avatarGender: "Male"
+        property string avatarPreset: "realistic"
+        property real avatarVolume: 0.85
+        property bool avatarMuted: false
+        property bool hatVisible: false
+        property bool glassesVisible: false
+        property bool tieVisible: false
+        property bool hornsVisible: false
+        property bool haloVisible: false
+    }
+
+    function restoreDevAvatarSettings() {
+        chatVM.setAvatarOutputMode(devSettings.avatarOutputMode)
+        chatVM.setAvatarSoundEffect(devSettings.avatarSoundEffect)
+        chatVM.setAvatarVoice(devSettings.avatarVoice)
+        chatVM.setAvatarGender(devSettings.avatarGender)
+        chatVM.setAvatarPreset(devSettings.avatarPreset)
+        chatVM.setAvatarVolume(devSettings.avatarVolume)
+        chatVM.setAvatarMuted(devSettings.avatarMuted)
+        chatVM.setAccessoryVisible("Hat", devSettings.hatVisible)
+        chatVM.setAccessoryVisible("Glasses", devSettings.glassesVisible)
+        chatVM.setAccessoryVisible("Tie", devSettings.tieVisible)
+        chatVM.setAccessoryVisible("Horns", devSettings.hornsVisible)
+        chatVM.setAccessoryVisible("Halo", devSettings.haloVisible)
+        devSettingsLoaded = true
+    }
+
     // Sample content shown without a backend follows the interface language.
     Binding { target: reportVM; property: "uiLanguage"; value: I18n.language }
     Binding { target: adminVM; property: "uiLanguage"; value: I18n.language }
     Binding { target: preparationVM; property: "uiLanguage"; value: I18n.language }
 
     Component.onCompleted: {
+        restoreDevAvatarSettings()
         if (navVM.currentViewIndex === 0)
             navVM.navigateToDashboard()
         backendVM.ensureAllServicesRunning()
         backendVM.checkForUpdates(true)
         avatarHost.attachToWindow(rootWindow, "")
+        if (!backendVM.isOffline && devSettings.hasSavedAiMode && !rootWindow.appliedSavedDevAiMode && devSettings.aiProvider !== "") {
+            rootWindow.appliedSavedDevAiMode = true
+            backendVM.switchAiMode(devSettings.aiProvider, devSettings.bypassLocalModels)
+        }
     }
 
     Connections {
@@ -251,14 +296,42 @@ ApplicationWindow {
         function onAvatarSpeechStopRequested() {
             avatarHost.stopSpeech()
         }
-        function onAvatarVolumeChanged() { avatarHost.setVolume(chatVM.avatarVolume) }
-        function onAvatarMutedChanged() { avatarHost.setMuted(chatVM.avatarMuted) }
-        function onAvatarOutputModeChanged() { avatarHost.setOutputMode(chatVM.avatarOutputMode) }
-        function onAvatarSoundEffectChanged() { avatarHost.setSoundEffect(chatVM.avatarSoundEffect) }
-        function onAvatarVoiceChanged() { avatarHost.setVoice(chatVM.avatarVoice) }
-        function onAvatarGenderChanged() { avatarHost.setGender(chatVM.avatarGender) }
-        function onAvatarPresetChanged() { avatarHost.setPreset(chatVM.avatarPreset) }
+        function onAvatarVolumeChanged() {
+            if (rootWindow.devSettingsLoaded) devSettings.avatarVolume = chatVM.avatarVolume
+            avatarHost.setVolume(chatVM.avatarVolume)
+        }
+        function onAvatarMutedChanged() {
+            if (rootWindow.devSettingsLoaded) devSettings.avatarMuted = chatVM.avatarMuted
+            avatarHost.setMuted(chatVM.avatarMuted)
+        }
+        function onAvatarOutputModeChanged() {
+            if (rootWindow.devSettingsLoaded) devSettings.avatarOutputMode = chatVM.avatarOutputMode
+            avatarHost.setOutputMode(chatVM.avatarOutputMode)
+        }
+        function onAvatarSoundEffectChanged() {
+            if (rootWindow.devSettingsLoaded) devSettings.avatarSoundEffect = chatVM.avatarSoundEffect
+            avatarHost.setSoundEffect(chatVM.avatarSoundEffect)
+        }
+        function onAvatarVoiceChanged() {
+            if (rootWindow.devSettingsLoaded) devSettings.avatarVoice = chatVM.avatarVoice
+            avatarHost.setVoice(chatVM.avatarVoice)
+        }
+        function onAvatarGenderChanged() {
+            if (rootWindow.devSettingsLoaded) devSettings.avatarGender = chatVM.avatarGender
+            avatarHost.setGender(chatVM.avatarGender)
+        }
+        function onAvatarPresetChanged() {
+            if (rootWindow.devSettingsLoaded) devSettings.avatarPreset = chatVM.avatarPreset
+            avatarHost.setPreset(chatVM.avatarPreset)
+        }
         function onAvatarWardrobeChanged() {
+            if (rootWindow.devSettingsLoaded) {
+                devSettings.hatVisible = chatVM.hatVisible
+                devSettings.glassesVisible = chatVM.glassesVisible
+                devSettings.tieVisible = chatVM.tieVisible
+                devSettings.hornsVisible = chatVM.hornsVisible
+                devSettings.haloVisible = chatVM.haloVisible
+            }
             avatarHost.setAccessory("Hat", chatVM.hatVisible)
             avatarHost.setAccessory("Glasses", chatVM.glassesVisible)
             avatarHost.setAccessory("Tie", chatVM.tieVisible)
@@ -271,9 +344,16 @@ ApplicationWindow {
         target: backendVM
         function onStatusChanged() {
             if (!backendVM.isOffline) {
-                backendVM.refreshLocalModelStatus()
+                if (devSettings.hasSavedAiMode && !rootWindow.appliedSavedDevAiMode && devSettings.aiProvider !== "") {
+                    rootWindow.appliedSavedDevAiMode = true
+                    backendVM.switchAiMode(devSettings.aiProvider, devSettings.bypassLocalModels)
+                } else {
+                    backendVM.refreshLocalModelStatus()
+                }
                 if (!avatarHost.ready)
                     avatarHost.reload()
+            } else {
+                rootWindow.appliedSavedDevAiMode = false
             }
         }
         function onAvatarReloadRequested() {
@@ -500,6 +580,12 @@ ApplicationWindow {
         open: rootWindow.debugOpen
         dockRight: rootWindow.pageIndex === 3
         onCloseRequested: rootWindow.debugOpen = false
+        onAiSettingsChosen: (provider, bypassLocalModels) => {
+            devSettings.aiProvider = provider
+            devSettings.bypassLocalModels = bypassLocalModels
+            devSettings.hasSavedAiMode = true
+            rootWindow.appliedSavedDevAiMode = true
+        }
     }
 
     SplashOverlay {

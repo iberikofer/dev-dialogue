@@ -73,6 +73,39 @@ private:
     Callback m_cb;
 };
 
+template <typename Callback>
+class CaptureCompletedHandler final : public ICoreWebView2CapturePreviewCompletedHandler {
+public:
+    explicit CaptureCompletedHandler(Callback cb) : m_cb(std::move(cb)) {}
+
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
+        if (!ppv) return E_POINTER;
+        if (IsEqualIID(riid, IID_IUnknown) || IsEqualIID(riid, IID_ICoreWebView2CapturePreviewCompletedHandler)) {
+            *ppv = static_cast<ICoreWebView2CapturePreviewCompletedHandler*>(this);
+            AddRef();
+            return S_OK;
+        }
+        *ppv = nullptr;
+        return E_NOINTERFACE;
+    }
+
+    ULONG STDMETHODCALLTYPE AddRef() override { return ++m_ref; }
+
+    ULONG STDMETHODCALLTYPE Release() override {
+        const ULONG n = --m_ref;
+        if (n == 0) delete this;
+        return n;
+    }
+
+    HRESULT STDMETHODCALLTYPE Invoke(HRESULT errorCode) override {
+        return m_cb(errorCode);
+    }
+
+private:
+    std::atomic<ULONG> m_ref{1};
+    Callback m_cb;
+};
+
 template <typename Interface, const IID* InterfaceIid, typename Callback>
 Interface* makeComHandler(Callback&& cb) {
     return new ComCallback<Interface, InterfaceIid, std::decay_t<Callback>>(std::forward<Callback>(cb));
@@ -174,6 +207,10 @@ void AvatarWebViewHost::focusHostWindow() {
 void AvatarWebViewHost::setViewport(qreal x, qreal y, qreal width, qreal height, bool visible) {
     const QRect nextBounds(qRound(x), qRound(y), std::max(0, qRound(width)), std::max(0, qRound(height)));
     const bool validRect = visible && nextBounds.width() > 20 && nextBounds.height() > 20;
+    const bool hidingFromVisible = !validRect && m_visible && m_pageReady;
+    if (hidingFromVisible) {
+        captureSnapshot();
+    }
     m_logicalBounds = nextBounds;
     m_visible = validRect;
 
@@ -212,6 +249,7 @@ void AvatarWebViewHost::speak(const QString& text, const QString& emotion,
 
     const QString json = QString::fromUtf8(QJsonDocument(payload).toJson(QJsonDocument::Compact));
     runScript(QStringLiteral("window.devDialogueAvatar && window.devDialogueAvatar.speak(%1);").arg(json));
+    scheduleSnapshotCapture(700);
 }
 
 void AvatarWebViewHost::react(const QString& emotion, const QStringList& actionsSequence,
@@ -224,6 +262,7 @@ void AvatarWebViewHost::react(const QString& emotion, const QStringList& actions
 
     const QString json = QString::fromUtf8(QJsonDocument(payload).toJson(QJsonDocument::Compact));
     runScript(QStringLiteral("window.devDialogueAvatar && window.devDialogueAvatar.react(%1);").arg(json));
+    scheduleSnapshotCapture(550);
 }
 
 void AvatarWebViewHost::stopSpeech() {
@@ -257,17 +296,73 @@ void AvatarWebViewHost::setVoice(const QString& voiceId) {
 void AvatarWebViewHost::setGender(const QString& gender) {
     const QString json = QString::fromUtf8(QJsonDocument(QJsonArray{gender}).toJson(QJsonDocument::Compact));
     runScript(QStringLiteral("window.devDialogueAvatar && window.devDialogueAvatar.setGender((%1)[0]);").arg(json));
+    scheduleSnapshotCapture(1100);
 }
 
 void AvatarWebViewHost::setAccessory(const QString& name, bool visible) {
     const QString json = QString::fromUtf8(QJsonDocument(QJsonArray{name}).toJson(QJsonDocument::Compact));
     runScript(QStringLiteral("window.devDialogueAvatar && window.devDialogueAvatar.setAccessory((%1)[0], %2);")
                   .arg(json, visible ? QStringLiteral("true") : QStringLiteral("false")));
+    scheduleSnapshotCapture(350);
 }
 
 void AvatarWebViewHost::setPreset(const QString& presetId) {
     const QString json = QString::fromUtf8(QJsonDocument(QJsonArray{presetId}).toJson(QJsonDocument::Compact));
     runScript(QStringLiteral("window.devDialogueAvatar && window.devDialogueAvatar.setPreset((%1)[0]);").arg(json));
+    scheduleSnapshotCapture(500);
+}
+
+void AvatarWebViewHost::scheduleSnapshotCapture(int delayMs) {
+#ifdef Q_OS_WIN
+    QTimer::singleShot(delayMs, this, [this]() {
+        if (m_visible && m_pageReady) {
+            captureSnapshot();
+        }
+    });
+#else
+    Q_UNUSED(delayMs)
+#endif
+}
+
+void AvatarWebViewHost::captureSnapshot() {
+#ifdef Q_OS_WIN
+    if (!m_impl || !m_impl->webview || !m_pageReady) {
+        return;
+    }
+    IStream* memStream = nullptr;
+    if (FAILED(CreateStreamOnHGlobal(nullptr, TRUE, &memStream)) || !memStream) {
+        return;
+    }
+
+    auto* handler = new CaptureCompletedHandler([this, memStream](HRESULT errorCode) -> HRESULT {
+        if (SUCCEEDED(errorCode)) {
+            STATSTG stat{};
+            if (SUCCEEDED(memStream->Stat(&stat, STATFLAG_NONAME)) && stat.cbSize.QuadPart > 0 && stat.cbSize.QuadPart < 16 * 1024 * 1024) {
+                HGLOBAL hMem = nullptr;
+                if (SUCCEEDED(GetHGlobalFromStream(memStream, &hMem)) && hMem) {
+                    const void* ptr = GlobalLock(hMem);
+                    if (ptr) {
+                        const QByteArray bytes(static_cast<const char*>(ptr), static_cast<int>(stat.cbSize.QuadPart));
+                        GlobalUnlock(hMem);
+                        const QString nextUrl = QStringLiteral("data:image/png;base64,") + QString::fromLatin1(bytes.toBase64());
+                        if (m_snapshotUrl != nextUrl) {
+                            m_snapshotUrl = nextUrl;
+                            emit snapshotChanged();
+                        }
+                    }
+                }
+            }
+        }
+        memStream->Release();
+        return S_OK;
+    });
+
+    const HRESULT hr = m_impl->webview->CapturePreview(COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG, memStream, handler);
+    handler->Release();
+    if (FAILED(hr)) {
+        memStream->Release();
+    }
+#endif
 }
 
 void AvatarWebViewHost::ensureInitialized() {
@@ -366,7 +461,9 @@ void AvatarWebViewHost::ensureInitialized() {
                                 emit readyChanged();
                                 if (m_pageReady) {
                                     QTimer::singleShot(150, this, &AvatarWebViewHost::flushPendingScripts);
+                                    scheduleSnapshotCapture(1300);
                                 }
+                                updateHostBounds();
                                 focusHostWindow();
                                 return S_OK;
                             });
@@ -404,7 +501,7 @@ void AvatarWebViewHost::updateHostBounds() {
     if (!m_impl || !m_impl->hostHwnd) {
         return;
     }
-    if (!m_visible) {
+    if (!m_visible || !m_impl->controller) {
         m_impl->wasVisible = false;
         if (m_impl->controller) {
             m_impl->controller->put_IsVisible(FALSE);

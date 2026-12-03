@@ -22,6 +22,7 @@ ModalOverlay {
 
     readonly property var db: backendVM.debugDatabase || ({})
     readonly property var ai: backendVM.debugAi || ({})
+    signal aiSettingsChosen(string provider, bool bypassLocalModels)
 
     ColumnLayout {
         Layout.fillWidth: true
@@ -198,7 +199,10 @@ ModalOverlay {
                                     rightPadding: 8
                                     implicitHeight: 26
                                     enabled: !backendVM.isOffline && !backendVM.isSwitchingAi
-                                    onClicked: backendVM.switchAiMode("Cloud", true)
+                                    onClicked: {
+                                        backendVM.switchAiMode("Cloud", true)
+                                        root.aiSettingsChosen("Cloud", true)
+                                    }
                                 }
 
                                 TactileButton {
@@ -209,7 +213,10 @@ ModalOverlay {
                                     rightPadding: 8
                                     implicitHeight: 26
                                     enabled: !backendVM.isOffline && !backendVM.isSwitchingAi
-                                    onClicked: backendVM.switchAiMode("Ollama", backendVM.bypassLocalModels)
+                                    onClicked: {
+                                        backendVM.switchAiMode("Ollama", backendVM.bypassLocalModels)
+                                        root.aiSettingsChosen("Ollama", backendVM.bypassLocalModels)
+                                    }
                                 }
 
                                 TactileButton {
@@ -220,7 +227,10 @@ ModalOverlay {
                                     rightPadding: 8
                                     implicitHeight: 26
                                     enabled: !backendVM.isOffline && !backendVM.isSwitchingAi
-                                    onClicked: backendVM.switchAiMode("Mock", true)
+                                    onClicked: {
+                                        backendVM.switchAiMode("Mock", true)
+                                        root.aiSettingsChosen("Mock", true)
+                                    }
                                 }
                             }
 
@@ -238,7 +248,11 @@ ModalOverlay {
                                     rightPadding: 8
                                     implicitHeight: 26
                                     enabled: !backendVM.isOffline && !backendVM.isSwitchingAi
-                                    onClicked: backendVM.toggleBypassLocalModels()
+                                    onClicked: {
+                                        const nextBypass = !backendVM.bypassLocalModels
+                                        backendVM.toggleBypassLocalModels()
+                                        root.aiSettingsChosen(backendVM.aiProvider, nextBypass)
+                                    }
                                 }
 
                                 Badge {
@@ -541,9 +555,12 @@ ModalOverlay {
                             Icon { name: "video"; size: 15; color: Theme.blue400 }
                             AppText {
                                 Layout.fillWidth: true
-                                text: qsTr("Оцінка візуалу (Камера · 30 FPS CV + %1)").arg(webcamService.visionModelName)
+                                text: (!backendVM.bypassLocalModels && backendVM.aiProvider === "Ollama")
+                                    ? qsTr("Оцінка візуалу (Камера · 30 FPS CV + %1)").arg(webcamService.visionModelName)
+                                    : qsTr("Оцінка візуалу (Камера · 30 FPS CV)")
                                 font.pixelSize: Typography.xs
                                 font.weight: Typography.bold
+                                elide: Text.ElideRight
                             }
                             Badge {
                                 tone: webcamService.personPresent ? "blue" : "rose"
