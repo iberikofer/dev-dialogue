@@ -113,7 +113,8 @@ public class OllamaAiService : IAiService
     {
         var normalizedAction = string.IsNullOrWhiteSpace(action) ? "answer" : action.Trim().ToLowerInvariant();
         var isUk = interview.Language.Equals("uk", StringComparison.OrdinalIgnoreCase);
-        var userMessagesCount = transcript.Count(m => m.Role == "user");
+        var gradedTurnsCount = transcript.Count(m => m.Role == "assistant" && m.Criteria is { Count: > 0 });
+        var userMessagesCount = gradedTurnsCount + (normalizedAction == "answer" ? 1 : 0);
 
         return normalizedAction switch
         {
@@ -154,6 +155,43 @@ public class OllamaAiService : IAiService
         string reaction;
         string emotion;
         List<string> sequence;
+
+        var isSpamOrGibberish = precheck is AnswerPrecheckKind.Gibberish
+            or AnswerPrecheckKind.EmptyOrTooShort
+            or AnswerPrecheckKind.CasualOrJunk;
+
+        if (isSpamOrGibberish)
+        {
+            reaction = await GeneratePrecheckReactionAsync(precheck, questionText, lastUserAnswer, isUk, cancellationToken);
+            if (visualContext is { CameraActive: true, IncludeInScore: true } && !visualContext.PersonPresent)
+            {
+                reaction += isUk
+                    ? " До того ж у тебе увімкнена камера, але тебе зараз не видно в кадрі."
+                    : " Also, your camera is on, but you are currently not visible in the frame.";
+            }
+            reaction = EnsureRetryPromptSuffix(reaction, isUk);
+            emotion = precheck switch
+            {
+                AnswerPrecheckKind.Gibberish => "anger",
+                AnswerPrecheckKind.CasualOrJunk => "smirk",
+                _ => "skeptical"
+            };
+            sequence = explicitActions.Count > 0 ? explicitActions : [ToClipName(emotion)];
+            DebugTraceLog.Add("AI Retry", $"{precheck} -> keep input open for \"{TruncateSnippet(lastUserAnswer, 32)}\"");
+
+            return new AiTurnOutcome(
+                Message: reaction.Trim(),
+                AwaitingNextAction: false,
+                Score: null,
+                CriteriaBreakdown: null,
+                SuggestedActions: new List<string>(),
+                StoredCriteria: null,
+                AdvancesQuestion: false,
+                Emotion: emotion,
+                ActionsSequence: sequence,
+                UiCommands: explicitUiCommands.Count > 0 ? explicitUiCommands : null
+            );
+        }
 
         if (precheck != AnswerPrecheckKind.None)
         {
@@ -225,6 +263,26 @@ public class OllamaAiService : IAiService
             sequence = evaluation.TotalScore >= 92
                 ? ["Smile", "Laugh"]
                 : [ToClipName(emotion)];
+
+            if (evaluation.Verdict == "nonsense")
+            {
+                var retryMsg = EnsureRetryPromptSuffix(reaction, isUk);
+                var retrySeq = explicitActions.Count > 0 ? explicitActions : sequence;
+                var retryEmo = explicitActions.Count > 0 ? explicitActions[^1].ToLowerInvariant() : emotion;
+                DebugTraceLog.Add("AI Retry", $"LLM nonsense -> keep input open for \"{TruncateSnippet(lastUserAnswer, 32)}\"");
+                return new AiTurnOutcome(
+                    Message: retryMsg.Trim(),
+                    AwaitingNextAction: false,
+                    Score: null,
+                    CriteriaBreakdown: null,
+                    SuggestedActions: new List<string>(),
+                    StoredCriteria: null,
+                    AdvancesQuestion: false,
+                    Emotion: retryEmo,
+                    ActionsSequence: retrySeq,
+                    UiCommands: explicitUiCommands.Count > 0 ? explicitUiCommands : null
+                );
+            }
         }
 
         if (explicitActions.Count > 0)
@@ -783,16 +841,18 @@ public class OllamaAiService : IAiService
         {
             var actionNote = explainMode
                 ? "Поясни в 1-2 реченнях чому така відповідь не зарахована і запропонуй глянути еталон."
-                : "Дай живу реакцію в 1-2 реченнях на цей ввід БЕЗ жодних балів чи цифр (не пиши 0/100!) і запропонуй або відповісти по суті, або глянути еталон.";
+                : (kind == AnswerPrecheckKind.Refusal
+                    ? "Дай живу реакцію в 1-2 реченнях на цей ввід БЕЗ жодних балів чи цифр (не пиши 0/100!) і запропонуй або відповісти по суті, або глянути еталон."
+                    : "Дай живу реакцію в 1-2 реченнях БЕЗ жодних балів чи цифр (не пиши 0/100!) і попроси кандидата спробувати написати нормальну відповідь по суті ще раз.");
 
             systemPrompt = kind switch
             {
                 AnswerPrecheckKind.Gibberish =>
                     "Ти — Владислав, живий український IT-інтерв'ювер. Спілкуйся простою українською на «ти».\n" +
                     $"Користувач прислав абракадабру або клавіатурний спам. {actionNote}\n" +
-                    "Обов'язково згадай текст користувача та тему саме з Питання нижче. ЗАБОРОНЕНО хвалити, пояснювати теорію або називати бали (0/100). Тільки JSON: {\"reply\":\"...\"}.\n" +
-                    "Приклад 1: Питання: Чим flex відрізняється від grid? | Відповідь: fdsafdsa -> {\"reply\":\"«fdsafdsa» — це просто набір символів, а не відповідь про flex і grid. Відкрий еталонну відповідь нижче.\"}\n" +
-                    "Приклад 2: Питання: Як працює B-Tree? | Відповідь: йцукен -> {\"reply\":\"Схоже це випадковий набір по клавіатурі («йцукен») замість відповіді про B-Tree. Подивись еталон нижче.\"}",
+                    "Обов'язково згадай текст користувача та тему саме з Питання нижче. ЗАБОРОНЕНО хвалити, пояснювати теорію, пропонувати пропустити питання або називати бали (0/100). Тільки JSON: {\"reply\":\"...\"}.\n" +
+                    "Приклад 1: Питання: Чим flex відрізняється від grid? | Відповідь: fdsafdsa -> {\"reply\":\"«fdsafdsa» — це просто набір символів, а не відповідь про flex і grid. Спробуй написати нормальну відповідь ще раз.\"}\n" +
+                    "Приклад 2: Питання: Як працює B-Tree? | Відповідь: йцукен -> {\"reply\":\"Схоже це випадковий набір по клавіатурі («йцукен») замість відповіді про B-Tree. Напиши, будь ласка, відповідь по суті ще раз.\"}",
                 AnswerPrecheckKind.Refusal =>
                     "Ти — Владислав, живий український IT-інтерв'ювер. Спілкуйся простою українською на «ти».\n" +
                     $"Користувач чесно визнав, що не знає або забув відповідь. {actionNote}\n" +
@@ -1061,6 +1121,14 @@ public class OllamaAiService : IAiService
             return transcript.LastOrDefault(m => m.Role == "assistant")?.Content ?? string.Empty;
         }
 
+        // Skip assistant retry/reaction replies (which follow a user message) and pick the question prompt.
+        for (int i = lastUserIdx - 1; i >= 0; i--)
+        {
+            if (transcript[i].Role == "assistant" && (i == 0 || transcript[i - 1].Role != "user"))
+            {
+                return transcript[i].Content;
+            }
+        }
         for (int i = lastUserIdx - 1; i >= 0; i--)
         {
             if (transcript[i].Role == "assistant")
@@ -1444,18 +1512,40 @@ public class OllamaAiService : IAiService
         return kind switch
         {
             AnswerPrecheckKind.Gibberish => isUk
-                ? $"Слухай, «{snippet}» — це просто набір символів без технічного змісту. Можеш подивитися еталонну відповідь нижче або перейти до наступного питання."
-                : $"Honestly, \"{snippet}\" is just random characters with no technical meaning. Check the reference answer below or move to the next question.",
+                ? $"Слухай, «{snippet}» — це просто набір символів без технічного змісту. Спробуй написати відповідь по суті ще раз."
+                : $"Honestly, \"{snippet}\" is just random characters with no technical meaning. Please try writing your answer again.",
             AnswerPrecheckKind.Refusal => isUk
                 ? $"Окей, бачу що відповіді на це питання поки немає («{snippet}»). Можеш відкрити еталонну відповідь або перейти далі."
                 : $"Got it, no answer here (\"{snippet}\"). Feel free to check the reference answer below or continue.",
             AnswerPrecheckKind.CasualOrJunk => isUk
-                ? $"«{snippet}» — це не технічна відповідь по суті питання. Можеш переглянути еталон або перейти до наступного питання."
-                : $"\"{snippet}\" isn't a technical answer to the question. Check the reference answer below or move on.",
+                ? $"«{snippet}» — це не технічна відповідь по суті питання. Спробуй написати відповідь знову в полі нижче."
+                : $"\"{snippet}\" isn't a technical answer to the question. Please try answering the question again below.",
             _ => isUk
-                ? "Повідомлення занадто коротке і без технічної суті. Глянь еталонну відповідь нижче або перейди до наступного питання."
-                : "Too short and lacking technical substance. Check the reference answer below or move to the next question."
+                ? "Повідомлення занадто коротке і без технічної суті. Спробуй написати розгорнуту відповідь ще раз."
+                : "Too short and lacking technical substance. Please try writing a fuller answer again."
         };
+    }
+
+    private static string EnsureRetryPromptSuffix(string text, bool isUk)
+    {
+        var trimmed = (text ?? string.Empty).Trim();
+        if (string.IsNullOrEmpty(trimmed))
+        {
+            return isUk
+                ? "Спробуй написати відповідь знову в полі нижче."
+                : "Please try writing your answer again below.";
+        }
+
+        var low = trimmed.ToLowerInvariant();
+        if (low.Contains("ще раз") || low.Contains("знову") || low.Contains("повтори")
+            || low.Contains("try again") || low.Contains("write your answer again"))
+        {
+            return trimmed;
+        }
+
+        return isUk
+            ? $"{trimmed} Спробуй написати відповідь знову."
+            : $"{trimmed} Please try writing your answer again.";
     }
 
     private static string BuildPrecheckExplainComment(AnswerPrecheckKind kind, string userAnswer, bool isUk)
@@ -1531,11 +1621,23 @@ public class OllamaAiService : IAiService
             DateTime questionTime = transcript[i].Timestamp;
             for (int qIdx = i - 1; qIdx >= 0; qIdx--)
             {
-                if (transcript[qIdx].Role == "assistant")
+                if (transcript[qIdx].Role == "assistant" && (qIdx == 0 || transcript[qIdx - 1].Role != "user"))
                 {
                     questionText = ExtractCleanQuestionText(transcript[qIdx].Content);
                     questionTime = transcript[qIdx].Timestamp;
                     break;
+                }
+            }
+            if (questionText is null)
+            {
+                for (int qIdx = i - 1; qIdx >= 0; qIdx--)
+                {
+                    if (transcript[qIdx].Role == "assistant")
+                    {
+                        questionText = ExtractCleanQuestionText(transcript[qIdx].Content);
+                        questionTime = transcript[qIdx].Timestamp;
+                        break;
+                    }
                 }
             }
 

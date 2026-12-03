@@ -138,6 +138,9 @@ AppPage {
                 deviceSettings.open = true
             })
         }
+        if (active && !avatarHost.ready) {
+            avatarHost.reload()
+        }
         Qt.callLater(syncAvatarViewport)
     }
 
@@ -626,8 +629,8 @@ AppPage {
                             Layout.fillWidth: true
                             variant: "primary"
                             text: actionCard.ukSession
-                                ? "Наступне питання →"
-                                : qsTr("Next question →")
+                                ? qsTr("Наступне питання")
+                                : qsTr("Next question")
                             iconRight: "arrow-right"
                             iconSize: 14
                             fontSize: Typography.xs

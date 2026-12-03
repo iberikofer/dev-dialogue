@@ -6,11 +6,26 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <link rel="icon" href="data:,">
   <title>3D Face — AI Model Chat</title>
+  <script>
+    if (new URLSearchParams(window.location.search).get('embed') === '1') {
+      document.documentElement.classList.add('embed-mode');
+      // Prevent dotnet-watch browser-refresh from reloading the embedded WebView2 avatar mid-interview.
+      window._dotnet_watch_ws_injected = true;
+    }
+  </script>
   <style>
+    html.embed-mode #ui,
+    html.embed-mode #chat-panel,
+    html.embed-mode #live-subtitles,
     body.embed-mode #ui,
     body.embed-mode #chat-panel,
     body.embed-mode #live-subtitles {
       display: none !important;
+    }
+
+    html.embed-mode,
+    html.embed-mode body {
+      background: #0c111b;
     }
 
     :root {
@@ -835,6 +850,7 @@
         if (child.isMesh) {
           child.castShadow = true;
           child.receiveShadow = true;
+          child.frustumCulled = false;
           if (Array.isArray(child.material)) {
             child.material.forEach((mat) => { materialsByName[mat.name] = mat; });
           } else if (child.material) {
@@ -1694,13 +1710,15 @@
       sequenceTimers = [];
     }
 
-    function setEmotionState(emo, holdSec = 3.5) {
+    function setEmotionState(emo, holdSec = 3.5, triggerClip = true) {
       const cleanEmo = (emo || 'neutral').toLowerCase();
       activeEmotion = EMOTION_PROFILES[cleanEmo] ? cleanEmo : 'neutral';
       emotionHoldUntil = (performance.now() / 1000.0) + holdSec;
-      const clipName = EMOTION_TO_CLIP[activeEmotion];
-      if (clipName && actions[clipName]) {
-        play(clipName);
+      if (triggerClip) {
+        const clipName = EMOTION_TO_CLIP[activeEmotion];
+        if (clipName && actions[clipName]) {
+          play(clipName);
+        }
       }
     }
 
@@ -1736,13 +1754,18 @@
       window.__executedActionHistory = [];
       if (!Array.isArray(seq) || seq.length === 0) return;
       seq.forEach((clipName, idx) => {
-        const tid = setTimeout(() => {
+        const runStep = () => {
           const mappedEmo = CLIP_TO_EMOTION[clipName] || activeEmotion;
-          setEmotionState(mappedEmo, 3.2);
+          setEmotionState(mappedEmo, 3.2, false);
           if (actions[clipName]) play(clipName);
           window.__executedActionHistory.push({ clip: clipName, emotion: mappedEmo, at: Date.now() });
-        }, idx * 1450);
-        sequenceTimers.push(tid);
+        };
+        if (idx === 0) {
+          runStep();
+        } else {
+          const tid = setTimeout(runStep, idx * 1450);
+          sequenceTimers.push(tid);
+        }
       });
     }
 
@@ -2086,7 +2109,7 @@
     const clock = new THREE.Clock();
     function animate() {
       requestAnimationFrame(animate);
-      const delta = clock.getDelta();
+      const delta = Math.min(clock.getDelta(), 0.1);
       if (mixer) mixer.update(delta);
 
       if (window.__viewer && window.__viewer.model) {
@@ -2432,8 +2455,9 @@
           window.setGender(payload.gender, document.getElementById('gender-' + payload.gender));
         }
         if (payload.voice) window.applyNeuralPreset(payload.voice);
-        if (payload.emotion) setEmotionState(payload.emotion, payload.holdSec || 6.0);
-        if (Array.isArray(payload.actionsSequence) && payload.actionsSequence.length > 0) {
+        const hasSeq = Array.isArray(payload.actionsSequence) && payload.actionsSequence.length > 0;
+        if (payload.emotion) setEmotionState(payload.emotion, payload.holdSec || 6.0, !hasSeq);
+        if (hasSeq) {
           playActionSequence(payload.actionsSequence);
         }
         if (payload.text && String(payload.text).trim()) {

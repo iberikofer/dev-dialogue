@@ -89,6 +89,8 @@ struct AvatarWebViewHost::Impl {
     ICoreWebView2Controller* controller{nullptr};
     ICoreWebView2* webview{nullptr};
     EventRegistrationToken navCompletedToken{};
+    bool wasVisible{false};
+    QRect lastPxBounds;
 };
 #else
 struct AvatarWebViewHost::Impl {};
@@ -403,6 +405,7 @@ void AvatarWebViewHost::updateHostBounds() {
         return;
     }
     if (!m_visible) {
+        m_impl->wasVisible = false;
         if (m_impl->controller) {
             m_impl->controller->put_IsVisible(FALSE);
         }
@@ -415,12 +418,26 @@ void AvatarWebViewHost::updateHostBounds() {
     const int pxY = qRound(m_logicalBounds.y() * dpr);
     const int pxW = std::max(1, qRound(m_logicalBounds.width() * dpr));
     const int pxH = std::max(1, qRound(m_logicalBounds.height() * dpr));
+    const QRect pxBounds(pxX, pxY, pxW, pxH);
+    const bool needsResizeDispatch = !m_impl->wasVisible || m_impl->lastPxBounds.size() != pxBounds.size();
+    const bool boundsChanged = !m_impl->wasVisible || m_impl->lastPxBounds != pxBounds;
+    m_impl->wasVisible = true;
+    m_impl->lastPxBounds = pxBounds;
 
-    SetWindowPos(m_impl->hostHwnd, HWND_TOP, pxX, pxY, pxW, pxH, SWP_NOACTIVATE | SWP_SHOWWINDOW);
-    if (m_impl->controller) {
-        RECT bounds{0, 0, pxW, pxH};
-        m_impl->controller->put_Bounds(bounds);
-        m_impl->controller->put_IsVisible(TRUE);
+    if (boundsChanged) {
+        SetWindowPos(m_impl->hostHwnd, HWND_TOP, pxX, pxY, pxW, pxH, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        if (m_impl->controller) {
+            RECT bounds{0, 0, pxW, pxH};
+            m_impl->controller->put_Bounds(bounds);
+            m_impl->controller->put_IsVisible(TRUE);
+        }
+    }
+    if (needsResizeDispatch && m_pageReady) {
+        QTimer::singleShot(40, this, [this]() {
+            if (m_visible && m_pageReady) {
+                runScript(QStringLiteral("window.dispatchEvent(new Event('resize'));"));
+            }
+        });
     }
 #endif
 }

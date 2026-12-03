@@ -140,6 +140,11 @@ void ChatViewModel::sendAnswer(const QString& text) {
                 return;
             }
             if (const auto* reply = std::get_if<models::SendMessageResponse>(&result)) {
+                if (!reply->awaitingNextAction && reply->suggestedActions.empty() && !reply->lastScore.has_value()) {
+                    if (self->m_answeredCount > 0) {
+                        --self->m_answeredCount;
+                    }
+                }
                 QString replyText;
                 if (!reply->message.empty()) {
                     replyText = QString::fromStdString(reply->message);
