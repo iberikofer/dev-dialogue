@@ -45,7 +45,7 @@ Item {
         implicitWidth: row.implicitWidth + 32
         implicitHeight: row.implicitHeight + 20
         radius: Theme.radiusMd
-        color: Theme.zinc900
+        color: Theme.backgroundCard
         border.width: 1
         border.color: Theme.alpha(root.accent, 0.35)
 

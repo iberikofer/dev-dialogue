@@ -18,6 +18,7 @@ class AvatarWebViewHost : public QObject {
     Q_PROPERTY(bool ready READ isReady NOTIFY readyChanged)
     Q_PROPERTY(bool available READ isAvailable NOTIFY availableChanged)
     Q_PROPERTY(QString currentUrl READ currentUrl NOTIFY urlChanged)
+    Q_PROPERTY(QString snapshotUrl READ snapshotUrl NOTIFY snapshotChanged)
 
 public:
     explicit AvatarWebViewHost(QObject* parent = nullptr);
@@ -26,6 +27,7 @@ public:
     bool isReady() const { return m_pageReady; }
     bool isAvailable() const { return m_available; }
     QString currentUrl() const { return m_targetUrl; }
+    QString snapshotUrl() const { return m_snapshotUrl; }
 
     Q_INVOKABLE void attachToWindow(QQuickWindow* window, const QString& baseUrl);
     Q_INVOKABLE void setBaseUrl(const QString& baseUrl);
@@ -49,23 +51,27 @@ public:
     Q_INVOKABLE void setGender(const QString& gender);
     Q_INVOKABLE void setAccessory(const QString& name, bool visible);
     Q_INVOKABLE void setPreset(const QString& presetId);
+    Q_INVOKABLE void captureSnapshot();
 
 signals:
     void readyChanged();
     void availableChanged();
     void urlChanged();
+    void snapshotChanged();
 
 private:
     static QString buildEmbedUrl(const QString& baseUrl);
     void ensureInitialized();
     void updateHostBounds();
     void flushPendingScripts();
+    void scheduleSnapshotCapture(int delayMs = 600);
     void destroyNative();
 
     struct Impl;
     Impl* m_impl{nullptr};
     QQuickWindow* m_window{nullptr};
     QString m_targetUrl;
+    QString m_snapshotUrl;
     QRect m_logicalBounds;
     bool m_visible{false};
     bool m_available{false};

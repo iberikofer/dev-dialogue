@@ -61,7 +61,7 @@ jobs:
             dist/latest.json
           if-no-files-found: error
 
-      - name: Publish Release to GitHub Releases (tag: latest)
+      - name: "Publish Release to GitHub Releases (tag: latest)"
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
