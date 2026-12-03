@@ -22,6 +22,7 @@ ModalOverlay {
 
     readonly property var db: backendVM.debugDatabase || ({})
     readonly property var ai: backendVM.debugAi || ({})
+    property bool traceExpanded: false
     signal aiSettingsChosen(string provider, bool bypassLocalModels)
 
     ColumnLayout {
@@ -67,13 +68,37 @@ ModalOverlay {
             }
 
             TactileButton {
+                id: pinBtn
+                variant: root.pinned ? "primary" : "ghost"
+                iconLeft: "pin"
+                iconSize: 14
+                leftPadding: 8
+                rightPadding: 8
+                implicitWidth: 32
+                implicitHeight: 30
+                onClicked: root.togglePinned()
+                AppToolTip {
+                    visible: pinBtn.hovered
+                    text: root.pinned
+                        ? qsTr("Відкріпити вікно (повернути модальний режим)")
+                        : qsTr("Закріпити поверх інтерфейсу (не закривається при кліку)")
+                }
+            }
+
+            TactileButton {
+                id: closeBtn
                 variant: "ghost"
-                text: qsTr("Close")
-                fontSize: Typography.xs
-                leftPadding: 10
-                rightPadding: 10
+                iconLeft: "x"
+                iconSize: 15
+                leftPadding: 8
+                rightPadding: 8
+                implicitWidth: 32
                 implicitHeight: 30
                 onClicked: root.closeRequested()
+                AppToolTip {
+                    visible: closeBtn.hovered
+                    text: qsTr("Закрити (F12)")
+                }
             }
         }
 
@@ -661,16 +686,39 @@ ModalOverlay {
                 }
 
                 // ------------------------------------------- Selection Trace Log
-                MonoText {
-                    caps: true
-                    text: qsTr("Live Selection & Evaluation Trace (%1)").arg(backendVM.debugTrace.length)
-                    color: Theme.textMuted
-                    font.pixelSize: Typography.micro
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    MonoText {
+                        Layout.fillWidth: true
+                        caps: true
+                        text: qsTr("Live Selection & Evaluation Trace (%1)").arg(backendVM.debugTrace.length)
+                        color: Theme.textMuted
+                        font.pixelSize: Typography.micro
+                        elide: Text.ElideRight
+                    }
+
+                    TactileButton {
+                        variant: "secondary"
+                        text: root.traceExpanded ? qsTr("Згорнути") : qsTr("Розгорнути")
+                        iconLeft: root.traceExpanded ? "minimize-2" : "maximize-2"
+                        iconSize: 11
+                        fontSize: Typography.micro
+                        leftPadding: 8
+                        rightPadding: 8
+                        implicitHeight: 24
+                        onClicked: root.traceExpanded = !root.traceExpanded
+                    }
                 }
 
                 Rectangle {
+                    id: traceBox
                     Layout.fillWidth: true
-                    implicitHeight: 115
+                    implicitHeight: root.traceExpanded ? 340 : 125
+                    Behavior on implicitHeight {
+                        NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
+                    }
                     radius: Theme.radiusMd
                     color: Theme.zinc900
                     border.width: 1
@@ -678,9 +726,11 @@ ModalOverlay {
                     clip: true
 
                     ListView {
+                        id: traceList
                         anchors.fill: parent
                         anchors.margins: 8
                         spacing: 6
+                        boundsBehavior: Flickable.StopAtBounds
                         model: backendVM.debugTrace
                         ScrollBar.vertical: ThemedScrollBar {}
 
@@ -704,6 +754,21 @@ ModalOverlay {
                                 font.pixelSize: Typography.tiny
                                 wrapMode: Text.WordWrap
                             }
+                        }
+                    }
+
+                    // Isolate wheel scrolling to traceList so outer debugScroll never moves while scrolling inside traceBox.
+                    MouseArea {
+                        anchors.fill: parent
+                        acceptedButtons: Qt.NoButton
+                        z: 2
+                        onWheel: (wheel) => {
+                            const dy = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.pixelDelta.y
+                            const maxY = Math.max(0, traceList.contentHeight - traceList.height)
+                            if (maxY > 0) {
+                                traceList.contentY = Math.max(0, Math.min(maxY, traceList.contentY - dy * 0.45))
+                            }
+                            wheel.accepted = true
                         }
                     }
                 }
