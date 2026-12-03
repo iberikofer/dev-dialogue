@@ -163,7 +163,7 @@ public class OllamaAiService : IAiService
 
         if (isSpamOrGibberish)
         {
-            reaction = await GeneratePrecheckReactionAsync(
+            var (precheckReply, precheckEmotion) = await GeneratePrecheckReactionStyledAsync(
                 precheck,
                 questionText,
                 lastUserAnswer,
@@ -172,6 +172,7 @@ public class OllamaAiService : IAiService
                 explainMode: false,
                 retryAttempt: retryAttempt,
                 recentAssistantReplies: recentRetryReplies);
+            reaction = precheckReply;
             if (visualContext is { CameraActive: true, IncludeInScore: true } && !visualContext.PersonPresent)
             {
                 reaction += isUk
@@ -179,14 +180,9 @@ public class OllamaAiService : IAiService
                     : " Also, your camera is on, but you are currently not visible in the frame.";
             }
             reaction = EnsureRetryPromptSuffix(reaction, isUk);
-            emotion = precheck switch
-            {
-                AnswerPrecheckKind.Gibberish => "anger",
-                AnswerPrecheckKind.CasualOrJunk => "smirk",
-                _ => "skeptical"
-            };
+            emotion = precheckEmotion;
             sequence = explicitActions.Count > 0 ? explicitActions : [ToClipName(emotion)];
-            DebugTraceLog.Add("AI Retry", $"{precheck} -> keep input open for \"{TruncateSnippet(lastUserAnswer, 32)}\"");
+            DebugTraceLog.Add("AI Retry", $"{precheck} ({emotion}) -> keep input open for \"{TruncateSnippet(lastUserAnswer, 32)}\"");
 
             return new AiTurnOutcome(
                 Message: reaction.Trim(),
@@ -196,7 +192,7 @@ public class OllamaAiService : IAiService
                 SuggestedActions: new List<string>(),
                 StoredCriteria: null,
                 AdvancesQuestion: false,
-                Emotion: emotion,
+                Emotion: explicitActions.Count > 0 ? explicitActions[^1].ToLowerInvariant() : emotion,
                 ActionsSequence: sequence,
                 UiCommands: explicitUiCommands.Count > 0 ? explicitUiCommands : null
             );
@@ -254,7 +250,7 @@ public class OllamaAiService : IAiService
                 visualContext,
                 cancellationToken);
 
-            reaction = await GenerateEvaluationReactionAsync(
+            var (evalReaction, evalSuggestedEmotion) = await GenerateEvaluationReactionStyledAsync(
                 questionText,
                 expectedAnswer,
                 lastUserAnswer,
@@ -264,11 +260,14 @@ public class OllamaAiService : IAiService
                 cancellationToken,
                 retryAttempt,
                 recentRetryReplies);
+            reaction = evalReaction;
 
-            emotion = evaluation.TotalScore >= 90 ? "smile"
+            emotion = evaluation.Verdict == "nonsense"
+                ? (evalSuggestedEmotion ?? "skeptical")
+                : evaluation.TotalScore >= 90 ? "smile"
                 : evaluation.TotalScore >= 75 ? "smile"
                 : evaluation.TotalScore >= 40 ? "thinking"
-                : evaluation.TotalScore <= 15 || evaluation.Verdict == "nonsense" ? "anger"
+                : evaluation.TotalScore <= 15 ? "anger"
                 : "skeptical";
 
             sequence = evaluation.TotalScore >= 92
@@ -280,7 +279,7 @@ public class OllamaAiService : IAiService
                 var retryMsg = EnsureRetryPromptSuffix(reaction, isUk);
                 var retrySeq = explicitActions.Count > 0 ? explicitActions : sequence;
                 var retryEmo = explicitActions.Count > 0 ? explicitActions[^1].ToLowerInvariant() : emotion;
-                DebugTraceLog.Add("AI Retry", $"LLM nonsense -> keep input open for \"{TruncateSnippet(lastUserAnswer, 32)}\"");
+                DebugTraceLog.Add("AI Retry", $"LLM nonsense ({retryEmo}) -> keep input open for \"{TruncateSnippet(lastUserAnswer, 32)}\"");
                 return new AiTurnOutcome(
                     Message: retryMsg.Trim(),
                     AwaitingNextAction: false,
@@ -656,13 +655,36 @@ public class OllamaAiService : IAiService
         int retryAttempt = 1,
         IReadOnlyList<string>? recentAssistantReplies = null)
     {
+        var (text, _) = await GenerateEvaluationReactionStyledAsync(
+            questionText, expectedAnswer, userAnswer, evaluation, visualContext, isUk, cancellationToken, retryAttempt, recentAssistantReplies);
+        return text;
+    }
+
+    private async Task<(string Text, string? Emotion)> GenerateEvaluationReactionStyledAsync(
+        string questionText,
+        string expectedAnswer,
+        string userAnswer,
+        CriteriaEvaluationResult evaluation,
+        VisualContextDto? visualContext,
+        bool isUk,
+        CancellationToken cancellationToken,
+        int retryAttempt = 1,
+        IReadOnlyList<string>? recentAssistantReplies = null)
+    {
         if (evaluation.Verdict is "nonsense" or "refusal" || (evaluation.CriteriaMap.GetValueOrDefault("accuracy") <= 10 && evaluation.TotalScore <= 20))
         {
-            var baseReaction = evaluation.Verdict == "refusal"
-                ? await GeneratePrecheckReactionAsync(AnswerPrecheckKind.Refusal, questionText, userAnswer, isUk, cancellationToken, explainMode: false, retryAttempt: retryAttempt, recentAssistantReplies: recentAssistantReplies)
-                : await GenerateNonsenseExplainCommentAsync(questionText, userAnswer, evaluation.TotalScore, isUk, cancellationToken, retryMode: evaluation.Verdict == "nonsense", retryAttempt: retryAttempt, recentAssistantReplies: recentAssistantReplies);
+            if (evaluation.Verdict == "refusal")
+            {
+                var (refText, refEmo) = await GeneratePrecheckReactionStyledAsync(
+                    AnswerPrecheckKind.Refusal, questionText, userAnswer, isUk, cancellationToken,
+                    explainMode: false, retryAttempt: retryAttempt, recentAssistantReplies: recentAssistantReplies);
+                return (AppendCameraFeedbackIfActive(refText, visualContext, isUk), refEmo);
+            }
 
-            return AppendCameraFeedbackIfActive(baseReaction, visualContext, isUk);
+            var (nonText, nonEmo) = await GenerateNonsenseExplainCommentStyledAsync(
+                questionText, userAnswer, evaluation.TotalScore, isUk, cancellationToken,
+                retryMode: evaluation.Verdict == "nonsense", retryAttempt: retryAttempt, recentAssistantReplies: recentAssistantReplies);
+            return (AppendCameraFeedbackIfActive(nonText, visualContext, isUk), nonEmo);
         }
 
         var camContextPrompt = string.Empty;
@@ -694,11 +716,11 @@ public class OllamaAiService : IAiService
 
         if (!string.IsNullOrWhiteSpace(reply) && !echoedUser)
         {
-            return AppendCameraFeedbackIfActive(reply, visualContext, isUk);
+            return (AppendCameraFeedbackIfActive(reply, visualContext, isUk), null);
         }
 
         var smartFallback = BuildSmartConceptReaction(expectedAnswer, userAnswer, evaluation, isUk);
-        return AppendCameraFeedbackIfActive(smartFallback, visualContext, isUk);
+        return (AppendCameraFeedbackIfActive(smartFallback, visualContext, isUk), null);
     }
 
     private static string BuildSmartConceptReaction(
@@ -849,9 +871,24 @@ public class OllamaAiService : IAiService
         int retryAttempt = 1,
         IReadOnlyList<string>? recentAssistantReplies = null)
     {
+        var (text, _) = await GeneratePrecheckReactionStyledAsync(
+            kind, questionText, userAnswer, isUk, cancellationToken, explainMode, retryAttempt, recentAssistantReplies);
+        return text;
+    }
+
+    private async Task<(string Text, string Emotion)> GeneratePrecheckReactionStyledAsync(
+        AnswerPrecheckKind kind,
+        string questionText,
+        string userAnswer,
+        bool isUk,
+        CancellationToken cancellationToken,
+        bool explainMode = false,
+        int retryAttempt = 1,
+        IReadOnlyList<string>? recentAssistantReplies = null)
+    {
         var snippet = TruncateSnippet(userAnswer, 120);
-        var variationHint = explainMode
-            ? string.Empty
+        var (styleIdx, variationHint) = explainMode
+            ? (2, string.Empty)
             : BuildRetryVariationGuidance(retryAttempt, recentAssistantReplies, isUk);
         string systemPrompt;
 
@@ -869,22 +906,22 @@ public class OllamaAiService : IAiService
                     "Ти — Владислав, живий український IT-інтерв'ювер. Спілкуйся простою українською на «ти» (БЕЗ слова «Кандидат»).\n" +
                     $"Користувач прислав абракадабру або клавіатурний спам. {actionNote}\n" +
                     "Обов'язково згадай фрагмент його вводу та коротко поверни до теми Питання. Уникай сухих казенних фраз на кшталт «це просто набір символів без технічного змісту». ЗАБОРОНЕНО хвалити, пояснювати теорію, пропонувати пропустити питання або називати бали (0/100).\n" +
-                    $"{variationHint}Тільки JSON: {{\"reply\":\"...\"}}.",
+                    $"{variationHint}Підбери emotion до свого тону (smirk|laugh|wink|surprise|skeptical|thinking|anger). Тільки JSON: {{\"reply\":\"...\",\"emotion\":\"...\"}}.",
                 AnswerPrecheckKind.Refusal =>
                     "Ти — Владислав, живий український IT-інтерв'ювер. Спілкуйся простою українською на «ти».\n" +
                     $"Користувач чесно визнав, що не знає або забув відповідь. {actionNote}\n" +
                     "Обов'язково згадай тему саме з Питання нижче. ЗАБОРОНЕНО розкривати теорію або називати бали (0/100).\n" +
-                    $"{variationHint}Тільки JSON: {{\"reply\":\"...\"}}.",
+                    $"{variationHint}Тільки JSON: {{\"reply\":\"...\",\"emotion\":\"sad|thinking|smile\"}}.",
                 AnswerPrecheckKind.CasualOrJunk =>
                     "Ти — Владислав, живий український IT-інтерв'ювер. Спілкуйся простою українською на «ти».\n" +
                     $"Користувач замість технічної відповіді написав побутову репліку або випадкове слово не по темі. {actionNote}\n" +
                     "Обов'язково живо відреагуй саме на його слова і поверни до теми з Питання нижче. ЗАБОРОНЕНО називати бали.\n" +
-                    $"{variationHint}Тільки JSON: {{\"reply\":\"...\"}}.",
+                    $"{variationHint}Підбери emotion до свого тону (smirk|laugh|wink|surprise|skeptical|thinking|anger). Тільки JSON: {{\"reply\":\"...\",\"emotion\":\"...\"}}.",
                 _ =>
                     "Ти — Владислав, живий український IT-інтерв'ювер. Спілкуйся простою українською на «ти».\n" +
                     $"Користувач написав надто коротке або пусте повідомлення без суті. {actionNote}\n" +
                     "Згадай тему з Питання нижче. ЗАБОРОНЕНО хвалити, пояснювати теорію або називати бали.\n" +
-                    $"{variationHint}Тільки JSON: {{\"reply\":\"...\"}}."
+                    $"{variationHint}Тільки JSON: {{\"reply\":\"...\",\"emotion\":\"skeptical|thinking|smirk|anger\"}}."
             };
         }
         else
@@ -895,7 +932,7 @@ public class OllamaAiService : IAiService
             systemPrompt =
                 $"You are Vladyslav, a real IT interviewer. Address the user directly ('you') for a ({kind}) reply. {enAction}\n" +
                 $"Reference their actual text and the specific question topic. Never repeat canned phrasing or previous replies.\n" +
-                $"{variationHint}Return ONLY JSON: {{\"reply\":\"...\"}}.";
+                $"{variationHint}Pick an emotion matching your tone (smirk|laugh|wink|surprise|skeptical|thinking|anger|sad). Return ONLY JSON: {{\"reply\":\"...\",\"emotion\":\"...\"}}.";
         }
 
         var userPrompt = isUk
@@ -905,17 +942,23 @@ public class OllamaAiService : IAiService
         var temp = explainMode ? 0.35 : 0.88;
         var json = await TryCallOllamaJsonAsync(systemPrompt, userPrompt, cancellationToken, numPredict: 180, temperature: temp);
         var reply = TrimIncompleteTrailingSentence(ExtractJsonString(json, "reply"));
+        var llmEmotion = ExtractJsonString(json, "emotion");
 
         if (!string.IsNullOrWhiteSpace(reply)
             && !ContainsFalsePraise(reply)
             && !IsTooSimilarToRecentReply(reply, recentAssistantReplies))
         {
-            return reply;
+            var resolvedEmo = kind == AnswerPrecheckKind.Refusal
+                ? NormalizeAvatarEmotion(llmEmotion, "sad")
+                : NormalizeAvatarEmotion(llmEmotion, InferRetryEmotion(reply, styleIdx, retryAttempt));
+            return (reply, resolvedEmo);
         }
 
-        return explainMode
-            ? BuildPrecheckExplainComment(kind, userAnswer, isUk)
-            : BuildPrecheckReaction(kind, userAnswer, isUk, retryAttempt, recentAssistantReplies);
+        if (explainMode)
+        {
+            return (BuildPrecheckExplainComment(kind, userAnswer, isUk), kind == AnswerPrecheckKind.Refusal ? "sad" : "skeptical");
+        }
+        return BuildPrecheckReactionStyled(kind, userAnswer, isUk, retryAttempt, recentAssistantReplies, styleIdx);
     }
 
     private async Task<string> GenerateNonsenseExplainCommentAsync(
@@ -928,9 +971,24 @@ public class OllamaAiService : IAiService
         int retryAttempt = 1,
         IReadOnlyList<string>? recentAssistantReplies = null)
     {
-        var variationHint = retryMode
+        var (text, _) = await GenerateNonsenseExplainCommentStyledAsync(
+            questionText, userAnswer, totalScore, isUk, cancellationToken, retryMode, retryAttempt, recentAssistantReplies);
+        return text;
+    }
+
+    private async Task<(string Text, string Emotion)> GenerateNonsenseExplainCommentStyledAsync(
+        string questionText,
+        string userAnswer,
+        int totalScore,
+        bool isUk,
+        CancellationToken cancellationToken,
+        bool retryMode = false,
+        int retryAttempt = 1,
+        IReadOnlyList<string>? recentAssistantReplies = null)
+    {
+        var (styleIdx, variationHint) = retryMode
             ? BuildRetryVariationGuidance(retryAttempt, recentAssistantReplies, isUk)
-            : string.Empty;
+            : (2, string.Empty);
 
         string systemPrompt;
         if (isUk)
@@ -939,19 +997,19 @@ public class OllamaAiService : IAiService
                 ? "Ти — Владислав, живий український IT-інтерв'ювер. Спілкуйся простою українською на «ти» (БЕЗ слова «Кандидат»).\n" +
                   "Користувач на технічне запитання написав оффтоп, жарт або технічну нісенітницю.\n" +
                   "За 1-2 живих і нешаблонних речення чесно підміть його конкретні слова, поверни до суті Питання і попроси написати нормальну відповідь ще раз. ЗАБОРОНЕНО казати «відкрий еталонну відповідь» або називати бали (0/100).\n" +
-                  $"{variationHint}Тільки JSON: {{\"reply\":\"...\"}}."
+                  $"{variationHint}Підбери emotion до свого тону (smirk|laugh|wink|surprise|skeptical|thinking|anger). Тільки JSON: {{\"reply\":\"...\",\"emotion\":\"...\"}}."
                 : "Ти — Владислав, живий український IT-інтерв'ювер. Спілкуйся простою українською на «ти» (БЕЗ слова «Кандидат»).\n" +
                   "Користувач на технічне запитання написав оффтоп або технічну нісенітницю.\n" +
-                  "За 1-2 коротких речення чесно вкажи саме на невідповідність його конкретних слів темі Питання, без похвали, без викладання теорії і БЕЗ згадування балів (жодних 0/100). Тільки JSON: {\"reply\":\"...\"}.";
+                  "За 1-2 коротких речення чесно вкажи саме на невідповідність його конкретних слів темі Питання, без похвали, без викладання теорії і БЕЗ згадування балів (жодних 0/100). Тільки JSON: {\"reply\":\"...\",\"emotion\":\"skeptical|anger\"}.";
         }
         else
         {
             systemPrompt = retryMode
                 ? "You are Vladyslav, a real IT interviewer. The candidate wrote off-topic nonsense instead of a technical answer.\n" +
                   "Give a fresh, natural 1-2 sentence reaction ('you') referencing their actual words, steer back to the question, and ask them to try answering properly again. Do NOT tell them to open a reference answer or mention numeric scores.\n" +
-                  $"{variationHint}Return ONLY JSON: {{\"reply\":\"...\"}}."
+                  $"{variationHint}Pick an emotion matching your tone (smirk|laugh|wink|surprise|skeptical|thinking|anger). Return ONLY JSON: {{\"reply\":\"...\",\"emotion\":\"...\"}}."
                 : "You are Vladyslav, a real IT interviewer. The candidate wrote off-topic nonsense instead of a technical answer.\n" +
-                  "Reply honestly in 1-2 short sentences ('you'), calling out their actual words relative to the question topic without praising, teaching, or mentioning numeric scores. Return ONLY JSON: {\"reply\":\"...\"}.";
+                  "Reply honestly in 1-2 short sentences ('you'), calling out their actual words relative to the question topic without praising, teaching, or mentioning numeric scores. Return ONLY JSON: {\"reply\":\"...\",\"emotion\":\"skeptical|anger\"}.";
         }
 
         var userPrompt = isUk
@@ -960,15 +1018,17 @@ public class OllamaAiService : IAiService
 
         var json = await TryCallOllamaJsonAsync(systemPrompt, userPrompt, cancellationToken, numPredict: 200, temperature: retryMode ? 0.88 : 0.45);
         var reply = TrimIncompleteTrailingSentence(ExtractJsonString(json, "reply"));
+        var llmEmotion = ExtractJsonString(json, "emotion");
 
         if (!string.IsNullOrWhiteSpace(reply)
             && !ContainsFalsePraise(reply)
             && (!retryMode || !IsTooSimilarToRecentReply(reply, recentAssistantReplies)))
         {
-            return reply;
+            var resolvedEmo = NormalizeAvatarEmotion(llmEmotion, InferRetryEmotion(reply, styleIdx, retryAttempt));
+            return (reply, resolvedEmo);
         }
 
-        return BuildNonsenseFallbackComment(userAnswer, isUk, retryMode, retryAttempt, recentAssistantReplies);
+        return BuildNonsenseFallbackCommentStyled(userAnswer, isUk, retryMode, retryAttempt, recentAssistantReplies, styleIdx);
     }
 
     private async Task<string> GenerateNextQuestionLeadInAsync(
@@ -1650,147 +1710,162 @@ public class OllamaAiService : IAiService
         return AnswerPrecheckKind.None;
     }
 
-    private static string BuildPrecheckReaction(
+    private static (string Text, string Emotion) BuildPrecheckReactionStyled(
         AnswerPrecheckKind kind,
         string userAnswer,
         bool isUk,
         int retryAttempt = 1,
-        IReadOnlyList<string>? recentAssistantReplies = null)
+        IReadOnlyList<string>? recentAssistantReplies = null,
+        int preferredStyleIdx = -1)
     {
         var snippet = TruncateSnippet(userAnswer, 48);
-        IReadOnlyList<string> templates = (kind, isUk) switch
+        IReadOnlyList<(string Text, string Emotion)> templates = (kind, isUk) switch
         {
             (AnswerPrecheckKind.Gibberish, true) =>
             [
-                $"Слухай, «{snippet}» більше схоже на випадковий тест клавіатури, ніж на відповідь. Спробуй сформулювати думку по суті питання ще раз.",
-                $"«{snippet}» я розшифрувати як технічне пояснення точно не зможу. Напиши, будь ласка, нормальну відповідь нижче.",
-                $"Ого, «{snippet}» — це якийсь секретний шифр? Давай усе-таки повернемось до теми й спробуй відповісти по суті.",
-                $"Не впевнений, що «{snippet}» допоможе на співбесіді. Зберись із думками й напиши адекватну відповідь ще раз.",
-                $"Виглядає так, ніби кіт пройшовся по клавіатурі («{snippet}»). Давай ще одну спробу — уже з реальним поясненням по питанню.",
-                $"Без конкретики замість «{snippet}» ми це питання не пройдемо. Опиши своїми словами, як це працює, у полі нижче.",
-                $"Набір символів «{snippet}» не зараховується — навіть найлояльніший техлід тут розвів би руками. Чекаю нормальну відповідь ще раз."
+                ($"Ха, «{snippet}» — виглядає так, ніби кіт вирішив пройти співбесіду замість тебе. Давай все ж спробуємо по суті питання!", "laugh"),
+                ($"Цікава спроба закодувати відповідь у «{snippet}», але мій дешифратор сьогодні у відпустці. Напиши людською мовою нижче!", "wink"),
+                ($"Ого, «{snippet}» — це якийсь секретний шифр чи новий фреймворк? Повернімось до теми й спробуй відповісти по суті.", "surprise"),
+                ($"«{snippet}» — це ти просто перевіряєш, чи я не заснув? Запевняю, я тут — чекаю на технічну відповідь нижче.", "smirk"),
+                ($"«{snippet}» я розшифрувати як технічне пояснення точно не зможу. Напиши, будь ласка, нормальну відповідь нижче.", "skeptical"),
+                ($"Слухай, із «{snippet}» я точно не зрозумію твій хід думок. Зберись і розпиши, як це працює, ще раз.", "thinking"),
+                ($"Не впевнений, що «{snippet}» допоможе на співбесіді. Спробуй сформулювати адекватну відповідь по темі ще раз.", "skeptical"),
+                ($"Симпатичний набір клавіш «{snippet}», але до питання це не наближає. Опиши суть своїми словами в полі нижче.", "smirk"),
+                ($"Трохи схоже на випадковий тест клавіатури («{snippet}»). Давай ще одну спробу — уже з реальним поясненням.", "thinking"),
+                ($"Без конкретики замість «{snippet}» ми це питання не пройдемо. Опиши своїми словами, як це працює, у полі нижче.", "skeptical"),
+                ($"Набір символів «{snippet}» не зараховується — навіть найлояльніший техлід тут розвів би руками. Чекаю нормальну відповідь ще раз.", "anger"),
+                ($"Вже не до жартів із «{snippet}»: без адекватної технічної відповіді далі не підемо. Напиши по суті в полі нижче.", "anger")
             ],
             (AnswerPrecheckKind.Gibberish, false) =>
             [
-                $"Honestly, \"{snippet}\" looks more like a keyboard mash than a technical answer. Try putting your actual thoughts below.",
-                $"I can't decode \"{snippet}\" into a real answer on this topic. Please write a proper response and try again.",
-                $"Looks like a cipher (\"{snippet}\"), not an interview explanation. Let's steer back to the question and try again.",
-                $"Random characters like \"{snippet}\" won't get us past this question. Give it another shot in plain technical terms.",
-                $"Did a cat walk across your keyboard (\"{snippet}\")? Take another try and explain the concept properly.",
-                $"We're stuck on this question until there's a real answer instead of \"{snippet}\". Write what you know in the box below."
+                ($"Haha, \"{snippet}\" looks like a cat walked across your keyboard to take the interview for you. Give it a real shot below!", "laugh"),
+                ($"Nice attempt at encrypting your answer in \"{snippet}\", though my decoder is off duty today. Try plain technical terms below!", "wink"),
+                ($"Whoa, \"{snippet}\" — is that a secret cipher or a brand-new framework? Let's steer back to the question and try again.", "surprise"),
+                ($"Testing whether I'm awake with \"{snippet}\"? I'm wide awake — drop your actual answer in the box below.", "smirk"),
+                ($"I can't decode \"{snippet}\" into a real answer on this topic. Please write a proper response and try again.", "skeptical"),
+                ($"Honestly, \"{snippet}\" doesn't show your reasoning at all. Take a breath and explain the concept properly.", "thinking"),
+                ($"Random characters like \"{snippet}\" won't get us past this question. Give it another shot in plain technical terms.", "skeptical"),
+                ($"We're stuck on this question until there's a real answer instead of \"{snippet}\". Write what you know in the box below.", "anger"),
+                ($"Seriously, \"{snippet}\" won't cut it at an interview. Write a real technical answer below so we can continue.", "anger")
             ],
             (AnswerPrecheckKind.Refusal, true) =>
             [
-                $"Окей, бачу що відповіді на це питання поки немає («{snippet}»). Можеш відкрити еталонну відповідь або перейти далі.",
-                $"Зрозумів, зараз без підказки складно («{snippet}»). Зазирни в еталонну відповідь нижче або переходь до наступного питання.",
-                $"Добре, приймаю чесну відповідь («{snippet}»). Раджу глянути еталон нижче, щоб швидко освіжити тему.",
-                $"Буває, усе тримати в голові неможливо («{snippet}»). Переглянь еталонну відповідь або рухаймось далі."
+                ($"Окей, бачу що відповіді на це питання поки немає («{snippet}»). Можеш відкрити еталонну відповідь або перейти далі.", "sad"),
+                ($"Зрозумів, зараз без підказки складно («{snippet}»). Зазирни в еталонну відповідь нижче або переходь до наступного питання.", "thinking"),
+                ($"Добре, приймаю чесну відповідь («{snippet}»). Раджу глянути еталон нижче, щоб швидко освіжити тему.", "smile"),
+                ($"Буває, усе тримати в голові неможливо («{snippet}»). Переглянь еталонну відповідь або рухаймось далі.", "thinking")
             ],
             (AnswerPrecheckKind.Refusal, false) =>
             [
-                $"Got it, no answer here (\"{snippet}\"). Feel free to check the reference answer below or continue.",
-                $"Fair enough (\"{snippet}\"). You can inspect the reference answer below or move on to the next question.",
-                $"No problem if that slipped your mind (\"{snippet}\"). Take a look at the reference answer below when you're ready.",
-                $"Understood (\"{snippet}\"). Review the reference answer below to refresh the concept or continue forward."
+                ($"Got it, no answer here (\"{snippet}\"). Feel free to check the reference answer below or continue.", "sad"),
+                ($"Fair enough (\"{snippet}\"). You can inspect the reference answer below or move on to the next question.", "thinking"),
+                ($"No problem if that slipped your mind (\"{snippet}\"). Take a look at the reference answer below when you're ready.", "smile"),
+                ($"Understood (\"{snippet}\"). Review the reference answer below to refresh the concept or continue forward.", "thinking")
             ],
             (AnswerPrecheckKind.CasualOrJunk, true) =>
             [
-                $"«{snippet}» звучить непогано поза співбесідою, але зараз потрібна технічна відповідь. Спробуй відповісти по суті в полі нижче.",
-                $"Залишмо «{snippet}» для кави після інтерв'ю, а поки давай по питанню. Напиши свою технічну відповідь ще раз.",
-                $"Бачу «{snippet}», та очікував почути розбір самого запитання. Сформулюй, будь ласка, нормальну відповідь нижче.",
-                $"Це («{snippet}») трохи повз тему співбесіди. Повернімось до суті запитання — напиши, як ти це розумієш, ще раз.",
-                $"Короткий офтоп «{snippet}» не розкриває питання. Давай ще одну спробу з конкретними аргументами по темі.",
-                $"Сміливо, але «{snippet}» — не те, що хоче почути інтерв'ювер на це запитання. Спробуй написати відповідь знову."
+                ($"Залишмо «{snippet}» для кави після інтерв'ю, а поки давай по питанню. Напиши свою технічну відповідь ще раз.", "wink"),
+                ($"«{snippet}» звучить непогано поза співбесідою, але зараз потрібна технічна відповідь. Спробуй відповісти по суті в полі нижче.", "smirk"),
+                ($"Ого, несподівано — «{snippet}». Повернімось до суті запитання й напиши, як ти це розумієш, ще раз.", "surprise"),
+                ($"Бачу «{snippet}», та очікував почути розбір самого запитання. Сформулюй, будь ласка, нормальну відповідь нижче.", "skeptical"),
+                ($"Короткий офтоп «{snippet}» не розкриває питання. Давай ще одну спробу з конкретними аргументами по темі.", "thinking"),
+                ($"Сміливо, але «{snippet}» — не те, що хоче почути інтерв'ювер на це запитання. Спробуй написати відповідь знову.", "anger")
             ],
             (AnswerPrecheckKind.CasualOrJunk, false) =>
             [
-                $"\"{snippet}\" might work in casual chat, but I need a technical answer here. Please try answering the question below.",
-                $"Let's save \"{snippet}\" for after the interview and focus on the question. Write your technical explanation again.",
-                $"I see \"{snippet}\", though I was hoping for an explanation of the actual topic. Give it another shot below.",
-                $"\"{snippet}\" is off the mark for this technical question. Bring it back on topic and try answering again.",
-                $"Nice try, but \"{snippet}\" doesn't address what was asked. Please write a concrete answer in the input box."
+                ($"Let's save \"{snippet}\" for coffee after the interview and focus on the question. Write your technical explanation again.", "wink"),
+                ($"\"{snippet}\" might work in casual chat, but I need a technical answer here. Please try answering the question below.", "smirk"),
+                ($"Well, \"{snippet}\" caught me off guard. Bring it back on topic and try answering the question again.", "surprise"),
+                ($"I see \"{snippet}\", though I was hoping for an explanation of the actual topic. Give it another shot below.", "skeptical"),
+                ($"Nice try, but \"{snippet}\" doesn't address what was asked. Please write a concrete answer in the input box.", "anger")
             ],
             (_, true) =>
             [
-                "Повідомлення занадто коротке і без технічної суті. Спробуй написати розгорнуту відповідь ще раз.",
-                "Тут замало деталей, щоб зрозуміти твою думку. Додай кілька речень по темі й надішли відповідь знову.",
-                "Одним-двома символами тему не розкриєш. Напиши, будь ласка, повноцінну відповідь у полі нижче.",
-                "Не вистачає змісту — розпиши трохи детальніше своїми словами і спробуй ще раз.",
-                "Дуже стисло, буквально ні про що судити. Дай розгорнутішу відповідь по суті питання знову."
+                ("Повідомлення занадто коротке і без технічної суті. Спробуй написати розгорнуту відповідь ще раз.", "skeptical"),
+                ("Тут замало деталей, щоб зрозуміти твою думку. Додай кілька речень по темі й надішли відповідь знову.", "thinking"),
+                ("Одним-двома символами тему не розкриєш. Напиши, будь ласка, повноцінну відповідь у полі нижче.", "smirk"),
+                ("Не вистачає змісту — розпиши трохи детальніше своїми словами і спробуй ще раз.", "thinking"),
+                ("Дуже стисло, буквально ні про що судити. Дай розгорнутішу відповідь по суті питання знову.", "anger")
             ],
             (_, false) =>
             [
-                "Too short and lacking technical substance. Please try writing a fuller answer again.",
-                "There isn't enough detail here to evaluate your thought process. Write a clearer answer and try again.",
-                "A couple of characters won't cut it — expand a bit on the topic and send your answer again.",
-                "Way too brief to assess. Take another shot below with a more complete explanation."
+                ("Too short and lacking technical substance. Please try writing a fuller answer again.", "skeptical"),
+                ("There isn't enough detail here to evaluate your thought process. Write a clearer answer and try again.", "thinking"),
+                ("A couple of characters won't cut it — expand a bit on the topic and send your answer again.", "smirk"),
+                ("Way too brief to assess. Take another shot below with a more complete explanation.", "anger")
             ]
         };
 
-        return PickDistinctTemplate(templates, snippet, recentAssistantReplies, retryAttempt);
+        return PickDistinctStyledTemplate(templates, snippet, recentAssistantReplies, retryAttempt, preferredStyleIdx);
     }
 
-    private static string BuildNonsenseFallbackComment(
+    private static (string Text, string Emotion) BuildNonsenseFallbackCommentStyled(
         string userAnswer,
         bool isUk,
         bool retryMode,
         int retryAttempt,
-        IReadOnlyList<string>? recentAssistantReplies)
+        IReadOnlyList<string>? recentAssistantReplies,
+        int preferredStyleIdx = -1)
     {
         var snippet = TruncateSnippet(userAnswer, 48);
         if (!retryMode)
         {
-            IReadOnlyList<string> explainTemplates = isUk
+            IReadOnlyList<(string Text, string Emotion)> explainTemplates = isUk
                 ? [
-                    $"Твоя відповідь «{snippet}» не відповідає на поставлене технічне питання — відкрий еталонну відповідь нижче.",
-                    $"Фраза «{snippet}» зовсім не стосується суті запитання. Переглянь еталонну відповідь нижче, щоб звіритися з очікуваним розбором.",
-                    $"У «{snippet}» немає зв'язку з технічною темою питання, тому варто відкрити еталон нижче."
+                    ($"Твоя відповідь «{snippet}» не відповідає на поставлене технічне питання — відкрий еталонну відповідь нижче.", "skeptical"),
+                    ($"Фраза «{snippet}» зовсім не стосується суті запитання. Переглянь еталонну відповідь нижче, щоб звіритися з очікуваним розбором.", "thinking"),
+                    ($"У «{snippet}» немає зв'язку з технічною темою питання, тому варто відкрити еталон нижче.", "anger")
                 ]
                 : [
-                    $"Your answer \"{snippet}\" is off-topic and does not answer the technical question. Check the reference answer below.",
-                    $"\"{snippet}\" doesn't address the technical question being asked. Open the reference answer below to compare.",
-                    $"There's no relevant technical substance in \"{snippet}\". Review the reference answer below."
+                    ($"Your answer \"{snippet}\" is off-topic and does not answer the technical question. Check the reference answer below.", "skeptical"),
+                    ($"\"{snippet}\" doesn't address the technical question being asked. Open the reference answer below to compare.", "thinking"),
+                    ($"There's no relevant technical substance in \"{snippet}\". Review the reference answer below.", "anger")
                 ];
-            return PickDistinctTemplate(explainTemplates, snippet, recentAssistantReplies, retryAttempt);
+            return PickDistinctStyledTemplate(explainTemplates, snippet, recentAssistantReplies, retryAttempt, preferredStyleIdx);
         }
 
-        IReadOnlyList<string> retryTemplates = isUk
+        IReadOnlyList<(string Text, string Emotion)> retryTemplates = isUk
             ? [
-                $"Твоє повідомлення «{snippet}» зовсім не про те, що я запитав. Зосередься на темі питання й напиши відповідь ще раз.",
-                $"Схоже на офтоп: «{snippet}» ніяк не пояснює поставлене запитання. Спробуй дати змістовну технічну відповідь знову.",
-                $"Цікавий поворот із «{snippet}», але на технічній співбесіді так не вийде. Відповідай по суті запитання в полі нижче.",
-                $"Не впевнений, до чого тут «{snippet}». Давай повернемось до теми питання — чекаю на нормальну відповідь ще раз.",
-                $"«{snippet}» — повз касу для цього питання. Спробуй сформулювати думку саме за темою в полі нижче."
+                ($"Цікавий поворот із «{snippet}», але на технічній співбесіді так не вийде. Відповідай по суті запитання в полі нижче.", "smirk"),
+                ($"Ха, «{snippet}» — веселий захід, та мені потрібне реальне пояснення. Спробуй відповісти серйозніше нижче!", "laugh"),
+                ($"Ого, не очікував почути «{snippet}» на цьому питанні. Давай все ж повернемось до технічної суті ще раз.", "surprise"),
+                ($"Не впевнений, до чого тут «{snippet}». Повернімось до теми питання — чекаю на нормальну відповідь ще раз.", "skeptical"),
+                ($"Твоє повідомлення «{snippet}» зовсім не про те, що я запитав. Зосередься на темі питання й напиши відповідь ще раз.", "thinking"),
+                ($"«{snippet}» — повз касу для цього питання. Спробуй сформулювати думку саме за темою в полі нижче.", "anger")
             ]
             : [
-                $"\"{snippet}\" misses what I actually asked. Refocus on the question topic and write your answer again.",
-                $"That looks off-topic — \"{snippet}\" doesn't explain the question. Try giving a real technical answer below.",
-                $"Interesting take with \"{snippet}\", though it won't fly in a technical interview. Answer the question on topic again.",
-                $"Not sure how \"{snippet}\" relates to what was asked. Steer back to the question and try again below."
+                ($"Interesting take with \"{snippet}\", though it won't fly in a technical interview. Answer the question on topic again.", "smirk"),
+                ($"Haha, \"{snippet}\" is a fun detour, but I need a real technical explanation. Give it a proper try below!", "laugh"),
+                ($"Whoa, wasn't expecting \"{snippet}\" for this question. Let's steer back to the technical topic and try again.", "surprise"),
+                ($"Not sure how \"{snippet}\" relates to what was asked. Steer back to the question and try again below.", "skeptical"),
+                ($"\"{snippet}\" misses what I actually asked. Refocus on the question topic and write your answer again.", "thinking"),
+                ($"That off-topic reply (\"{snippet}\") won't move us forward. Write a proper technical answer below.", "anger")
             ];
-        return PickDistinctTemplate(retryTemplates, snippet, recentAssistantReplies, retryAttempt);
+        return PickDistinctStyledTemplate(retryTemplates, snippet, recentAssistantReplies, retryAttempt, preferredStyleIdx);
     }
 
-    private static string BuildRetryVariationGuidance(
+    private static (int StyleIndex, string GuidanceText) BuildRetryVariationGuidance(
         int retryAttempt,
         IReadOnlyList<string>? recentAssistantReplies,
         bool isUk)
     {
-        var styleIdx = (Math.Max(0, retryAttempt - 1) + Random.Shared.Next(0, 4)) % 4;
+        var styleIdx = retryAttempt >= 3
+            ? (Random.Shared.Next(0, 2) == 0 ? 2 : 3)
+            : (Math.Max(0, retryAttempt - 1) + Random.Shared.Next(0, 4)) % 4;
         string angleLine = isUk
             ? styleIdx switch
             {
-                0 => "Тон: спокійний, живий і прямий, без шаблонів.",
-                1 => "Тон: з легкою доброзичливою іронією інтерв'ювера, який підмітив дивний ввід і м'яко повертає в русло.",
-                2 => "Тон: зібраний і діловий — чітко покажи, що чекаєш саме технічного пояснення.",
-                _ => "Тон: трішки суворіший, але конструктивний — наголоси, що без реальної відповіді не можна рухатися далі."
+                0 => "Тон: спокійний, задумливий і прямий, без шаблонів (емоція thinking).",
+                1 => "Тон: жартівливий, з легкою доброзичливою іронією інтерв'ювера (емоція smirk, laugh або wink).",
+                2 => "Тон: здивований або скептичний — підміть дивність вводу та поверни до суті (емоція surprise або skeptical).",
+                _ => "Тон: суворіший і наполегливий — наголоси, що без реальної відповіді не можна рухатися далі (емоція anger)."
             }
             : styleIdx switch
             {
-                0 => "Tone: calm, natural, and direct without boilerplate.",
-                1 => "Tone: lightly witty interviewer calling out the odd input and steering back on track.",
-                2 => "Tone: crisp and pragmatic — ask plainly for a real technical explanation.",
-                _ => "Tone: slightly firmer yet constructive — note we cannot move forward without a real answer."
+                0 => "Tone: calm, thoughtful, and direct without boilerplate (emotion: thinking).",
+                1 => "Tone: playful, lightly witty interviewer calling out the odd input (emotion: smirk, laugh, or wink).",
+                2 => "Tone: surprised or skeptical — highlight how off-track the input is (emotion: surprise or skeptical).",
+                _ => "Tone: firmer and strict — note we cannot move forward without a real answer (emotion: anger)."
             };
 
         if (retryAttempt >= 2)
@@ -1808,16 +1883,17 @@ public class OllamaAiService : IAiService
                 : $" STRICTLY avoid repeating openings or phrasing from previous replies: [{prev}].";
         }
 
-        return angleLine + "\n";
+        return (styleIdx, angleLine + "\n");
     }
 
-    private static string PickDistinctTemplate(
-        IReadOnlyList<string> templates,
+    private static (string Text, string Emotion) PickDistinctStyledTemplate(
+        IReadOnlyList<(string Text, string Emotion)> templates,
         string snippet,
         IReadOnlyList<string>? recentAssistantReplies,
-        int retryAttempt)
+        int retryAttempt,
+        int preferredStyleIdx = -1)
     {
-        if (templates.Count == 0) return string.Empty;
+        if (templates.Count == 0) return (string.Empty, "skeptical");
         if (templates.Count == 1) return templates[0];
 
         var normalizedRecent = (recentAssistantReplies ?? Array.Empty<string>())
@@ -1825,10 +1901,10 @@ public class OllamaAiService : IAiService
             .Where(s => s.Length > 0)
             .ToList();
 
-        var fresh = new List<string>();
+        var fresh = new List<(string Text, string Emotion)>();
         foreach (var tpl in templates)
         {
-            var tplSkeleton = NormalizeForRepeatCheck(tpl.Replace(snippet, string.Empty, StringComparison.Ordinal));
+            var tplSkeleton = NormalizeForRepeatCheck(tpl.Text.Replace(snippet, string.Empty, StringComparison.Ordinal));
             var alreadyUsed = normalizedRecent.Any(prev =>
                 prev == tplSkeleton
                 || (tplSkeleton.Length >= 18 && prev.Contains(tplSkeleton[..18], StringComparison.Ordinal)));
@@ -1839,13 +1915,70 @@ public class OllamaAiService : IAiService
         }
 
         var pool = fresh.Count > 0 ? fresh : templates;
-        if (retryAttempt >= 2 && pool.Count > 2)
+        if (preferredStyleIdx >= 0)
         {
-            // Bias slightly toward later (firmer/more varied) entries on repeated attempts while keeping randomness.
-            var start = Math.Min(pool.Count - 2, 1);
-            return pool[Random.Shared.Next(start, pool.Count)];
+            var preferredMatches = pool.Where(t => preferredStyleIdx switch
+            {
+                0 => t.Emotion is "thinking" or "sad",
+                1 => t.Emotion is "smirk" or "laugh" or "wink",
+                2 => t.Emotion is "skeptical" or "surprise",
+                _ => t.Emotion is "anger"
+            }).ToList();
+            if (preferredMatches.Count > 0)
+            {
+                return preferredMatches[Random.Shared.Next(preferredMatches.Count)];
+            }
+        }
+        if (retryAttempt >= 3)
+        {
+            var firmMatches = pool.Where(t => t.Emotion is "anger" or "skeptical").ToList();
+            if (firmMatches.Count > 0)
+            {
+                return firmMatches[Random.Shared.Next(firmMatches.Count)];
+            }
         }
         return pool[Random.Shared.Next(pool.Count)];
+    }
+
+    private static string NormalizeAvatarEmotion(string? rawEmotion, string fallback)
+    {
+        var clean = (rawEmotion ?? string.Empty).Trim().ToLowerInvariant();
+        return clean switch
+        {
+            "smile" or "laugh" or "thinking" or "skeptical" or "surprise" or "anger" or "wink" or "smirk" or "sad" => clean,
+            "angry" => "anger",
+            "funny" or "joke" or "playful" => "smirk",
+            "surprised" => "surprise",
+            _ => fallback
+        };
+    }
+
+    private static string InferRetryEmotion(string reply, int styleIdx, int retryAttempt)
+    {
+        var low = (reply ?? string.Empty).ToLowerInvariant();
+        if (low.Contains("ха,") || low.Contains("хаха") || low.Contains("haha") || low.Contains("кіт") || low.Contains("cat"))
+        {
+            return "laugh";
+        }
+        if (low.Contains("шифр") || low.Contains("дешифр") || low.Contains("жарт") || low.Contains("кав") || low.Contains("cipher") || low.Contains("coffee") || low.Contains("joke"))
+        {
+            return "smirk";
+        }
+        if (low.Contains("ого") || low.Contains("несподівано") || low.Contains("whoa") || low.Contains("wow") || low.Contains("фреймворк"))
+        {
+            return "surprise";
+        }
+        if (retryAttempt >= 3 || styleIdx == 3)
+        {
+            return "anger";
+        }
+        return styleIdx switch
+        {
+            0 => "thinking",
+            1 => "smirk",
+            2 => "skeptical",
+            _ => "anger"
+        };
     }
 
     private static bool IsTooSimilarToRecentReply(string reply, IReadOnlyList<string>? recentAssistantReplies)
