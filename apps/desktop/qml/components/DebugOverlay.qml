@@ -179,10 +179,75 @@ ModalOverlay {
                             }
                             MonoText {
                                 Layout.fillWidth: true
-                                text: "Shortcut: Delete / F12 / Ctrl+D"
+                                text: "Shortcut: Delete / F12 / Ctrl+D · F11 Fullscreen"
                                 color: Theme.zinc400
                                 font.pixelSize: Typography.micro
                                 elide: Text.ElideRight
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Layout.topMargin: 4
+                                spacing: 6
+
+                                TactileButton {
+                                    variant: backendVM.aiProvider === "Cloud" ? "primary" : "secondary"
+                                    text: qsTr("Cloud API")
+                                    fontSize: Typography.micro
+                                    leftPadding: 8
+                                    rightPadding: 8
+                                    implicitHeight: 26
+                                    enabled: !backendVM.isOffline && !backendVM.isSwitchingAi
+                                    onClicked: backendVM.switchAiMode("Cloud", true)
+                                }
+
+                                TactileButton {
+                                    variant: backendVM.aiProvider === "Ollama" ? "primary" : "secondary"
+                                    text: qsTr("Ollama")
+                                    fontSize: Typography.micro
+                                    leftPadding: 8
+                                    rightPadding: 8
+                                    implicitHeight: 26
+                                    enabled: !backendVM.isOffline && !backendVM.isSwitchingAi
+                                    onClicked: backendVM.switchAiMode("Ollama", backendVM.bypassLocalModels)
+                                }
+
+                                TactileButton {
+                                    variant: backendVM.aiProvider === "Mock" ? "primary" : "secondary"
+                                    text: qsTr("Mock")
+                                    fontSize: Typography.micro
+                                    leftPadding: 8
+                                    rightPadding: 8
+                                    implicitHeight: 26
+                                    enabled: !backendVM.isOffline && !backendVM.isSwitchingAi
+                                    onClicked: backendVM.switchAiMode("Mock", true)
+                                }
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 6
+
+                                TactileButton {
+                                    variant: backendVM.bypassLocalModels ? "primary" : "secondary"
+                                    text: backendVM.bypassLocalModels
+                                        ? qsTr("Без локальних моделей: УВІМК")
+                                        : qsTr("Без локальних моделей: ВИМК")
+                                    fontSize: Typography.micro
+                                    leftPadding: 8
+                                    rightPadding: 8
+                                    implicitHeight: 26
+                                    enabled: !backendVM.isOffline && !backendVM.isSwitchingAi
+                                    onClicked: backendVM.toggleBypassLocalModels()
+                                }
+
+                                Badge {
+                                    visible: backendVM.aiProvider === "Cloud"
+                                    tone: backendVM.hasCloudApiKey ? "emerald" : "amber"
+                                    mono: true
+                                    text: backendVM.hasCloudApiKey ? "Key ✓" : "No Key"
+                                    fontSize: Typography.micro
+                                }
                             }
                         }
                     }

@@ -23,7 +23,10 @@ public sealed record LocalModelStatusDto(
     string AvatarStatusText = "",
     bool SttModelReady = true,
     bool SttModelInitialized = false,
-    string SttModelName = "parakeet-tdt-0.6b-v3"
+    string SttModelName = "parakeet-tdt-0.6b-v3",
+    bool BypassLocalModels = false,
+    bool HasCloudApiKey = false,
+    string CloudBaseUrl = ""
 );
 
 /// <summary>
@@ -35,6 +38,7 @@ public sealed class LocalModelManager
     private readonly IConfiguration _config;
     private readonly ILogger<LocalModelManager> _logger;
     private readonly ParakeetSpeechToTextService _sttService;
+    private readonly AiRuntimeModeState _aiMode;
     private readonly object _sync = new();
 
     private bool _isDownloading;
@@ -45,29 +49,59 @@ public sealed class LocalModelManager
     public LocalModelManager(
         IConfiguration config,
         ILogger<LocalModelManager> logger,
-        ParakeetSpeechToTextService sttService)
+        ParakeetSpeechToTextService sttService,
+        AiRuntimeModeState? aiMode = null)
     {
         _config = config;
         _logger = logger;
         _sttService = sttService;
+        _aiMode = aiMode ?? new AiRuntimeModeState(config);
     }
 
-    public string AiProvider => _config["AI:Provider"] ?? "Mock";
+    public string AiProvider => _aiMode.Provider;
 
-    public string OllamaUrl =>
-        (_config["AI:OllamaUrl"] ?? Environment.GetEnvironmentVariable("OLLAMA_URL") ?? "http://127.0.0.1:11434").TrimEnd('/');
+    public string OllamaUrl => _aiMode.OllamaUrl;
 
-    public string ModelName =>
-        _config["AI:OllamaModel"] ?? Environment.GetEnvironmentVariable("OLLAMA_MODEL") ?? "gemma4:e4b";
+    public string ModelName => _aiMode.ActiveModel;
 
-    public bool IsLocalModelRequired =>
-        string.Equals(AiProvider, "Ollama", StringComparison.OrdinalIgnoreCase);
+    public bool BypassLocalModels => _aiMode.BypassLocalModels;
+
+    public bool IsLocalModelRequired => _aiMode.IsLocalModelRequired;
 
     public async Task<LocalModelStatusDto> GetStatusAsync(
         CancellationToken cancellationToken = default,
         bool autoStartOllama = true)
     {
         var model = ModelName;
+        var required = IsLocalModelRequired;
+        if (!required)
+        {
+            var nonLocalStatus = AiProvider switch
+            {
+                "Cloud" => _aiMode.HasCloudApiKey
+                    ? $"Cloud API ready ({_aiMode.CloudModel})"
+                    : "Cloud API key missing (set AI:ApiKey in appsettings.Local.json)",
+                "Mock" => "Mock AI ready",
+                _ => "Local models bypassed"
+            };
+
+            return new LocalModelStatusDto(
+                AiProvider: AiProvider,
+                Model: model,
+                Required: false,
+                OllamaInstalled: false,
+                OllamaRunning: false,
+                ModelDownloaded: true,
+                IsDownloading: false,
+                DownloadProgress: 100,
+                StatusText: nonLocalStatus,
+                Error: string.Empty,
+                BypassLocalModels: _aiMode.BypassLocalModels,
+                HasCloudApiKey: _aiMode.HasCloudApiKey,
+                CloudBaseUrl: _aiMode.CloudBaseUrl
+            );
+        }
+
         var ollamaPath = FindOllamaExecutable();
         var installed = !string.IsNullOrEmpty(ollamaPath);
         var running = false;
@@ -138,7 +172,10 @@ public sealed class LocalModelManager
             IsDownloading: downloading,
             DownloadProgress: progress,
             StatusText: statusText,
-            Error: error
+            Error: error,
+            BypassLocalModels: _aiMode.BypassLocalModels,
+            HasCloudApiKey: _aiMode.HasCloudApiKey,
+            CloudBaseUrl: _aiMode.CloudBaseUrl
         );
     }
 
@@ -162,6 +199,10 @@ public sealed class LocalModelManager
 
     public async Task<bool> EnsureReadyForInterviewAsync(CancellationToken cancellationToken = default)
     {
+        if (!IsLocalModelRequired)
+        {
+            return true;
+        }
         if (!_sttService.IsModelAvailable)
         {
             return false;

@@ -185,9 +185,14 @@ void BackendStatusViewModel::ensureLocalBackendRunning() {
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     env.insert(QStringLiteral("ASPNETCORE_ENVIRONMENT"), QStringLiteral("Development"));
     env.insert(QStringLiteral("Database__Provider"), QStringLiteral("Sqlite"));
-    env.insert(QStringLiteral("AI__Provider"), QStringLiteral("Ollama"));
-    env.insert(QStringLiteral("AI__OllamaUrl"), QStringLiteral("http://127.0.0.1:11434"));
-    if (env.value(QStringLiteral("AI__OllamaModel")).isEmpty()) {
+    const bool hasLocalOverride = QFileInfo::exists(apiDir + QStringLiteral("/appsettings.Local.json"));
+    if (!hasLocalOverride && env.value(QStringLiteral("AI__Provider")).isEmpty()) {
+        env.insert(QStringLiteral("AI__Provider"), QStringLiteral("Ollama"));
+    }
+    if (!hasLocalOverride && env.value(QStringLiteral("AI__OllamaUrl")).isEmpty()) {
+        env.insert(QStringLiteral("AI__OllamaUrl"), QStringLiteral("http://127.0.0.1:11434"));
+    }
+    if (!hasLocalOverride && env.value(QStringLiteral("AI__OllamaModel")).isEmpty()) {
         env.insert(QStringLiteral("AI__OllamaModel"), QStringLiteral("gemma4:e4b"));
     }
     proc->setProcessEnvironment(env);
@@ -315,9 +320,11 @@ void BackendStatusViewModel::start3DServersLocallyIfPresent() {
 }
 
 void BackendStatusViewModel::ensureAllServicesRunning() {
-    setManagingServices(true, tr("Перевірка та запуск Backend, 3D-серверів і локальних моделей..."));
+    setManagingServices(true, tr("Перевірка та запуск Backend, 3D-серверів і моделей..."));
     ensureLocalBackendRunning();
-    startOllamaProcessIfInstalled();
+    if (m_localModelRequired) {
+        startOllamaProcessIfInstalled();
+    }
     start3DServersLocallyIfPresent();
 
     if (m_apiClient && m_apiClient->isOnline()) {
@@ -581,6 +588,9 @@ void BackendStatusViewModel::refreshDebugInfo() {
                     const auto& ai = json->at("ai");
                     aiMap["provider"] = QString::fromStdString(ai.value("provider", ""));
                     aiMap["model"] = QString::fromStdString(ai.value("model", ""));
+                    aiMap["baseUrl"] = QString::fromStdString(ai.value("baseUrl", ""));
+                    aiMap["hasApiKey"] = ai.value("hasApiKey", false);
+                    aiMap["bypassLocalModels"] = ai.value("bypassLocalModels", false);
                     aiMap["ollamaUrl"] = QString::fromStdString(ai.value("ollamaUrl", ""));
                 }
                 self->m_debugAi = aiMap;
@@ -615,14 +625,57 @@ void BackendStatusViewModel::refreshDebugInfo() {
         });
 }
 
+void BackendStatusViewModel::switchAiMode(const QString& provider, bool bypassLocalModels) {
+    if (!m_apiClient || !m_apiClient->isOnline() || m_isSwitchingAi) {
+        return;
+    }
+    m_isSwitchingAi = true;
+    emit aiSwitchingChanged();
+
+    nlohmann::json body{
+        {"bypassLocalModels", bypassLocalModels}
+    };
+    if (!provider.trimmed().isEmpty()) {
+        body["provider"] = provider.trimmed().toStdString();
+    }
+
+    QPointer<BackendStatusViewModel> self(this);
+    m_apiClient->post<nlohmann::json, nlohmann::json>(
+        network::endpoints::api::HealthAiMode,
+        body,
+        [self](const std::variant<nlohmann::json, models::ApiError>& result) {
+            if (!self) {
+                return;
+            }
+            self->m_isSwitchingAi = false;
+            emit self->aiSwitchingChanged();
+            if (const auto* json = std::get_if<nlohmann::json>(&result)) {
+                self->applyStatusJson(*json);
+                self->refreshDebugInfo();
+            }
+        });
+}
+
+void BackendStatusViewModel::toggleBypassLocalModels() {
+    switchAiMode(QString(), !m_bypassLocalModels);
+}
+
 void BackendStatusViewModel::applyStatusJson(const nlohmann::json& json) {
+    const QString provider = QString::fromStdString(json.value("aiProvider", "Ollama"));
     const bool required = json.value("required", true);
+    const bool bypassLocal = json.value("bypassLocalModels", false);
+    const bool hasCloudKey = json.value("hasCloudApiKey", false);
     const bool downloaded = json.value("modelDownloaded", false);
     const bool downloading = json.value("isDownloading", false);
     const int progress = json.value("downloadProgress", downloaded ? 100 : 0);
     const QString model = QString::fromStdString(json.value("model", "gemma4:e4b"));
     const QString status = QString::fromStdString(json.value("statusText", ""));
     const QString error = QString::fromStdString(json.value("error", ""));
+
+    m_aiProvider = provider;
+    m_localModelRequired = required;
+    m_bypassLocalModels = bypassLocal;
+    m_hasCloudApiKey = hasCloudKey;
 
     m_ollamaRunning = json.value("ollamaRunning", isTcpPortOpen(QStringLiteral("127.0.0.1"), 11434, 100));
     m_avatarServerReady = json.value("avatarServerReady", true);
@@ -637,7 +690,7 @@ void BackendStatusViewModel::applyStatusJson(const nlohmann::json& json) {
         m_sttModelName = QString::fromStdString(json.value("sttModelName", "parakeet-tdt-0.6b-v3"));
     }
 
-    const bool ready = (!required || downloaded) && m_sttModelReady;
+    const bool ready = !required || (downloaded && m_sttModelReady);
     applyLocalModelState(ready, true, downloading, progress, model, status, error);
     if (downloading) {
         if (!m_modelPollTimer.isActive()) {

@@ -26,20 +26,24 @@ public class OllamaAiService : IAiService
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<OllamaAiService> _logger;
     private readonly MockAiService _fallback;
+    private readonly AiRuntimeModeState? _aiMode;
 
     public OllamaAiService(
         HttpClient httpClient,
         IConfiguration config,
         IServiceScopeFactory scopeFactory,
-        ILogger<OllamaAiService> logger)
+        ILogger<OllamaAiService> logger,
+        AiRuntimeModeState? aiMode = null)
     {
         _httpClient = httpClient;
         _config = config;
         _scopeFactory = scopeFactory;
         _logger = logger;
+        _aiMode = aiMode;
         _fallback = new MockAiService(scopeFactory);
 
-        var ollamaUrl = _config["AI:OllamaUrl"]
+        var ollamaUrl = _aiMode?.OllamaUrl
+                        ?? _config["AI:OllamaUrl"]
                         ?? Environment.GetEnvironmentVariable("OLLAMA_URL")
                         ?? "http://127.0.0.1:11434";
         _httpClient.BaseAddress = new Uri(ollamaUrl.TrimEnd('/') + "/");
@@ -1074,9 +1078,19 @@ public class OllamaAiService : IAiService
         int numPredict = 200,
         double temperature = 0.2)
     {
-        var model = _config["AI:OllamaModel"]
+        if (_aiMode is { IsCloud: true })
+        {
+            return await TryCallCloudJsonAsync(systemPrompt, userPrompt, cancellationToken, numPredict, temperature);
+        }
+
+        var model = _aiMode?.OllamaModel
+                    ?? _config["AI:OllamaModel"]
                     ?? Environment.GetEnvironmentVariable("OLLAMA_MODEL")
                     ?? "gemma4:e4b";
+        var ollamaUrl = (_aiMode?.OllamaUrl
+                         ?? _config["AI:OllamaUrl"]
+                         ?? Environment.GetEnvironmentVariable("OLLAMA_URL")
+                         ?? "http://127.0.0.1:11434").TrimEnd('/');
 
         var rawPrompt =
             $"<|im_start|>system\n{systemPrompt}<|im_end|>\n" +
@@ -1101,7 +1115,7 @@ public class OllamaAiService : IAiService
 
         try
         {
-            using var response = await _httpClient.PostAsJsonAsync("api/generate", payload, cancellationToken);
+            using var response = await _httpClient.PostAsJsonAsync($"{ollamaUrl}/api/generate", payload, cancellationToken);
             response.EnsureSuccessStatusCode();
 
             var body = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: cancellationToken);
@@ -1109,20 +1123,108 @@ public class OllamaAiService : IAiService
                 ? respProp.GetString()?.Trim() ?? string.Empty
                 : string.Empty;
 
-            var match = Regex.Match(rawText, @"\{[\s\S]*\}");
-            if (!match.Success)
-            {
-                return null;
-            }
-
-            using var doc = JsonDocument.Parse(match.Value);
-            return doc.RootElement.Clone();
+            return ExtractJsonElementFromModelText(rawText);
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Local Ollama call failed for model {Model}; using deterministic fallback.", model);
             return null;
         }
+    }
+
+    private async Task<JsonElement?> TryCallCloudJsonAsync(
+        string systemPrompt,
+        string userPrompt,
+        CancellationToken cancellationToken,
+        int numPredict,
+        double temperature)
+    {
+        var baseUrl = (_aiMode?.CloudBaseUrl
+                       ?? _config["AI:BaseUrl"]
+                       ?? Environment.GetEnvironmentVariable("AI_BASE_URL")
+                       ?? "https://api.groq.com/openai/v1").Trim().TrimEnd('/');
+        var apiKey = (_aiMode?.CloudApiKey
+                      ?? _config["AI:ApiKey"]
+                      ?? Environment.GetEnvironmentVariable("AI_API_KEY")
+                      ?? string.Empty).Trim();
+        var model = (_aiMode?.CloudModel
+                     ?? _config["AI:Model"]
+                     ?? Environment.GetEnvironmentVariable("AI_MODEL")
+                     ?? "llama-3.3-70b-versatile").Trim();
+
+        if (string.IsNullOrWhiteSpace(apiKey))
+        {
+            _logger.LogWarning("Cloud AI provider selected, but AI:ApiKey is empty. Add your key to apps/api/appsettings.Local.json.");
+            DebugTraceLog.Add("AI Error", "Cloud API key is missing in appsettings.Local.json (AI:ApiKey)");
+            return null;
+        }
+
+        var payload = new
+        {
+            model,
+            messages = new[]
+            {
+                new { role = "system", content = systemPrompt },
+                new { role = "user", content = userPrompt }
+            },
+            temperature,
+            max_tokens = Math.Max(numPredict, 256)
+        };
+
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, $"{baseUrl}/chat/completions")
+            {
+                Content = JsonContent.Create(payload)
+            };
+            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", apiKey);
+
+            using var response = await _httpClient.SendAsync(request, cancellationToken);
+            if (!response.IsSuccessStatusCode)
+            {
+                var errBody = await response.Content.ReadAsStringAsync(cancellationToken);
+                _logger.LogWarning("Cloud AI call failed ({Status}) for model {Model}: {Body}",
+                    (int)response.StatusCode, model, errBody);
+                DebugTraceLog.Add("AI Error", $"Cloud HTTP {(int)response.StatusCode} ({model})");
+                return null;
+            }
+
+            var body = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: cancellationToken);
+            string rawText = string.Empty;
+            if (body.TryGetProperty("choices", out var choices)
+                && choices.ValueKind == JsonValueKind.Array
+                && choices.GetArrayLength() > 0)
+            {
+                var message = choices[0].GetProperty("message");
+                if (message.TryGetProperty("content", out var contentProp) && contentProp.ValueKind == JsonValueKind.String)
+                {
+                    rawText = contentProp.GetString()?.Trim() ?? string.Empty;
+                }
+            }
+
+            return ExtractJsonElementFromModelText(rawText);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Cloud AI call failed for model {Model}; using deterministic fallback.", model);
+            DebugTraceLog.Add("AI Error", $"Cloud call failed ({model}): {ex.Message}");
+            return null;
+        }
+    }
+
+    private static JsonElement? ExtractJsonElementFromModelText(string rawText)
+    {
+        if (string.IsNullOrWhiteSpace(rawText))
+        {
+            return null;
+        }
+        var match = Regex.Match(rawText, @"\{[\s\S]*\}");
+        if (!match.Success)
+        {
+            return null;
+        }
+        using var doc = JsonDocument.Parse(match.Value);
+        return doc.RootElement.Clone();
     }
 
     private static bool TryReadScore(JsonElement json, string propName, out int value)

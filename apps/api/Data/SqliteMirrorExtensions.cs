@@ -245,7 +245,7 @@ public static class SqliteMirrorExtensions
         app.MapGet("/api/health/debug-info", async (
             AppDbContext db,
             DatabaseModeState modeState,
-            IConfiguration config,
+            DevDialogue.Api.Services.AI.AiRuntimeModeState aiMode,
             CancellationToken ct) =>
         {
             var canConnect = await db.Database.CanConnectAsync(ct);
@@ -283,9 +283,12 @@ public static class SqliteMirrorExtensions
                 },
                 ai = new
                 {
-                    provider = config["AI:Provider"] ?? "Mock",
-                    model = config["AI:OllamaModel"] ?? "gemma4:e4b",
-                    ollamaUrl = config["AI:OllamaUrl"] ?? "http://127.0.0.1:11434"
+                    provider = aiMode.Provider,
+                    model = aiMode.ActiveModel,
+                    baseUrl = aiMode.CloudBaseUrl,
+                    hasApiKey = aiMode.HasCloudApiKey,
+                    bypassLocalModels = aiMode.BypassLocalModels,
+                    ollamaUrl = aiMode.OllamaUrl
                 },
                 questionsPool = pool,
                 recentTrace = DevDialogue.Api.Services.AI.DebugTraceLog.Snapshot(),

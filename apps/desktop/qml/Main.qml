@@ -11,13 +11,93 @@ ApplicationWindow {
     id: rootWindow
 
     visible: true
-    width: 1280
-    height: 820
+    flags: Qt.Window
+    visibility: isFullscreen ? Window.FullScreen : Window.Windowed
+    width: windowedWidth
+    height: windowedHeight
     minimumWidth: 1024
     minimumHeight: 680
     title: "Dev Dialogue"
     color: Theme.zinc950
     font.family: Theme.fontSans
+
+    property bool isFullscreen: true
+    property int windowedWidth: 1280
+    property int windowedHeight: 820
+    property bool isFullscreenTransitioning: false
+    property bool targetFullscreenState: true
+
+    function toggleFullscreen() {
+        if (fullscreenTransition.running)
+            return
+        targetFullscreenState = !isFullscreen
+        fullscreenTransition.restart()
+    }
+
+    SequentialAnimation {
+        id: fullscreenTransition
+
+        ScriptAction {
+            script: rootWindow.isFullscreenTransitioning = true
+        }
+        ParallelAnimation {
+            NumberAnimation {
+                target: windowStage
+                property: "opacity"
+                to: 0.0
+                duration: 85
+                easing.type: Easing.OutCubic
+            }
+            NumberAnimation {
+                target: windowStage
+                property: "scale"
+                to: rootWindow.targetFullscreenState ? 0.975 : 1.02
+                duration: 85
+                easing.type: Easing.OutCubic
+            }
+        }
+        ScriptAction {
+            script: {
+                rootWindow.isFullscreen = rootWindow.targetFullscreenState
+                if (!rootWindow.isFullscreen) {
+                    rootWindow.width = rootWindow.windowedWidth
+                    rootWindow.height = rootWindow.windowedHeight
+                }
+                windowStage.scale = rootWindow.targetFullscreenState ? 0.965 : 1.025
+            }
+        }
+        PauseAnimation {
+            duration: 35
+        }
+        ParallelAnimation {
+            NumberAnimation {
+                target: windowStage
+                property: "opacity"
+                to: 1.0
+                duration: 190
+                easing.type: Easing.OutCubic
+            }
+            NumberAnimation {
+                target: windowStage
+                property: "scale"
+                to: 1.0
+                duration: 190
+                easing.type: Easing.OutCubic
+            }
+        }
+        ScriptAction {
+            script: rootWindow.isFullscreenTransitioning = false
+        }
+    }
+
+    onWidthChanged: {
+        if (!isFullscreen && visibility === Window.Windowed && width >= minimumWidth)
+            windowedWidth = width
+    }
+    onHeightChanged: {
+        if (!isFullscreen && visibility === Window.Windowed && height >= minimumHeight)
+            windowedHeight = height
+    }
 
     // The account page is not part of NavigationViewModel; it is a local
     // overlay page that closes whenever the view model navigates.
@@ -33,6 +113,7 @@ ApplicationWindow {
     readonly property bool avatarSurfaceActive: authVM.isAuthenticated
         && pageIndex === 3
         && !localModelWarningOpen
+        && !isFullscreenTransitioning
         && (!backendVM.isOffline || avatarHost.ready)
 
     function toggleDebug() {
@@ -129,11 +210,12 @@ ApplicationWindow {
         }
     }
 
-    // Window size and sidebar state survive restarts.
+    // Window mode, size and sidebar state survive restarts.
     Settings {
         category: "window"
-        property alias width: rootWindow.width
-        property alias height: rootWindow.height
+        property alias isFullscreen: rootWindow.isFullscreen
+        property alias windowedWidth: rootWindow.windowedWidth
+        property alias windowedHeight: rootWindow.windowedHeight
         property alias sidebarExpanded: sidebar.expanded
     }
 
@@ -209,7 +291,7 @@ ApplicationWindow {
             }
         }
         function onLocalModelChanged() {
-            if (backendVM.localModelReady && backendVM.ollamaRunning && !backendVM.isOffline) {
+            if (backendVM.localModelReady && !backendVM.isOffline) {
                 // Keep manual dialog open if user opened it explicitly, only auto-clear warning flag
                 rootWindow.localModelWarningDismissed = false
             } else if (authVM.isAuthenticated && backendVM.localModelChecked && !backendVM.localModelReady && !rootWindow.localModelWarningDismissed) {
@@ -281,80 +363,90 @@ ApplicationWindow {
         onActivated: rootWindow.toggleDebug()
     }
     Shortcut {
+        sequence: "F11"
+        onActivated: rootWindow.toggleFullscreen()
+    }
+    Shortcut {
         sequence: "Delete"
         // Allow Delete to work normally when typing inside a text field or text area
         enabled: !(rootWindow.activeFocusItem && (rootWindow.activeFocusItem.cursorVisible !== undefined))
         onActivated: rootWindow.toggleDebug()
     }
 
-    // ---------------------------------------------------------- Backdrop
-    GlowBlob {
-        width: 900
-        height: 520
-        x: parent.width * 0.55 - width / 2
-        y: -300
-        color: Theme.blue600
-        strength: 0.10
-    }
-
-    // ------------------------------------------------------------- Shell
     Item {
-        id: shell
+        id: windowStage
         anchors.fill: parent
-        anchors.margins: Theme.windowGap
-        visible: authVM.isAuthenticated
+        transformOrigin: Item.Center
 
-        Sidebar {
-            id: sidebar
-            visible: !rootWindow.hideSidebarForChat
-            anchors.left: parent.left
-            anchors.top: parent.top
-            anchors.bottom: parent.bottom
-            current: rootWindow.sidebarSection
-            onNavigate: (target) => rootWindow.go(target)
-            onOpenServicesRequested: rootWindow.openServicesManager()
+        // ---------------------------------------------------------- Backdrop
+        GlowBlob {
+            width: 900
+            height: 520
+            x: parent.width * 0.55 - width / 2
+            y: -300
+            color: Theme.blue600
+            strength: 0.10
         }
 
-        Rectangle {
-            id: contentPanel
-            anchors.left: rootWindow.hideSidebarForChat ? shell.left : sidebar.right
-            anchors.leftMargin: rootWindow.hideSidebarForChat ? 0 : Theme.windowGap
-            anchors.right: parent.right
-            anchors.top: parent.top
-            anchors.bottom: parent.bottom
-            radius: Theme.radiusXl
-            color: "#0e0e11"
-            border.width: 1
-            border.color: Theme.borderGlass
-            clip: true
+        // ------------------------------------------------------------- Shell
+        Item {
+            id: shell
+            anchors.fill: parent
+            anchors.margins: Theme.windowGap
+            visible: authVM.isAuthenticated
 
-            StackLayout {
-                id: pages
-                anchors.fill: parent
-                anchors.margins: 1
-                currentIndex: rootWindow.pageIndex
+            Sidebar {
+                id: sidebar
+                visible: !rootWindow.hideSidebarForChat
+                anchors.left: parent.left
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                current: rootWindow.sidebarSection
+                onNavigate: (target) => rootWindow.go(target)
+                onOpenServicesRequested: rootWindow.openServicesManager()
+            }
 
-                Item {}              // 0: Landing, not used in the app
-                DashboardView {}     // 1
-                SetupView {}         // 2
-                ChatRoomView {
-                    id: chatRoomView
-                    avatarAllowed: rootWindow.avatarSurfaceActive
-                    sidebarExpanded: sidebar.expanded
-                    onDebugRequested: rootWindow.toggleDebug()
-                }      // 3
-                ReportView {}        // 4
-                AdminView {}         // 5
-                PreparationView {}   // 6
-                AccountView {}       // 7: local page, see accountOpen
+            Rectangle {
+                id: contentPanel
+                anchors.left: rootWindow.hideSidebarForChat ? shell.left : sidebar.right
+                anchors.leftMargin: rootWindow.hideSidebarForChat ? 0 : Theme.windowGap
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                radius: Theme.radiusXl
+                color: "#0e0e11"
+                border.width: 1
+                border.color: Theme.borderGlass
+                clip: true
+
+                StackLayout {
+                    id: pages
+                    anchors.fill: parent
+                    anchors.margins: 1
+                    currentIndex: rootWindow.pageIndex
+
+                    Item {}              // 0: Landing, not used in the app
+                    DashboardView {}     // 1
+                    SetupView {}         // 2
+                    ChatRoomView {
+                        id: chatRoomView
+                        avatarAllowed: rootWindow.avatarSurfaceActive
+                        sidebarExpanded: sidebar.expanded
+                        onDebugRequested: rootWindow.toggleDebug()
+                    }      // 3
+                    ReportView {}        // 4
+                    AdminView {}         // 5
+                    PreparationView {}   // 6
+                    AccountView {}       // 7: local page, see accountOpen
+                }
             }
         }
-    }
 
-    LoginView {
-        anchors.fill: parent
-        visible: !authVM.isAuthenticated
-        onNotify: (message, tone) => toast.show(message, tone)
+        LoginView {
+            anchors.fill: parent
+            visible: !authVM.isAuthenticated
+            onNotify: (message, tone) => toast.show(message, tone)
+        }
     }
 
     Toast {
