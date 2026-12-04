@@ -1,11 +1,13 @@
 'use client';
 
 import React from 'react';
+import dynamic from 'next/dynamic';
 import { usePathname } from 'next/navigation';
-import { Navbar } from '@/components/Navbar';
-import { BackendStatusBanner } from '@/components/BackendStatusBanner';
-import { Footer } from '@/components/Footer';
-import { AuthProvider } from '@/components/AuthProvider';
+
+// Lazy-load non-landing chrome (AuthProvider, Supabase, Navbar, Footer) so '/' stays minimal
+const AppChrome = dynamic(() => import('@/components/AppChrome').then((m) => m.AppChrome), {
+  ssr: true,
+});
 
 export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const pathname = usePathname();
@@ -15,12 +17,5 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     return <main className="min-h-screen w-full">{children}</main>;
   }
 
-  return (
-    <AuthProvider>
-      <Navbar />
-      <BackendStatusBanner />
-      <main className="flex-1">{children}</main>
-      <Footer />
-    </AuthProvider>
-  );
+  return <AppChrome>{children}</AppChrome>;
 };

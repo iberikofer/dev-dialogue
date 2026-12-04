@@ -32,6 +32,14 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="uk" className="dark">
+      <head>
+        <link
+          rel="preload"
+          href="/models/interviewer.glb"
+          as="fetch"
+          crossOrigin="anonymous"
+        />
+      </head>
       <body
         suppressHydrationWarning
         className={`${geistSans.variable} ${geistMono.variable} font-sans antialiased bg-[#09090b] text-zinc-100 min-h-screen flex flex-col`}

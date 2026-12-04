@@ -84,3 +84,5 @@ apps/desktop/third_party/
 
 # OS / Misc
 *.local
+
+*IDEAS*.md

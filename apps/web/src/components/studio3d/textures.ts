@@ -33,10 +33,11 @@ export function createWoodPbrTextures(
     repeatX?: number;
     repeatY?: number;
     baseRoughness?: number;
+    size?: number;
   },
   anisotropy: number
 ): PbrTextureSet {
-  const size = 1024;
+  const size = opts.size ?? 1024;
   const albedoC = document.createElement('canvas');
   const bumpC = document.createElement('canvas');
   const roughC = document.createElement('canvas');
@@ -178,12 +179,20 @@ export function createPlasterPbrTextures(
     bctx.fillRect(x - rad, y - rad, rad * 2, rad * 2);
   }
 
-  // Fine plaster mineral grain
-  for (let i = 0; i < 4500; i++) {
-    const x = (i * 73 + (i % 19) * 13) % size;
-    const y = (i * 151 + (i % 23) * 17) % size;
-    bctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.09)' : 'rgba(0,0,0,0.09)';
-    bctx.fillRect(x, y, 1.5, 1.5);
+  // Fine plaster mineral grain tiled via createPattern (replaces 4,500 individual fillRects)
+  const grainTile = document.createElement('canvas');
+  grainTile.width = grainTile.height = 128;
+  const gCtx = grainTile.getContext('2d')!;
+  for (let i = 0; i < 360; i++) {
+    const x = (i * 73 + (i % 19) * 13) % 128;
+    const y = (i * 151 + (i % 23) * 17) % 128;
+    gCtx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.09)' : 'rgba(0,0,0,0.09)';
+    gCtx.fillRect(x, y, 1.5, 1.5);
+  }
+  const grainPat = bctx.createPattern(grainTile, 'repeat');
+  if (grainPat) {
+    bctx.fillStyle = grainPat;
+    bctx.fillRect(0, 0, size, size);
   }
 
   return {
@@ -215,16 +224,33 @@ export function createFabricTextures(
   bctx.fillStyle = '#808080';
   bctx.fillRect(0, 0, size, size);
 
+  // Fast pattern-tiled woven checkerboard (replaces ~32,000 fillRect calls with 2 fillRects!)
   const step = isRug ? 8 : 6;
-  for (let y = 0; y < size; y += step) {
-    for (let x = 0; x < size; x += step) {
-      const alt = ((x / step + y / step) % 2) === 0;
-      ctx.fillStyle = alt ? 'rgba(255,255,255,0.045)' : 'rgba(0,0,0,0.065)';
-      ctx.fillRect(x, y, step - 1, step - 1);
+  const tileSize = step * 2;
+  const aTile = document.createElement('canvas');
+  const bTile = document.createElement('canvas');
+  aTile.width = aTile.height = bTile.width = bTile.height = tileSize;
+  const atCtx = aTile.getContext('2d')!;
+  const btCtx = bTile.getContext('2d')!;
 
-      bctx.fillStyle = alt ? '#b8b8b8' : '#4a4a4a';
-      bctx.fillRect(x, y, step - 1, step - 1);
+  for (let ty = 0; ty < 2; ty++) {
+    for (let tx = 0; tx < 2; tx++) {
+      const alt = (tx + ty) % 2 === 0;
+      atCtx.fillStyle = alt ? 'rgba(255,255,255,0.045)' : 'rgba(0,0,0,0.065)';
+      atCtx.fillRect(tx * step, ty * step, step - 1, step - 1);
+      btCtx.fillStyle = alt ? '#b8b8b8' : '#4a4a4a';
+      btCtx.fillRect(tx * step, ty * step, step - 1, step - 1);
     }
+  }
+  const aPat = ctx.createPattern(aTile, 'repeat');
+  if (aPat) {
+    ctx.fillStyle = aPat;
+    ctx.fillRect(0, 0, size, size);
+  }
+  const bPat = bctx.createPattern(bTile, 'repeat');
+  if (bPat) {
+    bctx.fillStyle = bPat;
+    bctx.fillRect(0, 0, size, size);
   }
 
   if (isRug) {
@@ -1005,6 +1031,7 @@ function renderSingleNotebookPage(
 export interface NotebookTextureBank {
   leftTextures: THREE.CanvasTexture[];
   rightTextures: THREE.CanvasTexture[];
+  ensureSpread: (index: number) => void;
   dispose: () => void;
 }
 
@@ -1017,31 +1044,79 @@ export function createNotebookSpreadBank(anisotropy: number): NotebookTextureBan
   const pageH = 768;
   const leftTextures: THREE.CanvasTexture[] = [];
   const rightTextures: THREE.CanvasTexture[] = [];
+  const rendered: boolean[] = [];
+  let idleHandle: number | null = null;
+  let disposed = false;
 
-  FAQ_SPREADS.forEach((spread) => {
+  const leftCanvases: HTMLCanvasElement[] = [];
+  const rightCanvases: HTMLCanvasElement[] = [];
+
+  FAQ_SPREADS.forEach((spread, idx) => {
     const lc = document.createElement('canvas');
     lc.width = pageW;
     lc.height = pageH;
-    renderSingleNotebookPage(lc.getContext('2d')!, 0, pageW, pageH, 'left', spread);
+    const rc = document.createElement('canvas');
+    rc.width = pageW;
+    rc.height = pageH;
+    leftCanvases.push(lc);
+    rightCanvases.push(rc);
+
+    // Draw spread 0 immediately so the notebook is crisp from frame 1; defer spreads 1..3 to idle time
+    if (idx === 0) {
+      renderSingleNotebookPage(lc.getContext('2d')!, 0, pageW, pageH, 'left', spread);
+      renderSingleNotebookPage(rc.getContext('2d')!, 0, pageW, pageH, 'right', spread);
+      rendered.push(true);
+    } else {
+      rendered.push(false);
+    }
+
     const lTex = new THREE.CanvasTexture(lc);
     lTex.colorSpace = THREE.SRGBColorSpace;
     lTex.anisotropy = anisotropy;
     leftTextures.push(lTex);
 
-    const rc = document.createElement('canvas');
-    rc.width = pageW;
-    rc.height = pageH;
-    renderSingleNotebookPage(rc.getContext('2d')!, 0, pageW, pageH, 'right', spread);
     const rTex = new THREE.CanvasTexture(rc);
     rTex.colorSpace = THREE.SRGBColorSpace;
     rTex.anisotropy = anisotropy;
     rightTextures.push(rTex);
   });
 
+  const ensureSpread = (idx: number) => {
+    if (disposed || idx < 0 || idx >= FAQ_SPREADS.length || rendered[idx]) return;
+    rendered[idx] = true;
+    const spread = FAQ_SPREADS[idx];
+    renderSingleNotebookPage(leftCanvases[idx].getContext('2d')!, 0, pageW, pageH, 'left', spread);
+    renderSingleNotebookPage(rightCanvases[idx].getContext('2d')!, 0, pageW, pageH, 'right', spread);
+    leftTextures[idx].needsUpdate = true;
+    rightTextures[idx].needsUpdate = true;
+  };
+
+  // Progressively hydrate spreads 1..3 during browser idle frames (zero startup blocking!)
+  const scheduleNextIdle = (nextIdx: number) => {
+    if (disposed || nextIdx >= FAQ_SPREADS.length) return;
+    const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number })
+      .requestIdleCallback;
+    const run = () => {
+      if (disposed) return;
+      ensureSpread(nextIdx);
+      scheduleNextIdle(nextIdx + 1);
+    };
+    idleHandle = ric ? ric(run, { timeout: 1200 }) : window.setTimeout(run, 180);
+  };
+  scheduleNextIdle(1);
+
   return {
     leftTextures,
     rightTextures,
+    ensureSpread,
     dispose() {
+      disposed = true;
+      if (idleHandle !== null) {
+        const cic = (window as unknown as { cancelIdleCallback?: (id: number) => void })
+          .cancelIdleCallback;
+        if (cic) cic(idleHandle);
+        else window.clearTimeout(idleHandle);
+      }
       leftTextures.forEach((t) => t.dispose());
       rightTextures.forEach((t) => t.dispose());
     },
@@ -1168,301 +1243,336 @@ export const AVATAR_TILE_RECT = {
   aspect: 896 / 756,
 };
 
-export function createMonitorHudTexture(anisotropy: number): {
+export function createMonitorHudTexture(
+  anisotropy: number,
+  compact = false
+): {
   texture: THREE.CanvasTexture;
   update: (elapsed: number, activeLine: string) => void;
 } {
-  const w = 2048;
-  const h = 1024;
+  // Logical design space stays 2048x1024 while physical canvas is scaled cleanly (saves 61-75% GPU texImage2D bandwidth!)
+  const logicalW = 2048;
+  const logicalH = 1024;
+  const scale = compact ? 0.5 : 0.625; // 1024x512 on mobile, 1280x640 on desktop
+  const physW = Math.round(logicalW * scale);
+  const physH = Math.round(logicalH * scale);
+
+  const staticBase = document.createElement('canvas');
+  staticBase.width = physW;
+  staticBase.height = physH;
+  const sctx = staticBase.getContext('2d')!;
+  sctx.scale(scale, scale);
+
+  // Paint the entire static Qt 6 desktop app shell ONCE into staticBase!
+  // 1. Desktop App Base Canvas (#0a0b0f — Geist dark surface)
+  sctx.fillStyle = '#0a0b0f';
+  sctx.fillRect(0, 0, logicalW, logicalH);
+
+  // 2. Left Navigation Sidebar (matching apps/desktop/qml/components/Sidebar.qml)
+  const sbX = 20;
+  const sbY = 20;
+  const sbW = 276;
+  const sbH = 984;
+  const sbGrad = sctx.createLinearGradient(sbX, sbY, sbX, sbY + sbH);
+  sbGrad.addColorStop(0, '#16171d');
+  sbGrad.addColorStop(1, '#101116');
+  sctx.fillStyle = sbGrad;
+  sctx.beginPath();
+  sctx.roundRect(sbX, sbY, sbW, sbH, 22);
+  sctx.fill();
+  sctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+  sctx.lineWidth = 2;
+  sctx.stroke();
+
+  // Brand Mark inside Sidebar
+  sctx.fillStyle = 'rgba(59, 130, 246, 0.16)';
+  sctx.beginPath();
+  sctx.roundRect(42, 44, 48, 48, 12);
+  sctx.fill();
+  sctx.strokeStyle = 'rgba(96, 165, 250, 0.5)';
+  sctx.stroke();
+  sctx.fillStyle = '#60a5fa';
+  sctx.font = '800 22px ui-monospace, monospace';
+  sctx.fillText('>_', 52, 76);
+
+  sctx.fillStyle = '#f4f4f5';
+  sctx.font = '700 24px system-ui, sans-serif';
+  sctx.fillText('Dev Dialogue', 104, 70);
+  sctx.fillStyle = '#71717a';
+  sctx.font = '500 13px ui-monospace, monospace';
+  sctx.fillText('DESKTOP · QT 6', 104, 90);
+
+  // Sidebar Navigation Entries
+  const navItems = [
+    { label: 'Головна', active: false },
+    { label: 'Співбесіда', active: true },
+    { label: 'Підготовка', active: false },
+    { label: 'Історія сесій', active: false },
+    { label: 'Налаштування', active: false },
+  ];
+  navItems.forEach((item, i) => {
+    const ny = 148 + i * 64;
+    if (item.active) {
+      sctx.fillStyle = 'rgba(59, 130, 246, 0.14)';
+      sctx.beginPath();
+      sctx.roundRect(36, ny, 244, 52, 12);
+      sctx.fill();
+      sctx.fillStyle = '#60a5fa';
+      sctx.beginPath();
+      sctx.roundRect(20, ny + 12, 4, 28, 2);
+      sctx.fill();
+    }
+    sctx.fillStyle = item.active ? '#f4f4f5' : '#a1a1aa';
+    sctx.font = item.active ? '600 20px system-ui, sans-serif' : '500 20px system-ui, sans-serif';
+    sctx.fillText(item.label, 62, ny + 33);
+  });
+
+  // Sidebar Bottom Encrypted SQLite Status Card
+  sctx.fillStyle = 'rgba(16, 185, 129, 0.08)';
+  sctx.beginPath();
+  sctx.roundRect(36, 868, 244, 114, 16);
+  sctx.fill();
+  sctx.strokeStyle = 'rgba(16, 185, 129, 0.25)';
+  sctx.stroke();
+
+  sctx.fillStyle = '#34d399';
+  sctx.beginPath();
+  sctx.arc(58, 902, 6, 0, Math.PI * 2);
+  sctx.fill();
+  sctx.fillStyle = '#e4e4e7';
+  sctx.font = '600 17px system-ui, sans-serif';
+  sctx.fillText('SQLite AES-256', 74, 908);
+  sctx.fillStyle = '#a1a1aa';
+  sctx.font = '400 15px system-ui, sans-serif';
+  sctx.fillText('Офлайн AI активний', 52, 938);
+  sctx.fillStyle = '#71717a';
+  sctx.font = '500 14px ui-monospace, monospace';
+  sctx.fillText('localhost:5238', 52, 964);
+
+  // 3. Top Session Status Bar
+  sctx.fillStyle = '#12141b';
+  sctx.beginPath();
+  sctx.roundRect(316, 20, 1712, 72, 18);
+  sctx.fill();
+  sctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+  sctx.stroke();
+
+  sctx.fillStyle = '#f4f4f5';
+  sctx.font = '700 22px system-ui, sans-serif';
+  sctx.fillText('Технічна співбесіда · Backend (.NET 9 / EF Core)', 344, 64);
+
+  const drawStaticPill = (x: number, text: string, accent: string, pw: number) => {
+    sctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
+    sctx.beginPath();
+    sctx.roundRect(x, 36, pw, 40, 12);
+    sctx.fill();
+    sctx.fillStyle = accent;
+    sctx.font = '600 17px ui-monospace, monospace';
+    sctx.fillText(text, x + 16, 62);
+  };
+  drawStaticPill(1480, 'Junior / Middle', '#60a5fa', 180);
+  drawStaticPill(1674, 'Питання 3/6', '#e4e4e7', 148);
+  drawStaticPill(1940, 'REC', '#f87171', 68);
+
+  // 4. Right Live Transcript + AI Scorecard Panel (x: 1234..2028, y: 110..1004)
+  const rx = 1234;
+  const ry = 110;
+  const rw = 794;
+  const rh = 894;
+  sctx.fillStyle = '#12141b';
+  sctx.beginPath();
+  sctx.roundRect(rx, ry, rw, rh, 22);
+  sctx.fill();
+  sctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+  sctx.stroke();
+
+  sctx.fillStyle = '#e4e4e7';
+  sctx.font = '700 22px system-ui, sans-serif';
+  sctx.fillText('Діалог та оцінка в реальному часі', rx + 28, ry + 48);
+  sctx.fillStyle = 'rgba(255,255,255,0.06)';
+  sctx.fillRect(rx + 28, ry + 68, rw - 56, 2);
+
+  // Chat Bubble 1: Interviewer
+  sctx.fillStyle = '#181c27';
+  sctx.beginPath();
+  sctx.roundRect(rx + 28, ry + 92, rw - 92, 142, 16);
+  sctx.fill();
+  sctx.fillStyle = '#60a5fa';
+  sctx.font = '600 16px system-ui, sans-serif';
+  sctx.fillText('Владислав · Інтервʼюер', rx + 48, ry + 124);
+  sctx.fillStyle = '#e4e4e7';
+  sctx.font = '400 20px system-ui, sans-serif';
+  sctx.fillText('Поясни різницю між AsNoTracking() та звичайним', rx + 48, ry + 162);
+  sctx.fillText('запитом в Entity Framework Core. Де це критично?', rx + 48, ry + 194);
+
+  // Chat Bubble 2: Candidate
+  sctx.fillStyle = 'rgba(59, 130, 246, 0.14)';
+  sctx.beginPath();
+  sctx.roundRect(rx + 68, ry + 256, rw - 96, 146, 16);
+  sctx.fill();
+  sctx.strokeStyle = 'rgba(96, 165, 250, 0.25)';
+  sctx.stroke();
+  sctx.fillStyle = '#f2b458';
+  sctx.font = '600 16px system-ui, sans-serif';
+  sctx.fillText('Ви · Голосова відповідь (STT)', rx + 88, ry + 288);
+  sctx.fillStyle = '#f4f4f5';
+  sctx.font = '400 20px system-ui, sans-serif';
+  sctx.fillText('AsNoTracking вимикає Change Tracker у DbContext.', rx + 88, ry + 324);
+  sctx.fillText('Це економить памʼять і прискорює read-only API.', rx + 88, ry + 356);
+
+  // Live AI Scorecard Box
+  const scY = ry + 432;
+  sctx.fillStyle = '#161923';
+  sctx.beginPath();
+  sctx.roundRect(rx + 28, scY, rw - 56, 306, 18);
+  sctx.fill();
+  sctx.strokeStyle = 'rgba(242, 180, 88, 0.28)';
+  sctx.stroke();
+
+  sctx.fillStyle = '#f2b458';
+  sctx.font = '800 54px system-ui, sans-serif';
+  sctx.fillText('94', rx + 56, scY + 76);
+  sctx.fillStyle = '#71717a';
+  sctx.font = '500 22px ui-monospace, monospace';
+  sctx.fillText('/ 100', rx + 128, scY + 76);
+
+  sctx.fillStyle = '#f4f4f5';
+  sctx.font = '700 21px system-ui, sans-serif';
+  sctx.fillText('Миттєвий аналіз відповіді', rx + 224, scY + 52);
+  sctx.fillStyle = '#a1a1aa';
+  sctx.font = '400 17px system-ui, sans-serif';
+  sctx.fillText('Точно названо оптимізацію памʼяті та read-only сценарій.', rx + 224, scY + 82);
+
+  const metrics: Array<[string, number, string]> = [
+    ['Технічна точність', 0.96, '#34d399'],
+    ['Архітектурна глибина', 0.94, '#60a5fa'],
+    ['Структура пояснення', 0.91, '#f2b458'],
+  ];
+  metrics.forEach(([lbl, val, col], idx) => {
+    const my = scY + 132 + idx * 54;
+    sctx.fillStyle = '#d4d4d8';
+    sctx.font = '500 18px system-ui, sans-serif';
+    sctx.fillText(lbl, rx + 56, my);
+    sctx.fillStyle = '#e4e4e7';
+    sctx.font = '600 17px ui-monospace, monospace';
+    sctx.fillText(`${Math.round(val * 100)}%`, rx + rw - 110, my);
+    sctx.fillStyle = '#27272a';
+    sctx.beginPath();
+    sctx.roundRect(rx + 56, my + 12, rw - 112, 10, 5);
+    sctx.fill();
+    sctx.fillStyle = col;
+    sctx.beginPath();
+    sctx.roundRect(rx + 56, my + 12, (rw - 112) * val, 10, 5);
+    sctx.fill();
+  });
+
+  // Input composer bar at bottom of right panel
+  sctx.fillStyle = '#0c0e14';
+  sctx.beginPath();
+  sctx.roundRect(rx + 28, ry + rh - 102, rw - 56, 74, 16);
+  sctx.fill();
+  sctx.strokeStyle = 'rgba(255,255,255,0.1)';
+  sctx.stroke();
+  sctx.fillStyle = '#71717a';
+  sctx.font = '400 19px system-ui, sans-serif';
+  sctx.fillText('Напишіть відповідь або утримуйте пробіл для голосу...', rx + 52, ry + rh - 58);
+
+  // 5. Bottom Zoom-Style Call Controls Bar under the Video Tile
+  sctx.fillStyle = '#12141b';
+  sctx.beginPath();
+  sctx.roundRect(316, 888, 896, 116, 20);
+  sctx.fill();
+  sctx.strokeStyle = 'rgba(255,255,255,0.08)';
+  sctx.stroke();
+
+  const controls = [
+    { label: 'Мікрофон', bg: 'rgba(52, 211, 153, 0.16)', fg: '#34d399', w: 164 },
+    { label: 'Камера', bg: 'rgba(255, 255, 255, 0.07)', fg: '#e4e4e7', w: 146 },
+    { label: 'Офлайн AI', bg: 'rgba(96, 165, 250, 0.14)', fg: '#60a5fa', w: 164 },
+    { label: 'Завершити', bg: 'rgba(239, 68, 68, 0.22)', fg: '#fca5a5', w: 174 },
+  ];
+  let cx = 426;
+  controls.forEach((btn) => {
+    sctx.fillStyle = btn.bg;
+    sctx.beginPath();
+    sctx.roundRect(cx, 916, btn.w, 60, 14);
+    sctx.fill();
+    sctx.fillStyle = btn.fg;
+    sctx.font = '600 19px system-ui, sans-serif';
+    sctx.fillText(btn.label, cx + 28, 953);
+    cx += btn.w + 18;
+  });
+
+  // 6. PUNCH TRANSPARENT ROUNDED WINDOW FOR LIVE 3D INTERVIEWER (x: 316..1212, y: 110..866)
+  sctx.save();
+  sctx.globalCompositeOperation = 'destination-out';
+  sctx.beginPath();
+  sctx.roundRect(316, 110, 896, 756, 22);
+  sctx.fill();
+  sctx.restore();
+
+  // Static bottom vignette + speaker badge container inside video tile
+  sctx.save();
+  sctx.beginPath();
+  sctx.roundRect(316, 110, 896, 756, 22);
+  sctx.clip();
+  const tileVignette = sctx.createLinearGradient(0, 710, 0, 866);
+  tileVignette.addColorStop(0, 'rgba(9, 12, 20, 0)');
+  tileVignette.addColorStop(0.65, 'rgba(9, 12, 20, 0.72)');
+  tileVignette.addColorStop(1, 'rgba(9, 12, 20, 0.96)');
+  sctx.fillStyle = tileVignette;
+  sctx.fillRect(316, 710, 896, 156);
+
+  sctx.fillStyle = 'rgba(10, 14, 24, 0.74)';
+  sctx.beginPath();
+  sctx.roundRect(340, 134, 314, 46, 23);
+  sctx.fill();
+  sctx.fillStyle = '#f4f4f5';
+  sctx.font = '600 19px system-ui, sans-serif';
+  sctx.fillText('Владислав · AI Інтервʼюер', 386, 164);
+  sctx.restore();
+
+  // Crisp rounded inner border framing the live 3D video tile
+  sctx.strokeStyle = 'rgba(96, 165, 250, 0.28)';
+  sctx.lineWidth = 2.5;
+  sctx.beginPath();
+  sctx.roundRect(316, 110, 896, 756, 22);
+  sctx.stroke();
+
+  // Live dynamic output canvas (only blits staticBase + repaints timer, pulsing dot, equalizer & caption!)
   const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
+  c.width = physW;
+  c.height = physH;
   const ctx = c.getContext('2d')!;
   const texture = new THREE.CanvasTexture(c);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = anisotropy;
 
   const update = (elapsed: number, activeLine: string) => {
-    ctx.clearRect(0, 0, w, h);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, physW, physH);
+    ctx.drawImage(staticBase, 0, 0);
 
-    // 1. Desktop App Base Canvas (#0a0b0f — Geist dark surface)
-    ctx.fillStyle = '#0a0b0f';
-    ctx.fillRect(0, 0, w, h);
+    ctx.scale(scale, scale);
 
-    // 2. Left Navigation Sidebar (matching apps/desktop/qml/components/Sidebar.qml)
-    const sbX = 20;
-    const sbY = 20;
-    const sbW = 276;
-    const sbH = 984;
-    const sbGrad = ctx.createLinearGradient(sbX, sbY, sbX, sbY + sbH);
-    sbGrad.addColorStop(0, '#16171d');
-    sbGrad.addColorStop(1, '#101116');
-    ctx.fillStyle = sbGrad;
-    ctx.beginPath();
-    ctx.roundRect(sbX, sbY, sbW, sbH, 22);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
-    // Brand Mark inside Sidebar
-    ctx.fillStyle = 'rgba(59, 130, 246, 0.16)';
-    ctx.beginPath();
-    ctx.roundRect(42, 44, 48, 48, 12);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(96, 165, 250, 0.5)';
-    ctx.stroke();
-    ctx.fillStyle = '#60a5fa';
-    ctx.font = '800 22px ui-monospace, monospace';
-    ctx.fillText('>_', 52, 76);
-
-    ctx.fillStyle = '#f4f4f5';
-    ctx.font = '700 24px system-ui, sans-serif';
-    ctx.fillText('Dev Dialogue', 104, 70);
-    ctx.fillStyle = '#71717a';
-    ctx.font = '500 13px ui-monospace, monospace';
-    ctx.fillText('DESKTOP · QT 6', 104, 90);
-
-    // Sidebar Navigation Entries
-    const navItems = [
-      { label: 'Головна', active: false },
-      { label: 'Співбесіда', active: true },
-      { label: 'Підготовка', active: false },
-      { label: 'Історія сесій', active: false },
-      { label: 'Налаштування', active: false },
-    ];
-    navItems.forEach((item, i) => {
-      const ny = 148 + i * 64;
-      if (item.active) {
-        ctx.fillStyle = 'rgba(59, 130, 246, 0.14)';
-        ctx.beginPath();
-        ctx.roundRect(36, ny, 244, 52, 12);
-        ctx.fill();
-        ctx.fillStyle = '#60a5fa';
-        ctx.beginPath();
-        ctx.roundRect(20, ny + 12, 4, 28, 2);
-        ctx.fill();
-      }
-      ctx.fillStyle = item.active ? '#f4f4f5' : '#a1a1aa';
-      ctx.font = item.active ? '600 20px system-ui, sans-serif' : '500 20px system-ui, sans-serif';
-      ctx.fillText(item.label, 62, ny + 33);
-    });
-
-    // Sidebar Bottom Encrypted SQLite Status Card
-    ctx.fillStyle = 'rgba(16, 185, 129, 0.08)';
-    ctx.beginPath();
-    ctx.roundRect(36, 868, 244, 114, 16);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(16, 185, 129, 0.25)';
-    ctx.stroke();
-
-    ctx.fillStyle = '#34d399';
-    ctx.beginPath();
-    ctx.arc(58, 902, 6, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#e4e4e7';
-    ctx.font = '600 17px system-ui, sans-serif';
-    ctx.fillText('SQLite AES-256', 74, 908);
-    ctx.fillStyle = '#a1a1aa';
-    ctx.font = '400 15px system-ui, sans-serif';
-    ctx.fillText('Офлайн AI активний', 52, 938);
-    ctx.fillStyle = '#71717a';
-    ctx.font = '500 14px ui-monospace, monospace';
-    ctx.fillText('localhost:5238', 52, 964);
-
-    // 3. Top Session Status Bar
-    ctx.fillStyle = '#12141b';
-    ctx.beginPath();
-    ctx.roundRect(316, 20, 1712, 72, 18);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
-    ctx.stroke();
-
-    ctx.fillStyle = '#f4f4f5';
-    ctx.font = '700 22px system-ui, sans-serif';
-    ctx.fillText('Технічна співбесіда · Backend (.NET 9 / EF Core)', 344, 64);
-
-    // Session pills on right of top bar
-    const drawTopPill = (x: number, text: string, accent: string, pw: number) => {
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
-      ctx.beginPath();
-      ctx.roundRect(x, 36, pw, 40, 12);
-      ctx.fill();
-      ctx.fillStyle = accent;
-      ctx.font = '600 17px ui-monospace, monospace';
-      ctx.fillText(text, x + 16, 62);
-    };
+    // Live session timer pill
     const secs = 522 + Math.floor(elapsed);
     const mm = String(Math.floor(secs / 60)).padStart(2, '0');
     const ss = String(secs % 60).padStart(2, '0');
-    drawTopPill(1480, 'Junior / Middle', '#60a5fa', 180);
-    drawTopPill(1674, 'Питання 3/6', '#e4e4e7', 148);
-    drawTopPill(1836, `${mm}:${ss}`, '#f2b458', 92);
-    drawTopPill(1940, 'REC', '#f87171', 68);
-
-    // 4. Right Live Transcript + AI Scorecard Panel (x: 1234..2028, y: 110..1004)
-    const rx = 1234;
-    const ry = 110;
-    const rw = 794;
-    const rh = 894;
-    ctx.fillStyle = '#12141b';
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
     ctx.beginPath();
-    ctx.roundRect(rx, ry, rw, rh, 22);
+    ctx.roundRect(1836, 36, 92, 40, 12);
     ctx.fill();
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
-    ctx.stroke();
-
-    ctx.fillStyle = '#e4e4e7';
-    ctx.font = '700 22px system-ui, sans-serif';
-    ctx.fillText('Діалог та оцінка в реальному часі', rx + 28, ry + 48);
-    ctx.fillStyle = 'rgba(255,255,255,0.06)';
-    ctx.fillRect(rx + 28, ry + 68, rw - 56, 2);
-
-    // Chat Bubble 1: Interviewer
-    ctx.fillStyle = '#181c27';
-    ctx.beginPath();
-    ctx.roundRect(rx + 28, ry + 92, rw - 92, 142, 16);
-    ctx.fill();
-    ctx.fillStyle = '#60a5fa';
-    ctx.font = '600 16px system-ui, sans-serif';
-    ctx.fillText('Владислав · Інтервʼюер', rx + 48, ry + 124);
-    ctx.fillStyle = '#e4e4e7';
-    ctx.font = '400 20px system-ui, sans-serif';
-    ctx.fillText('Поясни різницю між AsNoTracking() та звичайним', rx + 48, ry + 162);
-    ctx.fillText('запитом в Entity Framework Core. Де це критично?', rx + 48, ry + 194);
-
-    // Chat Bubble 2: Candidate
-    ctx.fillStyle = 'rgba(59, 130, 246, 0.14)';
-    ctx.beginPath();
-    ctx.roundRect(rx + 68, ry + 256, rw - 96, 146, 16);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(96, 165, 250, 0.25)';
-    ctx.stroke();
     ctx.fillStyle = '#f2b458';
-    ctx.font = '600 16px system-ui, sans-serif';
-    ctx.fillText('Ви · Голосова відповідь (STT)', rx + 88, ry + 288);
-    ctx.fillStyle = '#f4f4f5';
-    ctx.font = '400 20px system-ui, sans-serif';
-    ctx.fillText('AsNoTracking вимикає Change Tracker у DbContext.', rx + 88, ry + 324);
-    ctx.fillText('Це економить памʼять і прискорює read-only API.', rx + 88, ry + 356);
+    ctx.font = '600 17px ui-monospace, monospace';
+    ctx.fillText(`${mm}:${ss}`, 1852, 62);
 
-    // Live AI Scorecard Box
-    const scY = ry + 432;
-    ctx.fillStyle = '#161923';
-    ctx.beginPath();
-    ctx.roundRect(rx + 28, scY, rw - 56, 306, 18);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(242, 180, 88, 0.28)';
-    ctx.stroke();
-
-    ctx.fillStyle = '#f2b458';
-    ctx.font = '800 54px system-ui, sans-serif';
-    ctx.fillText('94', rx + 56, scY + 76);
-    ctx.fillStyle = '#71717a';
-    ctx.font = '500 22px ui-monospace, monospace';
-    ctx.fillText('/ 100', rx + 128, scY + 76);
-
-    ctx.fillStyle = '#f4f4f5';
-    ctx.font = '700 21px system-ui, sans-serif';
-    ctx.fillText('Миттєвий аналіз відповіді', rx + 224, scY + 52);
-    ctx.fillStyle = '#a1a1aa';
-    ctx.font = '400 17px system-ui, sans-serif';
-    ctx.fillText('Точно названо оптимізацію памʼяті та read-only сценарій.', rx + 224, scY + 82);
-
-    const metrics: Array<[string, number, string]> = [
-      ['Технічна точність', 0.96, '#34d399'],
-      ['Архітектурна глибина', 0.94, '#60a5fa'],
-      ['Структура пояснення', 0.91, '#f2b458'],
-    ];
-    metrics.forEach(([lbl, val, col], idx) => {
-      const my = scY + 132 + idx * 54;
-      ctx.fillStyle = '#d4d4d8';
-      ctx.font = '500 18px system-ui, sans-serif';
-      ctx.fillText(lbl, rx + 56, my);
-      ctx.fillStyle = '#e4e4e7';
-      ctx.font = '600 17px ui-monospace, monospace';
-      ctx.fillText(`${Math.round(val * 100)}%`, rx + rw - 110, my);
-      ctx.fillStyle = '#27272a';
-      ctx.beginPath();
-      ctx.roundRect(rx + 56, my + 12, rw - 112, 10, 5);
-      ctx.fill();
-      ctx.fillStyle = col;
-      ctx.beginPath();
-      ctx.roundRect(rx + 56, my + 12, (rw - 112) * val, 10, 5);
-      ctx.fill();
-    });
-
-    // Input composer bar at bottom of right panel
-    ctx.fillStyle = '#0c0e14';
-    ctx.beginPath();
-    ctx.roundRect(rx + 28, ry + rh - 102, rw - 56, 74, 16);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,0.1)';
-    ctx.stroke();
-    ctx.fillStyle = '#71717a';
-    ctx.font = '400 19px system-ui, sans-serif';
-    ctx.fillText('Напишіть відповідь або утримуйте пробіл для голосу...', rx + 52, ry + rh - 58);
-
-    // 5. Bottom Zoom-Style Call Controls Bar under the Video Tile (x: 316..1212, y: 888..1004)
-    ctx.fillStyle = '#12141b';
-    ctx.beginPath();
-    ctx.roundRect(316, 888, 896, 116, 20);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,0.08)';
-    ctx.stroke();
-
-    const controls = [
-      { label: 'Мікрофон', bg: 'rgba(52, 211, 153, 0.16)', fg: '#34d399', w: 164 },
-      { label: 'Камера', bg: 'rgba(255, 255, 255, 0.07)', fg: '#e4e4e7', w: 146 },
-      { label: 'Офлайн AI', bg: 'rgba(96, 165, 250, 0.14)', fg: '#60a5fa', w: 164 },
-      { label: 'Завершити', bg: 'rgba(239, 68, 68, 0.22)', fg: '#fca5a5', w: 174 },
-    ];
-    let cx = 426;
-    controls.forEach((btn) => {
-      ctx.fillStyle = btn.bg;
-      ctx.beginPath();
-      ctx.roundRect(cx, 916, btn.w, 60, 14);
-      ctx.fill();
-      ctx.fillStyle = btn.fg;
-      ctx.font = '600 19px system-ui, sans-serif';
-      ctx.fillText(btn.label, cx + 28, 953);
-      cx += btn.w + 18;
-    });
-
-    // 6. PUNCH TRANSPARENT ROUNDED WINDOW FOR LIVE 3D INTERVIEWER (x: 316..1212, y: 110..866)
-    ctx.save();
-    ctx.globalCompositeOperation = 'destination-out';
-    ctx.beginPath();
-    ctx.roundRect(316, 110, 896, 756, 22);
-    ctx.fill();
-    ctx.restore();
-
-    // Subtle dark gradient vignette along the very bottom inside the video tile (masks chest cleanly!)
-    ctx.save();
-    ctx.beginPath();
-    ctx.roundRect(316, 110, 896, 756, 22);
-    ctx.clip();
-
-    const tileVignette = ctx.createLinearGradient(0, 710, 0, 866);
-    tileVignette.addColorStop(0, 'rgba(9, 12, 20, 0)');
-    tileVignette.addColorStop(0.65, 'rgba(9, 12, 20, 0.72)');
-    tileVignette.addColorStop(1, 'rgba(9, 12, 20, 0.96)');
-    ctx.fillStyle = tileVignette;
-    ctx.fillRect(316, 710, 896, 156);
-
-    // Top-left live speaker badge inside video tile
-    ctx.fillStyle = 'rgba(10, 14, 24, 0.74)';
-    ctx.beginPath();
-    ctx.roundRect(340, 134, 314, 46, 23);
-    ctx.fill();
+    // Live pulsing green mic dot inside speaker badge
     const pulse = 0.55 + Math.sin(elapsed * 3.4) * 0.45;
     ctx.fillStyle = `rgba(52, 211, 153, ${pulse})`;
     ctx.beginPath();
     ctx.arc(366, 157, 6.5, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = '#f4f4f5';
-    ctx.font = '600 19px system-ui, sans-serif';
-    ctx.fillText('Владислав · AI Інтервʼюер', 386, 164);
 
     // Bottom live speech spectrum + caption inside video tile
     for (let i = 0; i < 18; i++) {
@@ -1475,15 +1585,6 @@ export function createMonitorHudTexture(anisotropy: number): {
     ctx.fillStyle = '#e4e4e7';
     ctx.font = '500 19px system-ui, sans-serif';
     ctx.fillText(activeLine, 566, 829);
-
-    ctx.restore();
-
-    // Crisp rounded inner border framing the live 3D video tile
-    ctx.strokeStyle = 'rgba(96, 165, 250, 0.28)';
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.roundRect(316, 110, 896, 756, 22);
-    ctx.stroke();
 
     texture.needsUpdate = true;
   };
@@ -1572,17 +1673,27 @@ export function createPaperBumpTexture(anisotropy = 4): THREE.CanvasTexture {
   ctx.fillStyle = '#808080';
   ctx.fillRect(0, 0, 256, 256);
 
-  for (let i = 0; i < 4200; i++) {
-    const x = rand() * 256;
-    const y = rand() * 256;
-    const len = 3 + rand() * 14;
+  // Fast tiled 128x128 linen-paper grain pattern (replaces 4,200 strokes with 320!)
+  const tile = makeCanvas(128, 128);
+  const tCtx = tile.getContext('2d')!;
+  tCtx.fillStyle = '#808080';
+  tCtx.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 320; i++) {
+    const x = rand() * 128;
+    const y = rand() * 128;
+    const len = 3 + rand() * 12;
     const v = 112 + Math.floor(rand() * 34);
-    ctx.strokeStyle = `rgb(${v},${v},${v})`;
-    ctx.lineWidth = 0.8;
-    ctx.beginPath();
-    ctx.moveTo(x, y);
-    ctx.lineTo(x + (rand() - 0.5) * len, y + (rand() - 0.5) * len * 0.4);
-    ctx.stroke();
+    tCtx.strokeStyle = `rgb(${v},${v},${v})`;
+    tCtx.lineWidth = 0.8;
+    tCtx.beginPath();
+    tCtx.moveTo(x, y);
+    tCtx.lineTo(x + (rand() - 0.5) * len, y + (rand() - 0.5) * len * 0.4);
+    tCtx.stroke();
+  }
+  const pat = ctx.createPattern(tile, 'repeat');
+  if (pat) {
+    ctx.fillStyle = pat;
+    ctx.fillRect(0, 0, 256, 256);
   }
 
   const tex = new THREE.CanvasTexture(c);
@@ -1654,28 +1765,56 @@ export function createLeatherPbrTextures(
     aCtx.fillRect(x - rad, y - rad, rad * 2, rad * 2);
   }
 
-  // Fine pebbled grain cells
-  for (let i = 0; i < 5500; i++) {
-    const x = rand() * size;
-    const y = rand() * size;
-    const r = 1.2 + rand() * 2.2;
+  // Fast tiled 128x128 pebbled leather grain stamped across 512x512 (~15x faster than 5,500 arc() calls!)
+  const tileSize = 128;
+  const aTile = makeCanvas(tileSize, tileSize);
+  const bTile = makeCanvas(tileSize, tileSize);
+  const rTile = makeCanvas(tileSize, tileSize);
+  const atCtx = aTile.getContext('2d')!;
+  const btCtx = bTile.getContext('2d')!;
+  const rtCtx = rTile.getContext('2d')!;
+  btCtx.fillStyle = '#7c7c7c';
+  btCtx.fillRect(0, 0, tileSize, tileSize);
+  rtCtx.fillStyle = '#b4b4b4';
+  rtCtx.fillRect(0, 0, tileSize, tileSize);
+
+  for (let i = 0; i < 340; i++) {
+    const x = rand() * tileSize;
+    const y = rand() * tileSize;
+    const r = 1.2 + rand() * 2.1;
     const bright = rand() > 0.45;
-    aCtx.fillStyle = bright ? 'rgba(255,245,232,0.04)' : 'rgba(0,0,0,0.09)';
-    aCtx.beginPath();
-    aCtx.arc(x, y, r, 0, Math.PI * 2);
-    aCtx.fill();
+    atCtx.fillStyle = bright ? 'rgba(255,245,232,0.04)' : 'rgba(0,0,0,0.09)';
+    atCtx.beginPath();
+    atCtx.arc(x, y, r, 0, Math.PI * 2);
+    atCtx.fill();
 
     const bv = bright ? 152 : 92;
-    bCtx.fillStyle = `rgb(${bv},${bv},${bv})`;
-    bCtx.beginPath();
-    bCtx.arc(x, y, r, 0, Math.PI * 2);
-    bCtx.fill();
+    btCtx.fillStyle = `rgb(${bv},${bv},${bv})`;
+    btCtx.beginPath();
+    btCtx.arc(x, y, r, 0, Math.PI * 2);
+    btCtx.fill();
 
     const rv = bright ? 162 : 198;
-    rCtx.fillStyle = `rgb(${rv},${rv},${rv})`;
-    rCtx.beginPath();
-    rCtx.arc(x, y, r, 0, Math.PI * 2);
-    rCtx.fill();
+    rtCtx.fillStyle = `rgb(${rv},${rv},${rv})`;
+    rtCtx.beginPath();
+    rtCtx.arc(x, y, r, 0, Math.PI * 2);
+    rtCtx.fill();
+  }
+
+  const aPat = aCtx.createPattern(aTile, 'repeat');
+  if (aPat) {
+    aCtx.fillStyle = aPat;
+    aCtx.fillRect(0, 0, size, size);
+  }
+  const bPat = bCtx.createPattern(bTile, 'repeat');
+  if (bPat) {
+    bCtx.fillStyle = bPat;
+    bCtx.fillRect(0, 0, size, size);
+  }
+  const rPat = rCtx.createPattern(rTile, 'repeat');
+  if (rPat) {
+    rCtx.fillStyle = rPat;
+    rCtx.fillRect(0, 0, size, size);
   }
 
   if (withStitchBorder) {

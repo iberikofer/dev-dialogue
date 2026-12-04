@@ -67,7 +67,7 @@ if (-not (Test-Path $exe)) { $exe = Join-Path $buildDir $exeName }
 if (-not (Test-Path $exe)) { throw "Built executable not found in $buildDir." }
 
 # 4. Locate windeployqt and the Qt tool directories.
-$qtBin = 'C:\msys64\ucrt64\bin'
+$qtBin = if ($env:MSYS2_UCRT_BIN) { $env:MSYS2_UCRT_BIN } else { 'C:\msys64\ucrt64\bin' }
 $vcpkgQtBin = Join-Path $buildDir 'vcpkg_installed\x64-windows\tools\Qt6\bin'
 $vcpkgBin = Join-Path $buildDir 'vcpkg_installed\x64-windows\bin'
 $deploy = Find-Tool 'windeployqt' @(

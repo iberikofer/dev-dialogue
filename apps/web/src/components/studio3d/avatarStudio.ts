@@ -45,7 +45,8 @@ function createStudioBackdropTexture(): THREE.CanvasTexture {
 export async function createAvatarStudio(
   sharedEnv: THREE.Texture | null,
   onProgress?: (pct: number) => void,
-  onLoaded?: () => void
+  onLoaded?: () => void,
+  compact = false
 ): Promise<AvatarStudioHandle> {
   const avatarScene = new THREE.Scene();
   avatarScene.background = new THREE.Color(0x0b101b);
@@ -59,13 +60,17 @@ export async function createAvatarStudio(
   avatarCamera.position.set(0, 0.78, 8.2);
   avatarCamera.lookAt(0, 0.72, 0);
 
-  // Offscreen linear HDR render target (2x MSAA for crisp edges with low GPU bandwidth)
-  const renderTarget = new THREE.WebGLRenderTarget(768, 648, {
-    type: THREE.HalfFloatType,
-    samples: 2,
-    minFilter: THREE.LinearFilter,
-    magFilter: THREE.LinearFilter,
-  });
+  // Offscreen linear HDR render target (lighter on mobile, 2x MSAA on desktop)
+  const renderTarget = new THREE.WebGLRenderTarget(
+    compact ? 512 : 768,
+    compact ? 432 : 648,
+    {
+      type: THREE.HalfFloatType,
+      samples: compact ? 0 : 2,
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+    }
+  );
 
   // Soft bokeh studio wall behind interviewer
   const backdropTex = createStudioBackdropTexture();

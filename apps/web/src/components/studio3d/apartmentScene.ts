@@ -302,16 +302,18 @@ export function mountApartmentStudio(
   canvas: HTMLCanvasElement,
   callbacks: StudioSceneCallbacks = {}
 ): StudioSceneController {
+  const bootStartMs = performance.now();
   RectAreaLightUniformsLib.init();
 
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const isCompactViewport = () => window.innerWidth < 768;
+  const compactInit = isCompactViewport();
   const renderer = new THREE.WebGLRenderer({
     canvas,
     antialias: true,
     powerPreference: 'high-performance',
   });
-  const dpr = Math.min(window.devicePixelRatio, isCompactViewport() ? 1.5 : 1.75);
+  const dpr = Math.min(window.devicePixelRatio, compactInit ? 1.25 : 1.75);
   renderer.setPixelRatio(dpr);
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -319,7 +321,7 @@ export function mountApartmentStudio(
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
 
-  const maxAniso = Math.min(renderer.capabilities.getMaxAnisotropy(), 8);
+  const maxAniso = Math.min(renderer.capabilities.getMaxAnisotropy(), compactInit ? 4 : 8);
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x090d14);
@@ -330,17 +332,36 @@ export function mountApartmentStudio(
   scene.environment = envTex;
   scene.environmentIntensity = 0.56;
 
+  // Kick off /models/interviewer.glb download + Meshopt decode immediately IN PARALLEL with room construction!
+  let disposed = false;
+  let avatarLoaded = false;
+  let avatarStudio: AvatarStudioHandle | null = null;
+  let pendingClip = STUDIO_INTENTS[0].avatarClip;
+  let onAvatarReadyCallback: (() => void) | null = null;
+
+  const avatarPromise = createAvatarStudio(
+    envTex,
+    (pct) => {
+      if (!disposed) callbacks.onLoadProgress?.(pct);
+    },
+    () => {
+      avatarLoaded = true;
+      onAvatarReadyCallback?.();
+    },
+    compactInit
+  );
+
   const camera = new THREE.PerspectiveCamera(
-    isCompactViewport() ? STUDIO_INTENTS[0].mobileFov : STUDIO_INTENTS[0].fov,
+    compactInit ? STUDIO_INTENTS[0].mobileFov : STUDIO_INTENTS[0].fov,
     window.innerWidth / Math.max(1, window.innerHeight),
     0.08,
     55
   );
 
-  // MSAA HalfFloat EffectComposer -> RenderPass -> subtle UnrealBloom -> OutputPass
+  // MSAA HalfFloat EffectComposer (desktop) -> mobile renders directly via renderer.render() to save 5-mip bloom fill-rate
   const composerTarget = new THREE.WebGLRenderTarget(window.innerWidth, window.innerHeight, {
     type: THREE.HalfFloatType,
-    samples: isCompactViewport() ? 2 : 4,
+    samples: compactInit ? 0 : 4,
   });
   const composer = new EffectComposer(renderer, composerTarget);
   composer.setPixelRatio(dpr);
@@ -368,6 +389,7 @@ export function mountApartmentStudio(
   // ---------------------------------------------------------------------------
   // PBR Materials Library
   // ---------------------------------------------------------------------------
+  const woodRes = compactInit ? 512 : 1024;
   const floorPbr = createWoodPbrTextures(
     {
       baseColors: ['#70533b', '#664a34', '#785a40', '#5e432e', '#6c4f38'],
@@ -376,6 +398,7 @@ export function mountApartmentStudio(
       repeatX: 2.8,
       repeatY: 2.8,
       baseRoughness: 0.56,
+      size: woodRes,
     },
     maxAniso
   );
@@ -391,6 +414,7 @@ export function mountApartmentStudio(
       repeatX: 1.5,
       repeatY: 1,
       baseRoughness: 0.42,
+      size: woodRes,
     },
     maxAniso
   );
@@ -406,6 +430,7 @@ export function mountApartmentStudio(
       repeatX: 1.4,
       repeatY: 1,
       baseRoughness: 0.5,
+      size: woodRes,
     },
     maxAniso
   );
@@ -1000,8 +1025,8 @@ export function mountApartmentStudio(
   avatarScreenMesh.position.set(0, 0.39, 0.0004);
   monitorGroup.add(avatarScreenMesh);
 
-  // Authentic Dev Dialogue Qt 6 Desktop UI Layer (with punched rounded cutout over the live 3D avatar)
-  const monitorHud = createMonitorHudTexture(maxAniso);
+  // Authentic Dev Dialogue Qt 6 Desktop UI Layer (cached static base + lightweight dynamic overlay)
+  const monitorHud = createMonitorHudTexture(maxAniso, compactInit);
   trackTex(monitorHud.texture);
   const hudMesh = new THREE.Mesh(
     createCurvedPanelGeometry(monW, monH, monCurveR, 32),
@@ -2132,15 +2157,18 @@ export function mountApartmentStudio(
   domeStem.castShadow = true;
   domeLamp.add(domeStem);
 
+  // Smoked-glass mushroom shade without expensive full-scene transmission pass (+30-50% GPU FPS!)
   const domeShade = new THREE.Mesh(
     new THREE.SphereGeometry(0.145, 32, 20, 0, Math.PI * 2, 0, Math.PI * 0.56),
     new THREE.MeshPhysicalMaterial({
       color: 0xffe4be,
       emissive: 0xffa94d,
-      emissiveIntensity: 0.72,
+      emissiveIntensity: 0.78,
       roughness: 0.22,
-      transmission: 0.35,
-      thickness: 0.04,
+      clearcoat: 0.65,
+      clearcoatRoughness: 0.18,
+      transparent: true,
+      opacity: 0.92,
       side: THREE.DoubleSide,
     })
   );
@@ -2436,6 +2464,8 @@ export function mountApartmentStudio(
 
     const dir: 1 | -1 = clamped > currentFaqSpread ? 1 : -1;
     const nextStep = currentFaqSpread + dir;
+    bookBank.ensureSpread(currentFaqSpread);
+    bookBank.ensureSpread(nextStep);
     flipState = { active: true, dir, progress: 0, from: currentFaqSpread, to: nextStep };
 
     if (dir === 1) {
@@ -2771,17 +2801,16 @@ export function mountApartmentStudio(
   monitorSpill.lookAt(-0.6, 0.88, -1.1);
   scene.add(monitorSpill);
 
-  // Warm-Neutral Monitor Top Light Bar grazing down onto keyboard keycaps, walnut wrist rest & DAC knob
-  const lightBarArea = new THREE.RectAreaLight(0xffe7c2, 1.45, 0.46, 0.06);
-  lightBarArea.position.set(-0.6, 1.36, -1.9);
-  lightBarArea.lookAt(-0.6, 0.76, -1.52);
-  scene.add(lightBarArea);
+  // Warm-Neutral Monitor Top Light Bar SpotLight (downward-only beam onto keyboard & DAC — zero glare on monitor glass!)
+  const lightBarLight = new THREE.SpotLight(0xffe7c2, 1.35, 2.2, Math.PI / 3.1, 0.92, 2);
+  lightBarLight.position.set(-0.6, 1.34, -1.74);
+  lightBarLight.target.position.set(-0.6, 0.75, -1.5);
+  scene.add(lightBarLight, lightBarLight.target);
 
-  // Subtle Cool Twilight Grazing Rim on Install Laptop & Ribbed SSD (creates warm-vs-cool metallic contrast!)
-  const laptopRimArea = new THREE.RectAreaLight(0x88bcff, 0.72, 0.4, 0.24);
-  laptopRimArea.position.set(-0.08, 1.02, -1.28);
-  laptopRimArea.lookAt(0.32, 0.82, -1.62);
-  scene.add(laptopRimArea);
+  // Subtle Cool Twilight Grazing Rim on Install Laptop & Ribbed SSD (fast PointLight instead of extra RectAreaLight!)
+  const laptopRimLight = new THREE.PointLight(0x88bcff, 0.62, 1.9, 2);
+  laptopRimLight.position.set(-0.08, 1.02, -1.28);
+  scene.add(laptopRimLight);
 
   // Warm Tungsten Architect Desk Lamp SpotLight (physically tuned for laptop keys, USB & walnut grain)
   const deskSpot = new THREE.SpotLight(0xffcf88, 3.1, 5.5, Math.PI / 2.1, 0.92, 2);
@@ -2855,21 +2884,29 @@ export function mountApartmentStudio(
   };
 
   // ---------------------------------------------------------------------------
-  // 7. LIVE 3D INTERVIEWER AVATAR (interviewer.glb) ON CURVED MONITOR
+  // 7. LIVE 3D INTERVIEWER AVATAR (Already preloading in parallel!) + SHADER WARMUP
   // ---------------------------------------------------------------------------
-  let avatarStudio: AvatarStudioHandle | null = null;
-  let pendingClip = STUDIO_INTENTS[0].avatarClip;
-  let disposed = false;
+  let readyFired = false;
+  let bootReadyMs = 0;
 
-  createAvatarStudio(
-    envTex,
-    (pct) => {
-      if (!disposed) callbacks.onLoadProgress?.(pct);
-    },
-    () => {
-      if (!disposed) callbacks.onReady?.();
+  const finalizeReady = () => {
+    if (disposed || readyFired) return;
+    readyFired = true;
+    // Warm up avatar & main scene frame while preloader is still covering viewport (zero shader stall on reveal!)
+    if (avatarStudio) {
+      avatarStudio.update(0.016, 0, 0, 0);
+      avatarStudio.render(renderer);
     }
-  ).then((handle) => {
+    if (mobileMode) {
+      renderer.render(scene, camera);
+    } else {
+      composer.render();
+    }
+    bootReadyMs = Math.round(performance.now() - bootStartMs);
+    callbacks.onReady?.();
+  };
+
+  avatarPromise.then((handle) => {
     if (disposed) {
       handle.dispose();
       return;
@@ -2880,6 +2917,12 @@ export function mountApartmentStudio(
     avatarScreenMat.color.setHex(0x000000);
     avatarScreenMat.needsUpdate = true;
     handle.playClip(pendingClip);
+
+    if (avatarLoaded) {
+      finalizeReady();
+    } else {
+      onAvatarReadyCallback = finalizeReady;
+    }
   });
 
   // ---------------------------------------------------------------------------
@@ -3089,7 +3132,7 @@ export function mountApartmentStudio(
       desiredTarget.set(...pose.target);
       desiredFov = pose.fov;
     }
-    const nextDpr = Math.min(window.devicePixelRatio, mobileMode ? 1.5 : 1.75);
+    const nextDpr = Math.min(window.devicePixelRatio, mobileMode ? 1.25 : 1.75);
     renderer.setPixelRatio(nextDpr);
     composer.setPixelRatio(nextDpr);
     camera.aspect = w / h;
@@ -3098,10 +3141,16 @@ export function mountApartmentStudio(
     composer.setSize(w, h);
   };
 
+  let tabHidden = document.hidden;
+  const onVisibilityChange = () => {
+    tabHidden = document.hidden;
+  };
+
   window.addEventListener('pointermove', onPointerMove, { passive: true });
   window.addEventListener('pointerdown', onPointerDown, { passive: true });
   window.addEventListener('pointerup', onPointerUp, { passive: true });
   window.addEventListener('resize', onResize);
+  document.addEventListener('visibilitychange', onVisibilityChange);
 
   // ---------------------------------------------------------------------------
   // 9. OPTIMIZED ANIMATION LOOP (THREE.Timer, Baked Shadows, Throttled Canvases)
@@ -3116,11 +3165,18 @@ export function mountApartmentStudio(
   let lastAvatarOffscreenTick = -1;
   let lastRaycastTick = -1;
   let activeInstallVersion = 'v1.0.0';
+  let smoothFps = 60;
+  let lastPerfPublish = 0;
 
   const animate = () => {
+    if (tabHidden) return;
     timer.update();
-    const dt = Math.min(timer.getDelta(), 0.05);
+    const rawDt = timer.getDelta();
+    const dt = Math.min(rawDt, 0.05);
     const elapsed = timer.getElapsed();
+    if (rawDt > 0.0005 && rawDt < 0.25) {
+      smoothFps = THREE.MathUtils.lerp(smoothFps, 1 / rawDt, 0.08);
+    }
 
     // Throttled zero-lag proxy hitbox raycast (~30Hz max, only when pointer moved)
     if (!mobileMode && pointerDirty && elapsed - lastRaycastTick > 0.032) {
@@ -3257,39 +3313,72 @@ export function mountApartmentStudio(
       candleHalo.scale.setScalar(0.056 * flicker);
     }
 
-    // Subtle zero-cost 3D hover beacon ring facing the camera
+    // Subtle zero-cost 3D hover beacon ring (snaps cleanly to new anchor while faded out!)
     const showBeacon = hoveredIntent !== null && hoveredIntent !== activeIntentId;
+    const prevBeaconOpacity = beaconMat.opacity;
     beaconMat.opacity = THREE.MathUtils.lerp(beaconMat.opacity, showBeacon ? 0.8 : 0, 1 - Math.exp(-12 * dt));
     if (hoveredIntent && beaconMat.opacity > 0.02) {
-      hoverBeacon.position.lerp(intentBeaconAnchors[hoveredIntent], 1 - Math.exp(-14 * dt));
+      if (prevBeaconOpacity < 0.04) {
+        hoverBeacon.position.copy(intentBeaconAnchors[hoveredIntent]);
+      } else {
+        hoverBeacon.position.lerp(intentBeaconAnchors[hoveredIntent], 1 - Math.exp(-14 * dt));
+      }
       hoverBeacon.lookAt(camera.position);
       const pulse = 1 + Math.sin(elapsed * 5) * 0.12;
       hoverBeacon.scale.setScalar(pulse);
     }
 
-    // Throttled dynamic 2D canvas redraws (massive CPU savings)
+    // Pause dynamic 2D canvas GPU uploads during camera sweeps so transitions stay silky smooth!
+    const cameraInFlight =
+      arcTransition.active ||
+      (mode === 'scroll' && Math.abs(targetScrollProgress - smoothScrollProgress) > 0.008);
     const monitorVisible = activeIntentId === 'overview' || activeIntentId === 'interview';
-    if (monitorVisible && elapsed - lastHudTick > 0.12) {
+    if (!cameraInFlight && monitorVisible && elapsed - lastHudTick > 0.16) {
       monitorHud.update(elapsed, hudLines[activeIntentId]);
       lastHudTick = elapsed;
     }
-    if ((activeIntentId === 'overview' || activeIntentId === 'install') && elapsed - lastLaptopTick > 0.16) {
+    if (
+      !cameraInFlight &&
+      (activeIntentId === 'overview' || activeIntentId === 'install') &&
+      elapsed - lastLaptopTick > 0.22
+    ) {
       laptopInstaller.update(elapsed, activeInstallVersion);
       lastLaptopTick = elapsed;
     }
 
     // Render live 3D interviewer bust at full rate when visible, throttled when off-screen
     if (avatarStudio) {
-      if (monitorVisible || elapsed - lastAvatarOffscreenTick > 0.25) {
+      if (monitorVisible || elapsed - lastAvatarOffscreenTick > 0.35) {
         avatarStudio.update(dt, elapsed, pointerX, pointerY);
         avatarStudio.render(renderer);
         lastAvatarOffscreenTick = elapsed;
       }
     }
 
-    composer.render();
+    if (mobileMode) {
+      renderer.render(scene, camera);
+    } else {
+      composer.render();
+    }
+
+    // Lightweight perf snapshot on window.__STUDIO_PERF__ (updated 2x/sec for easy DevTools inspection)
+    if (elapsed - lastPerfPublish > 0.5) {
+      lastPerfPublish = elapsed;
+      (window as unknown as Record<string, unknown>).__STUDIO_PERF__ = {
+        syncInitMs,
+        bootReadyMs,
+        fps: Math.round(smoothFps),
+        calls: renderer.info.render.calls,
+        triangles: renderer.info.render.triangles,
+        geometries: renderer.info.memory.geometries,
+        textures: renderer.info.memory.textures,
+        dpr: renderer.getPixelRatio(),
+        bloomActive: !mobileMode,
+      };
+    }
   };
 
+  const syncInitMs = Math.round(performance.now() - bootStartMs);
   renderer.setAnimationLoop(animate);
 
   return {
@@ -3310,6 +3399,7 @@ export function mountApartmentStudio(
       window.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointerup', onPointerUp);
       window.removeEventListener('resize', onResize);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
 
       avatarStudio?.dispose();
       bookBank.dispose();

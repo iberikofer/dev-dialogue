@@ -6,6 +6,15 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      version:
+        description: 'Manual version override (e.g. 1.2.0). Leave empty to use VERSION file.'
+        required: false
+        default: ''
+      release_name:
+        description: 'Optional custom GitHub Release title (e.g. Dev Dialogue 1.2.0 — Offline AI)'
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -18,6 +27,32 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Resolve Release Version
+        id: version
+        shell: pwsh
+        run: |
+          $manual = "${{ github.event.inputs.version }}".Trim().TrimStart('v', 'V')
+          $fileVer = if (Test-Path 'VERSION') { (Get-Content 'VERSION' -Raw).Trim().TrimStart('v', 'V') } else { '1.0' }
+
+          if ($manual) {
+            $ver = $manual
+          } elseif ($fileVer -match '^\d+\.\d+$') {
+            # Major.Minor in VERSION file (e.g. "1.0") -> auto-append run number (e.g. "1.0.14")
+            $ver = "$fileVer.$env:GITHUB_RUN_NUMBER"
+          } else {
+            # Exact version in VERSION file (e.g. "1.2.0") -> use as-is
+            $ver = $fileVer
+          }
+
+          $tag = "v$ver"
+          $customTitle = "${{ github.event.inputs.release_name }}".Trim()
+          $title = if ($customTitle) { $customTitle } else { "Dev Dialogue $ver" }
+
+          Write-Host "Resolved version: $ver (tag: $tag, title: $title)"
+          "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "title=$title" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
       - name: Setup .NET 9 SDK
         uses: actions/setup-dotnet@v4
@@ -47,29 +82,45 @@ jobs:
       - name: Package Desktop Installer & latest.json
         shell: pwsh
         run: |
-          $env:PATH = "C:\msys64\ucrt64\bin;C:\msys64\ucrt64\share\qt6\bin;$env:PATH"
-          $ver = "1.0.$env:GITHUB_RUN_NUMBER"
-          & .\scripts\package-desktop.ps1 -Configuration Release -AppVersion $ver -ReleaseTag latest
+          $ucrt = @('D:\a\_temp\msys64\ucrt64', 'C:\msys64\ucrt64') |
+            Where-Object { Test-Path (Join-Path $_ 'lib\cmake\Qt6\Qt6Config.cmake') } |
+            Select-Object -First 1
+          if (-not $ucrt) {
+            throw 'MSYS2 UCRT64 Qt6Config.cmake not found in D:\a\_temp\msys64\ucrt64 or C:\msys64\ucrt64.'
+          }
+          Write-Host "Using MSYS2 UCRT64 at: $ucrt"
+
+          $env:PATH = "$ucrt\bin;$ucrt\share\qt6\bin;$env:PATH"
+          $env:MSYS2_UCRT_BIN = Join-Path $ucrt 'bin'
+          $env:CMAKE_GENERATOR = 'Ninja'
+          $env:CMAKE_PREFIX_PATH = $ucrt
+          $env:CC = Join-Path $ucrt 'bin\gcc.exe'
+          $env:CXX = Join-Path $ucrt 'bin\g++.exe'
+
+          $ver = '${{ steps.version.outputs.version }}'
+          $tag = '${{ steps.version.outputs.tag }}'
+          & .\scripts\package-desktop.ps1 -Configuration Release -AppVersion $ver -ReleaseTag $tag
 
       - name: Upload Installer Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: DevDialogue-Setup-x64
+          name: DevDialogue-Setup-${{ steps.version.outputs.version }}-x64
           path: |
             dist/DevDialogue-Setup-*.exe
             dist/DevDialogue-Bootstrap-*-x64.exe
             dist/latest.json
           if-no-files-found: error
 
-      - name: Publish Release to GitHub Releases (tag: latest)
+      - name: Publish Versioned Release to GitHub Releases
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: latest
-          name: "Dev Dialogue Latest (main)"
-          body: "Automated build from main branch commit ${{ github.sha }}"
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: ${{ steps.version.outputs.title }}
+          body: "Automated Windows release built from `main` commit `${{ github.sha }}`."
           make_latest: true
           files: |
+            dist/DevDialogue-Setup-${{ steps.version.outputs.version }}-x64.exe
             dist/DevDialogue-Setup-x64.exe
             dist/DevDialogue-Bootstrap-*-x64.exe
             dist/latest.json

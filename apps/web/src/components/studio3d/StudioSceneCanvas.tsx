@@ -21,12 +21,13 @@ function formatReleaseDateUk(iso: string): string {
 export const StudioSceneCanvas: React.FC = () => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const hoverPillRef = useRef<HTMLDivElement | null>(null);
+  const hoverPillLabelRef = useRef<HTMLSpanElement | null>(null);
+  const activeIntentRef = useRef<StudioIntentId>('overview');
   const controllerRef = useRef<StudioSceneController | null>(null);
   const programmaticScrollRef = useRef(false);
   const scrollTimerRef = useRef<number | null>(null);
 
   const [activeIntent, setActiveIntent] = useState<StudioIntentId>('overview');
-  const [hoveredIntent, setHoveredIntent] = useState<StudioIntentId | null>(null);
   const [openFaqIndex, setOpenFaqIndex] = useState(0);
   const [loadProgress, setLoadProgress] = useState(14);
   const [sceneReady, setSceneReady] = useState(false);
@@ -54,8 +55,9 @@ export const StudioSceneCanvas: React.FC = () => {
 
   const handleSelectIntent = useCallback(
     (intentId: StudioIntentId) => {
+      activeIntentRef.current = intentId;
       setActiveIntent(intentId);
-      setHoveredIntent(null);
+      if (hoverPillRef.current) hoverPillRef.current.style.opacity = '0';
       syncScrollToIntent(intentId);
       controllerRef.current?.focusIntent(intentId);
     },
@@ -107,10 +109,23 @@ export const StudioSceneCanvas: React.FC = () => {
 
     const controller = mountApartmentStudio(canvas, {
       onIntentChange: (intentId) => {
+        activeIntentRef.current = intentId;
         setActiveIntent(intentId);
       },
       onHoverIntentChange: (intentId) => {
-        setHoveredIntent(intentId);
+        // Direct DOM mutation -> 0 React re-renders on 3D object hover!
+        const pill = hoverPillRef.current;
+        const lbl = hoverPillLabelRef.current;
+        const meta =
+          intentId && intentId !== activeIntentRef.current
+            ? STUDIO_INTENTS.find((i) => i.id === intentId) ?? null
+            : null;
+        if (pill) {
+          pill.style.opacity = meta ? '1' : '0';
+        }
+        if (lbl && meta) {
+          lbl.textContent = meta.hoverLabel;
+        }
       },
       onHoverPosition: (x, y) => {
         const el = hoverPillRef.current;
@@ -176,10 +191,6 @@ export const StudioSceneCanvas: React.FC = () => {
 
   const currentMeta =
     STUDIO_INTENTS.find((i) => i.id === activeIntent) ?? STUDIO_INTENTS[0];
-  const hoveredMeta =
-    hoveredIntent && hoveredIntent !== activeIntent
-      ? STUDIO_INTENTS.find((i) => i.id === hoveredIntent) ?? null
-      : null;
 
   const activeRelease =
     releases.find((r) => r.tag === selectedTag) ?? releases[0] ?? null;
@@ -538,10 +549,10 @@ export const StudioSceneCanvas: React.FC = () => {
               className="group flex items-center gap-2.5 md:gap-3 py-0.5 focus:outline-none"
             >
               <span
-                className={`rounded-full border px-2.5 py-0.5 md:px-3 md:py-1 text-[11px] md:text-xs font-medium backdrop-blur-md transition-all duration-200 ${
+                className={`rounded-full border px-2.5 py-0.5 md:px-3 md:py-1 text-[11px] md:text-xs font-medium transition-all duration-200 ${
                   isActive
-                    ? 'translate-x-0 opacity-100 border-white/[0.14] bg-[#0b101a]/85 text-zinc-100 shadow-lg'
-                    : 'translate-x-2 opacity-0 pointer-events-none border-white/[0.1] bg-[#0b101a]/75 text-zinc-300 group-hover:translate-x-0 group-hover:opacity-100'
+                    ? 'translate-x-0 opacity-100 border-white/[0.14] bg-[#0b101a]/92 text-zinc-100 shadow-lg'
+                    : 'translate-x-2 opacity-0 pointer-events-none border-white/[0.1] bg-[#0b101a]/88 text-zinc-300 group-hover:translate-x-0 group-hover:opacity-100'
                 }`}
               >
                 {intent.label}
@@ -559,16 +570,15 @@ export const StudioSceneCanvas: React.FC = () => {
         })}
       </nav>
 
-      {/* Zero-Lag Floating Cursor Micro-Cue */}
+      {/* Zero-Lag, Zero-Re-Render Floating Cursor Micro-Cue (no backdrop-blur over WebGL) */}
       <div
         ref={hoverPillRef}
         aria-hidden="true"
-        className={`pointer-events-none fixed left-0 top-0 z-40 hidden md:flex items-center gap-1.5 rounded-full border border-white/[0.16] bg-[#0a0f18]/82 px-2.5 py-1 text-[11px] font-medium text-zinc-100 backdrop-blur-md shadow-lg will-change-transform transition-opacity duration-150 ${
-          hoveredMeta ? 'opacity-100' : 'opacity-0'
-        }`}
+        style={{ opacity: 0 }}
+        className="pointer-events-none fixed left-0 top-0 z-40 hidden md:flex items-center gap-1.5 rounded-full border border-white/[0.16] bg-[#0a0f18]/94 px-2.5 py-1 text-[11px] font-medium text-zinc-100 shadow-lg will-change-transform transition-opacity duration-150"
       >
         <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
-        <span>{hoveredMeta?.hoverLabel ?? ''}</span>
+        <span ref={hoverPillLabelRef} />
       </div>
     </div>
   );
