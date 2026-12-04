@@ -11,6 +11,10 @@ Item {
     property string senderRole: "assistant"
     property string content
     property string timestamp
+    property bool animateTyping: false
+    property int visibleChars: animateTyping ? 0 : content.length
+    readonly property bool isTyping: animateTyping && visibleChars < content.length
+    readonly property string shownContent: isTyping ? content.slice(0, visibleChars) : content
     readonly property bool isAssistant: senderRole !== "user"
     // Bubbles never exceed 82% of the row, like the web client.
     readonly property real maxBubbleWidth: Math.max(160, (width - 44) * 0.82)
@@ -18,10 +22,44 @@ Item {
     implicitHeight: row.implicitHeight
 
     // Plain text as HTML, so the selectable text keeps the relaxed line height.
-    function asHtml(text) {
+    function asHtml(text, showCursor) {
         const escaped = text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
                             .replace(/\n/g, "<br>")
-        return "<div style=\"line-height:" + Math.round(Typography.leadingRelaxed * 100) + "%\">" + escaped + "</div>"
+        const cursor = showCursor ? "<span style=\"color:#60a5fa\">▍</span>" : ""
+        return "<div style=\"line-height:" + Math.round(Typography.leadingRelaxed * 100) + "%\">" + escaped + cursor + "</div>"
+    }
+
+    onContentChanged: {
+        if (animateTyping && content.length > 0) {
+            visibleChars = 0
+            typeTimer.restart()
+        } else {
+            typeTimer.stop()
+            visibleChars = content.length
+        }
+    }
+
+    onAnimateTypingChanged: {
+        if (!animateTyping) {
+            typeTimer.stop()
+            visibleChars = content.length
+        } else if (visibleChars < content.length) {
+            typeTimer.restart()
+        }
+    }
+
+    Timer {
+        id: typeTimer
+        interval: 22
+        repeat: true
+        running: root.animateTyping && root.visibleChars < root.content.length
+        onTriggered: {
+            const step = root.content.length > 320 ? 3 : (root.content.length > 180 ? 2 : 1)
+            root.visibleChars = Math.min(root.content.length, root.visibleChars + step)
+            if (root.visibleChars >= root.content.length) {
+                stop()
+            }
+        }
     }
 
     // Entrance: fade-in-up for each new message.
@@ -49,7 +87,7 @@ Item {
             implicitWidth: 32
             implicitHeight: 32
             radius: Theme.radiusMd
-            color: Theme.zinc900
+            color: Theme.backgroundCard
             border.width: 1
             border.color: Theme.borderGlass
 
@@ -67,7 +105,7 @@ Item {
             implicitWidth: Math.min(root.maxBubbleWidth, Math.max(body.implicitWidth, time.implicitWidth) + 32)
             implicitHeight: bubbleColumn.implicitHeight + 24
             radius: Theme.radiusLg
-            color: root.isAssistant ? Theme.alpha(Theme.zinc900, 0.9) : "transparent"
+            color: root.isAssistant ? Theme.alpha(Theme.zinc800, 0.85) : "transparent"
             border.width: root.isAssistant ? 1 : 0
             border.color: Theme.borderGlass
 
@@ -93,7 +131,7 @@ Item {
                 TextEdit {
                     id: body
                     Layout.fillWidth: true
-                    text: root.asHtml(root.content)
+                    text: root.asHtml(root.shownContent, root.isTyping)
                     textFormat: TextEdit.RichText
                     readOnly: true
                     selectByMouse: true

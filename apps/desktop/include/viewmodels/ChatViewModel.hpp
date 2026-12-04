@@ -45,16 +45,16 @@ class ChatViewModel : public QObject, public support::BackendAware {
     Q_PROPERTY(QString avatarEmotion READ avatarEmotion NOTIFY avatarEmotionChanged)
     Q_PROPERTY(qreal avatarVolume READ avatarVolume WRITE setAvatarVolume NOTIFY avatarVolumeChanged)
     Q_PROPERTY(bool avatarMuted READ avatarMuted WRITE setAvatarMuted NOTIFY avatarMutedChanged)
-    Q_PROPERTY(QString avatarVoice READ avatarVoice NOTIFY avatarVoiceChanged)
-    Q_PROPERTY(QString avatarOutputMode READ avatarOutputMode NOTIFY avatarOutputModeChanged)
-    Q_PROPERTY(QString avatarSoundEffect READ avatarSoundEffect NOTIFY avatarSoundEffectChanged)
-    Q_PROPERTY(QString avatarGender READ avatarGender NOTIFY avatarGenderChanged)
-    Q_PROPERTY(QString avatarPreset READ avatarPreset NOTIFY avatarPresetChanged)
-    Q_PROPERTY(bool hatVisible READ hatVisible NOTIFY avatarWardrobeChanged)
-    Q_PROPERTY(bool glassesVisible READ glassesVisible NOTIFY avatarWardrobeChanged)
-    Q_PROPERTY(bool tieVisible READ tieVisible NOTIFY avatarWardrobeChanged)
-    Q_PROPERTY(bool hornsVisible READ hornsVisible NOTIFY avatarWardrobeChanged)
-    Q_PROPERTY(bool haloVisible READ haloVisible NOTIFY avatarWardrobeChanged)
+    Q_PROPERTY(QString avatarVoice READ avatarVoice WRITE setAvatarVoice NOTIFY avatarVoiceChanged)
+    Q_PROPERTY(QString avatarOutputMode READ avatarOutputMode WRITE setAvatarOutputMode NOTIFY avatarOutputModeChanged)
+    Q_PROPERTY(QString avatarSoundEffect READ avatarSoundEffect WRITE setAvatarSoundEffect NOTIFY avatarSoundEffectChanged)
+    Q_PROPERTY(QString avatarGender READ avatarGender WRITE setAvatarGender NOTIFY avatarGenderChanged)
+    Q_PROPERTY(QString avatarPreset READ avatarPreset WRITE setAvatarPreset NOTIFY avatarPresetChanged)
+    Q_PROPERTY(bool hatVisible READ hatVisible WRITE setHatVisible NOTIFY avatarWardrobeChanged)
+    Q_PROPERTY(bool glassesVisible READ glassesVisible WRITE setGlassesVisible NOTIFY avatarWardrobeChanged)
+    Q_PROPERTY(bool tieVisible READ tieVisible WRITE setTieVisible NOTIFY avatarWardrobeChanged)
+    Q_PROPERTY(bool hornsVisible READ hornsVisible WRITE setHornsVisible NOTIFY avatarWardrobeChanged)
+    Q_PROPERTY(bool haloVisible READ haloVisible WRITE setHaloVisible NOTIFY avatarWardrobeChanged)
     Q_PROPERTY(QVariantList availableVoices READ availableVoices CONSTANT)
     Q_PROPERTY(QVariantList availablePresets READ availablePresets CONSTANT)
     Q_PROPERTY(QVariantList availableSoundEffects READ availableSoundEffects CONSTANT)
@@ -108,6 +108,11 @@ public:
     Q_INVOKABLE void setAvatarGender(const QString& gender);
     Q_INVOKABLE void setAvatarPreset(const QString& presetId);
     Q_INVOKABLE void setAccessoryVisible(const QString& name, bool visible);
+    void setHatVisible(bool visible) { setAccessoryVisible(QStringLiteral("Hat"), visible); }
+    void setGlassesVisible(bool visible) { setAccessoryVisible(QStringLiteral("Glasses"), visible); }
+    void setTieVisible(bool visible) { setAccessoryVisible(QStringLiteral("Tie"), visible); }
+    void setHornsVisible(bool visible) { setAccessoryVisible(QStringLiteral("Horns"), visible); }
+    void setHaloVisible(bool visible) { setAccessoryVisible(QStringLiteral("Halo"), visible); }
     Q_INVOKABLE void toggleAccessory(const QString& name);
     Q_INVOKABLE void triggerTestEmotion(const QString& emotion);
 

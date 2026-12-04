@@ -8,6 +8,7 @@ namespace api {
 inline const QString HealthPing = "/api/health/ping";
 inline const QString Health = "/health";
 inline const QString HealthDbMode = "/api/health/db-mode";
+inline const QString HealthAiMode = "/api/health/ai-mode";
 inline const QString HealthDebugInfo = "/api/health/debug-info";
 inline const QString HealthLocalModel = "/api/health/local-model";
 inline const QString HealthLocalModelDownload = "/api/health/local-model/download";

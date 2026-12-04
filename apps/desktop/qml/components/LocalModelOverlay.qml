@@ -74,7 +74,7 @@ ModalOverlay {
                 Layout.fillWidth: true
                 implicitHeight: 54
                 radius: Theme.radiusMd
-                color: Theme.zinc900
+                color: Theme.backgroundCard
                 border.width: 1
                 border.color: !backendVM.isOffline ? Theme.alpha(Theme.emerald500, 0.35) : Theme.borderSubtle
 
@@ -135,7 +135,7 @@ ModalOverlay {
                 Layout.fillWidth: true
                 implicitHeight: 54
                 radius: Theme.radiusMd
-                color: Theme.zinc900
+                color: Theme.backgroundCard
                 border.width: 1
                 border.color: (backendVM.avatarServerReady && avatarHost.ready)
                     ? Theme.alpha(Theme.emerald500, 0.35)
@@ -202,7 +202,7 @@ ModalOverlay {
                 Layout.fillWidth: true
                 implicitHeight: 54
                 radius: Theme.radiusMd
-                color: Theme.zinc900
+                color: Theme.backgroundCard
                 border.width: 1
                 border.color: (backendVM.localModelReady && backendVM.ollamaRunning)
                     ? Theme.alpha(Theme.emerald500, 0.35)
@@ -272,7 +272,7 @@ ModalOverlay {
                 Layout.fillWidth: true
                 implicitHeight: 50
                 radius: Theme.radiusMd
-                color: Theme.zinc900
+                color: Theme.backgroundCard
                 border.width: 1
                 border.color: backendVM.sttModelReady
                     ? Theme.alpha(Theme.emerald500, 0.35)
@@ -324,7 +324,7 @@ ModalOverlay {
             Layout.fillWidth: true
             implicitHeight: statusCol.implicitHeight + 24
             radius: Theme.radiusMd
-            color: Theme.zinc900
+            color: Theme.backgroundCard
             border.width: 1
             border.color: Theme.borderSubtle
 

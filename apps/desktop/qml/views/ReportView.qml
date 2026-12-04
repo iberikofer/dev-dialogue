@@ -416,7 +416,7 @@ AppPage {
                             Layout.fillWidth: true
                             implicitHeight: visMetricCol.implicitHeight + 16
                             radius: Theme.radiusMd
-                            color: Theme.zinc900
+                            color: Theme.backgroundCard
                             border.width: 1
                             border.color: Theme.borderFaint
 
@@ -538,7 +538,7 @@ AppPage {
                                     implicitWidth: timeRow.implicitWidth + 16
                                     implicitHeight: 24
                                     radius: 6
-                                    color: Theme.zinc900
+                                    color: Theme.backgroundCard
                                     border.width: 1
                                     border.color: Theme.borderSubtle
 

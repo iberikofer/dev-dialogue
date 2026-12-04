@@ -21,7 +21,7 @@ Rectangle {
     readonly property int padding: compact ? 2 : 4
 
     radius: compact ? Theme.radiusSm : Theme.radiusMd
-    color: Theme.alpha(Theme.zinc900, 0.9)
+    color: Theme.surfaceControl
     border.width: 1
     border.color: Theme.borderGlass
 

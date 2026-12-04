@@ -84,27 +84,16 @@ builder.Services.AddDbContext<AppDbContext>((sp, options) =>
     }
 });
 
-// AI Service Registration (Cloud, Local Ollama, or Mock)
+// AI Service Registration (Runtime-switchable: Cloud OpenAI-compatible, Local Ollama, or Mock)
+builder.Services.AddSingleton<AiRuntimeModeState>();
 builder.Services.AddSingleton<LocalModelManager>();
 builder.Services.AddSingleton<AvatarSpeechService>();
 builder.Services.AddSingleton<ParakeetSpeechToTextService>();
 builder.Services.AddSingleton<VisualSessionAggregator>();
 builder.Services.AddHttpClient<LocalVisionService>();
-var aiProvider = builder.Configuration["AI:Provider"] ?? "Mock";
-var aiApiKey = builder.Configuration["AI:ApiKey"] ?? Environment.GetEnvironmentVariable("AI_API_KEY");
-
-if (string.Equals(aiProvider, "Cloud", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(aiApiKey))
-{
-    builder.Services.AddHttpClient<IAiService, CloudAiService>();
-}
-else if (string.Equals(aiProvider, "Ollama", StringComparison.OrdinalIgnoreCase))
-{
-    builder.Services.AddHttpClient<IAiService, OllamaAiService>();
-}
-else
-{
-    builder.Services.AddSingleton<IAiService, MockAiService>();
-}
+builder.Services.AddSingleton<MockAiService>();
+builder.Services.AddHttpClient<OllamaAiService>();
+builder.Services.AddTransient<IAiService, RuntimeAiServiceRouter>();
 
 // Supabase JWT Authentication
 var supabaseUrl = builder.Configuration["Supabase:Url"] 

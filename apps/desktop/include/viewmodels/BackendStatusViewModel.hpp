@@ -26,6 +26,11 @@ class BackendStatusViewModel : public QObject {
     Q_PROPERTY(QVariantMap debugAi READ debugAi NOTIFY debugInfoChanged)
     Q_PROPERTY(QVariantList debugQuestionsPool READ debugQuestionsPool NOTIFY debugInfoChanged)
     Q_PROPERTY(QVariantList debugTrace READ debugTrace NOTIFY debugInfoChanged)
+    Q_PROPERTY(QString aiProvider READ aiProvider NOTIFY localModelChanged)
+    Q_PROPERTY(bool localModelRequired READ localModelRequired NOTIFY localModelChanged)
+    Q_PROPERTY(bool bypassLocalModels READ bypassLocalModels NOTIFY localModelChanged)
+    Q_PROPERTY(bool hasCloudApiKey READ hasCloudApiKey NOTIFY localModelChanged)
+    Q_PROPERTY(bool isSwitchingAi READ isSwitchingAi NOTIFY aiSwitchingChanged)
     Q_PROPERTY(bool localModelReady READ localModelReady NOTIFY localModelChanged)
     Q_PROPERTY(bool localModelChecked READ localModelChecked NOTIFY localModelChanged)
     Q_PROPERTY(bool isDownloadingModel READ isDownloadingModel NOTIFY localModelChanged)
@@ -75,6 +80,11 @@ public:
     QVariantMap debugAi() const { return m_debugAi; }
     QVariantList debugQuestionsPool() const { return m_debugQuestionsPool; }
     QVariantList debugTrace() const { return m_debugTrace; }
+    QString aiProvider() const { return m_aiProvider; }
+    bool localModelRequired() const { return m_localModelRequired; }
+    bool bypassLocalModels() const { return m_bypassLocalModels; }
+    bool hasCloudApiKey() const { return m_hasCloudApiKey; }
+    bool isSwitchingAi() const { return m_isSwitchingAi; }
     bool localModelReady() const { return m_localModelReady; }
     bool localModelChecked() const { return m_localModelChecked; }
     bool isDownloadingModel() const { return m_isDownloadingModel; }
@@ -91,7 +101,8 @@ public:
     bool sttModelReady() const { return m_sttModelReady; }
     QString sttModelName() const { return m_sttModelName; }
     bool allServicesReady() const {
-        return !isOffline() && m_avatarServerReady && m_ollamaRunning && m_localModelReady && m_sttModelReady;
+        return !isOffline() && m_avatarServerReady && m_localModelReady
+            && (!m_localModelRequired || (m_ollamaRunning && m_sttModelReady));
     }
     bool isManagingServices() const { return m_isManagingServices || m_isChecking; }
     QString servicesActionText() const { return m_servicesActionText; }
@@ -100,6 +111,8 @@ public:
     Q_INVOKABLE void refreshDbMode();
     Q_INVOKABLE void toggleDatabaseMode();
     Q_INVOKABLE void refreshDebugInfo();
+    Q_INVOKABLE void switchAiMode(const QString& provider, bool bypassLocalModels);
+    Q_INVOKABLE void toggleBypassLocalModels();
     Q_INVOKABLE void refreshLocalModelStatus();
     Q_INVOKABLE void downloadLocalModel();
     Q_INVOKABLE void checkForUpdates(bool silent = true);
@@ -118,6 +131,7 @@ signals:
     void checkingChanged();
     void dbModeChanged();
     void dbSwitchingChanged();
+    void aiSwitchingChanged();
     void debugInfoChanged();
     void localModelChanged();
     void avatarReloadRequested();
@@ -145,12 +159,17 @@ private:
     bool m_isChecking{false};
     bool m_useSqlite{false};
     bool m_isSwitchingDb{false};
+    bool m_isSwitchingAi{false};
     bool m_isDebugLoading{false};
     QString m_databaseProvider;
     QVariantMap m_debugDatabase;
     QVariantMap m_debugAi;
     QVariantList m_debugQuestionsPool;
     QVariantList m_debugTrace;
+    QString m_aiProvider{QStringLiteral("Ollama")};
+    bool m_localModelRequired{true};
+    bool m_bypassLocalModels{false};
+    bool m_hasCloudApiKey{false};
     bool m_localModelReady{false};
     bool m_localModelChecked{false};
     bool m_isDownloadingModel{false};
