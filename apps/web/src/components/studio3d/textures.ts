@@ -24,6 +24,8 @@ function configureTexture(
 
 /**
  * Wide-plank European oak / walnut PBR texture generator (albedo + bump + roughness)
+ * Features cathedral-arch grain figures, open-pore hardwood micro-pits, plank-to-plank
+ * warm/cool hue variation, and crisp beveled plank seams.
  */
 export function createWoodPbrTextures(
   opts: {
@@ -55,43 +57,162 @@ export function createWoodPbrTextures(
   rctx.fillRect(0, 0, size, size);
 
   const plankH = size / opts.planks;
+  const rand = mulberry32(opts.planks * 1337 + size);
+
+  // Pre-build a fast tileable open-pore hardwood grain pattern (stamped once per map)
+  const poreW = 256;
+  const poreH = 128;
+  const poreA = makeCanvas(poreW, poreH);
+  const poreB = makeCanvas(poreW, poreH);
+  const poreR = makeCanvas(poreW, poreH);
+  const paCtx = poreA.getContext('2d')!;
+  const pbCtx = poreB.getContext('2d')!;
+  const prCtx = poreR.getContext('2d')!;
+
+  for (let p = 0; p < 520; p++) {
+    const px = rand() * poreW;
+    const py = rand() * poreH;
+    const len = 4 + rand() * 14;
+    const thickness = 0.7 + rand() * 0.9;
+    const alpha = 0.12 + rand() * 0.16;
+
+    // Dark open wood vessel pores aligned along grain
+    paCtx.fillStyle = `rgba(18, 10, 6, ${alpha.toFixed(3)})`;
+    paCtx.fillRect(px, py, len, thickness);
+    if (px + len > poreW) paCtx.fillRect(px - poreW, py, len, thickness);
+
+    // Indented pore micro-grooves in bump
+    pbCtx.fillStyle = `rgba(28, 28, 28, ${(0.22 + rand() * 0.24).toFixed(3)})`;
+    pbCtx.fillRect(px, py, len, thickness * 1.1);
+    if (px + len > poreW) pbCtx.fillRect(px - poreW, py, len, thickness * 1.1);
+
+    // Slightly rougher matte interiors inside open pores
+    prCtx.fillStyle = `rgba(242, 242, 242, ${(0.16 + rand() * 0.18).toFixed(3)})`;
+    prCtx.fillRect(px, py, len, thickness * 1.15);
+    if (px + len > poreW) prCtx.fillRect(px - poreW, py, len, thickness * 1.15);
+  }
 
   for (let i = 0; i < opts.planks; i++) {
     const y = i * plankH;
     const baseHex = opts.baseColors[i % opts.baseColors.length];
+    const jointX = ((i * 389 + 150) % Math.max(200, size - 220)) + 90;
+
+    // Clip to individual plank bounds so cathedral arches & grain never bleed across seams
+    actx.save();
+    bctx.save();
+    rctx.save();
+    actx.beginPath();
+    actx.rect(0, y, size, plankH);
+    actx.clip();
+    bctx.beginPath();
+    bctx.rect(0, y, size, plankH);
+    bctx.clip();
+    rctx.beginPath();
+    rctx.rect(0, y, size, plankH);
+    rctx.clip();
+
     actx.fillStyle = baseHex;
     actx.fillRect(0, y, size, plankH);
 
-    // Subtle tonal variation per plank
-    const rShift = Math.round(Math.sin(i * 4.1) * 18);
-    const pr = THREE.MathUtils.clamp(baseR + rShift, 60, 235);
+    // Plank-to-plank warm/cool hue variation & subtle longitudinal sapwood/heartwood drift
+    const hueSign = i % 3 === 0 ? 1 : i % 3 === 1 ? -1 : 0.4;
+    const toneGrad = actx.createLinearGradient(0, y, size, y + plankH * 0.4);
+    if (hueSign > 0) {
+      toneGrad.addColorStop(0, 'rgba(214, 154, 86, 0.08)');
+      toneGrad.addColorStop(0.55, 'rgba(170, 114, 62, 0.03)');
+      toneGrad.addColorStop(1, 'rgba(120, 74, 38, 0.07)');
+    } else {
+      toneGrad.addColorStop(0, 'rgba(68, 76, 92, 0.07)');
+      toneGrad.addColorStop(0.5, 'rgba(125, 108, 92, 0.03)');
+      toneGrad.addColorStop(1, 'rgba(46, 42, 48, 0.08)');
+    }
+    actx.fillStyle = toneGrad;
+    actx.fillRect(0, y, size, plankH);
+
+    // Subtle tonal shift across the staggered end joint so both boards read as distinct planks
+    actx.fillStyle = i % 2 === 0 ? 'rgba(255, 226, 188, 0.045)' : 'rgba(20, 14, 10, 0.065)';
+    actx.fillRect(jointX, y, size - jointX, plankH);
+
+    // Subtle plank-to-plank oiled satin sheen variation
+    const rShift = Math.round(Math.sin(i * 4.1) * 16 + (rand() - 0.5) * 10);
+    const pr = THREE.MathUtils.clamp(baseR + rShift, 64, 232);
     rctx.fillStyle = `rgb(${pr},${pr},${pr})`;
     rctx.fillRect(0, y, size, plankH);
+    const pr2 = THREE.MathUtils.clamp(pr + (i % 2 === 0 ? -10 : 12), 64, 232);
+    rctx.fillStyle = `rgb(${pr2},${pr2},${pr2})`;
+    rctx.fillRect(jointX, y, size - jointX, plankH);
 
-    // Fine organic wood fibers
-    for (let f = 0; f < 34; f++) {
-      const fy = y + ((f + 0.5) / 34) * plankH;
-      const waveA = Math.sin(i * 2.1 + f * 0.7) * 5.5;
-      const waveB = Math.cos(i * 1.4 + f * 0.9) * 4.2;
-      const alpha = 0.05 + ((f * 7 + i * 3) % 5) * 0.025;
+    // Cathedral-arch wood grain figures (tangential flat-sawn growth ring arches)
+    const archCount = 2 + (i % 2);
+    for (let a = 0; a < archCount; a++) {
+      const archX = ((i * 257 + a * 419 + 140) % (size - 160)) + 80;
+      const archY = y + plankH * (0.28 + ((i * 7 + a * 13) % 5) * 0.11);
+      const maxRx = size * (0.22 + (a % 2) * 0.12);
+      const maxRy = plankH * (0.38 + (i % 3) * 0.09);
+
+      for (let ring = 1; ring <= 8; ring++) {
+        const t = ring / 8;
+        const rx = maxRx * (0.16 + t * 0.84);
+        const ry = maxRy * (0.12 + t * 0.88);
+        const ringAlpha = 0.075 + (1 - t) * 0.085;
+
+        actx.strokeStyle = opts.grainColor;
+        actx.globalAlpha = ringAlpha;
+        actx.lineWidth = 1.1 + (ring % 2) * 0.85;
+        actx.beginPath();
+        actx.ellipse(archX, archY, rx, ry, (a - 0.5) * 0.03, 0, Math.PI * 2);
+        actx.stroke();
+
+        bctx.strokeStyle = ring % 2 === 0 ? 'rgba(198,198,198,0.16)' : 'rgba(54,54,54,0.20)';
+        bctx.lineWidth = 1.3;
+        bctx.beginPath();
+        bctx.ellipse(archX, archY, rx, ry, (a - 0.5) * 0.03, 0, Math.PI * 2);
+        bctx.stroke();
+
+        rctx.strokeStyle = ring % 2 === 0 ? 'rgba(248,248,248,0.10)' : 'rgba(20,20,20,0.08)';
+        rctx.lineWidth = 1.6;
+        rctx.beginPath();
+        rctx.ellipse(archX, archY, rx, ry, (a - 0.5) * 0.03, 0, Math.PI * 2);
+        rctx.stroke();
+      }
+    }
+
+    // Fine organic wood fibers & earlywood/latewood bands
+    const fiberCount = 42;
+    for (let f = 0; f < fiberCount; f++) {
+      const fy = y + ((f + 0.5) / fiberCount) * plankH;
+      const waveA = Math.sin(i * 2.1 + f * 0.62) * 6.5;
+      const waveB = Math.cos(i * 1.4 + f * 0.85) * 4.8;
+      const alpha = 0.045 + ((f * 7 + i * 3) % 5) * 0.024;
 
       actx.strokeStyle = opts.grainColor;
       actx.globalAlpha = alpha;
-      actx.lineWidth = 1 + (f % 3) * 0.7;
+      actx.lineWidth = 0.85 + (f % 3) * 0.65;
       actx.beginPath();
       actx.moveTo(0, fy);
       actx.bezierCurveTo(size * 0.33, fy + waveA, size * 0.66, fy + waveB, size, fy);
       actx.stroke();
 
-      bctx.strokeStyle = f % 2 === 0 ? 'rgba(205,205,205,0.16)' : 'rgba(60,60,60,0.18)';
-      bctx.lineWidth = 1.2;
+      // Subtle warm medullary ray highlight on alternating fibers
+      if (f % 7 === 0) {
+        actx.strokeStyle = 'rgba(248, 224, 186, 0.055)';
+        actx.globalAlpha = 1;
+        actx.lineWidth = 1.1;
+        actx.beginPath();
+        actx.moveTo(0, fy + 1);
+        actx.bezierCurveTo(size * 0.33, fy + waveA + 1, size * 0.66, fy + waveB + 1, size, fy + 1);
+        actx.stroke();
+      }
+
+      bctx.strokeStyle = f % 2 === 0 ? 'rgba(212,212,212,0.17)' : 'rgba(52,52,52,0.20)';
+      bctx.lineWidth = 1.15;
       bctx.beginPath();
       bctx.moveTo(0, fy);
       bctx.bezierCurveTo(size * 0.33, fy + waveA, size * 0.66, fy + waveB, size, fy);
       bctx.stroke();
 
-      rctx.strokeStyle = f % 3 === 0 ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)';
-      rctx.lineWidth = 1.5;
+      rctx.strokeStyle = f % 3 === 0 ? 'rgba(255,255,255,0.09)' : 'rgba(0,0,0,0.07)';
+      rctx.lineWidth = 1.4;
       rctx.beginPath();
       rctx.moveTo(0, fy);
       rctx.bezierCurveTo(size * 0.33, fy + waveA, size * 0.66, fy + waveB, size, fy);
@@ -99,33 +220,93 @@ export function createWoodPbrTextures(
     }
     actx.globalAlpha = 1;
 
-    // Occasional subtle wood knot
+    // Occasional organic timber knot with concentric deflected rings
     if (i % 3 === 1) {
-      const kx = ((i * 271) % 720) + 140;
+      const kx = ((i * 271) % Math.max(240, size - 280)) + 140;
       const ky = y + plankH * 0.52;
-      const knotGrad = actx.createRadialGradient(kx, ky, 2, kx, ky, 22);
-      knotGrad.addColorStop(0, 'rgba(24,14,8,0.45)');
-      knotGrad.addColorStop(0.55, 'rgba(35,20,12,0.18)');
+      const knotGrad = actx.createRadialGradient(kx, ky, 1.5, kx, ky, 24);
+      knotGrad.addColorStop(0, 'rgba(20,11,6,0.58)');
+      knotGrad.addColorStop(0.45, 'rgba(34,19,10,0.28)');
       knotGrad.addColorStop(1, 'rgba(0,0,0,0)');
       actx.fillStyle = knotGrad;
       actx.beginPath();
-      actx.ellipse(kx, ky, 26, 9, 0, 0, Math.PI * 2);
+      actx.ellipse(kx, ky, 28, 9.5, 0.04, 0, Math.PI * 2);
       actx.fill();
+
+      bctx.fillStyle = 'rgba(42,42,42,0.45)';
+      bctx.beginPath();
+      bctx.ellipse(kx, ky, 14, 5, 0.04, 0, Math.PI * 2);
+      bctx.fill();
+
+      for (let kr = 1; kr <= 3; kr++) {
+        actx.strokeStyle = opts.grainColor;
+        actx.globalAlpha = 0.22 - kr * 0.04;
+        actx.lineWidth = 1.1;
+        actx.beginPath();
+        actx.ellipse(kx, ky, 14 + kr * 11, 5 + kr * 3.8, 0.04, 0, Math.PI * 2);
+        actx.stroke();
+      }
+      actx.globalAlpha = 1;
     }
 
-    // Beveled dark plank seam & staggered end joint
-    actx.fillStyle = 'rgba(14, 9, 6, 0.52)';
-    actx.fillRect(0, y, size, 2.5);
-    bctx.fillStyle = '#181818';
-    bctx.fillRect(0, y, size, 3);
-    rctx.fillStyle = '#e8e8e8';
-    rctx.fillRect(0, y, size, 3);
+    actx.restore();
+    bctx.restore();
+    rctx.restore();
+  }
 
-    const jointX = ((i * 389 + 150) % 780) + 90;
-    actx.fillStyle = 'rgba(14, 9, 6, 0.45)';
+  // Stamp open-pore hardwood pattern across all 3 maps (fast createPattern pass)
+  const pAPat = actx.createPattern(poreA, 'repeat');
+  if (pAPat) {
+    actx.fillStyle = pAPat;
+    actx.fillRect(0, 0, size, size);
+  }
+  const pBPat = bctx.createPattern(poreB, 'repeat');
+  if (pBPat) {
+    bctx.fillStyle = pBPat;
+    bctx.fillRect(0, 0, size, size);
+  }
+  const pRPat = rctx.createPattern(poreR, 'repeat');
+  if (pRPat) {
+    rctx.fillStyle = pRPat;
+    rctx.fillRect(0, 0, size, size);
+  }
+
+  // Crisp micro-beveled plank seams & staggered end joints (drawn on top of pores)
+  for (let i = 0; i < opts.planks; i++) {
+    const y = i * plankH;
+    const jointX = ((i * 389 + 150) % Math.max(200, size - 220)) + 90;
+
+    // Horizontal beveled V-groove seam
+    actx.fillStyle = 'rgba(12, 7, 4, 0.62)';
+    actx.fillRect(0, y, size, 2.2);
+    actx.fillStyle = 'rgba(255, 236, 206, 0.08)';
+    actx.fillRect(0, y + 2.2, size, 1.5);
+    actx.fillStyle = 'rgba(18, 11, 6, 0.22)';
+    actx.fillRect(0, Math.max(0, y - 1.5), size, 1.5);
+
+    bctx.fillStyle = '#484848';
+    bctx.fillRect(0, Math.max(0, y - 2), size, 6.5);
+    bctx.fillStyle = '#121212';
+    bctx.fillRect(0, y, size, 2.5);
+    bctx.fillStyle = '#9a9a9a';
+    bctx.fillRect(0, y + 3.2, size, 1.5);
+
+    rctx.fillStyle = '#ececec';
+    rctx.fillRect(0, Math.max(0, y - 1), size, 4);
+
+    // Staggered vertical end-joint chamfer
+    actx.fillStyle = 'rgba(12, 7, 4, 0.54)';
     actx.fillRect(jointX, y, 2, plankH);
-    bctx.fillStyle = '#222222';
-    bctx.fillRect(jointX, y, 2.5, plankH);
+    actx.fillStyle = 'rgba(255, 236, 206, 0.07)';
+    actx.fillRect(jointX + 2, y, 1.2, plankH);
+
+    bctx.fillStyle = '#444444';
+    bctx.fillRect(jointX - 1.5, y, 5, plankH);
+    bctx.fillStyle = '#181818';
+    bctx.fillRect(jointX, y, 2, plankH);
+
+    rctx.fillStyle = '#e8e8e8';
+    rctx.fillRect(jointX - 1, y, 3.5, plankH);
   }
 
   return {
@@ -283,6 +464,8 @@ export function createFabricTextures(
 
 /**
  * Atmospheric European blue-hour twilight panorama outside the apartment window
+ * Layered sky glow, backlit twilight clouds, misty distant mountain ridge,
+ * European roofline silhouettes, and multi-depth warm bokeh city lights.
  */
 export function createTwilightCityTexture(anisotropy: number): THREE.CanvasTexture {
   const w = 2048;
@@ -291,87 +474,157 @@ export function createTwilightCityTexture(anisotropy: number): THREE.CanvasTextu
   c.width = w;
   c.height = h;
   const ctx = c.getContext('2d')!;
+  const rand = mulberry32(4099);
 
-  // Smooth photorealistic blue-hour to warm golden-peach horizon
+  // Smooth photorealistic blue-hour zenith to warm amber-rose horizon
   const sky = ctx.createLinearGradient(0, 0, 0, h);
-  sky.addColorStop(0.0, '#091122');
-  sky.addColorStop(0.28, '#13223e');
-  sky.addColorStop(0.54, '#24375a');
-  sky.addColorStop(0.72, '#4a4766');
-  sky.addColorStop(0.84, '#84595e');
-  sky.addColorStop(0.94, '#b87659');
-  sky.addColorStop(1.0, '#7c4d44');
+  sky.addColorStop(0.0, '#070e1d');
+  sky.addColorStop(0.24, '#101f3b');
+  sky.addColorStop(0.48, '#1e3357');
+  sky.addColorStop(0.66, '#3f4264');
+  sky.addColorStop(0.79, '#79525e');
+  sky.addColorStop(0.90, '#b97558');
+  sky.addColorStop(0.97, '#ce8e62');
+  sky.addColorStop(1.0, '#6e453e');
   ctx.fillStyle = sky;
   ctx.fillRect(0, 0, w, h);
 
-  // Soft sunset afterglow low on the horizon
-  const sunGlow = ctx.createRadialGradient(w * 0.34, h * 0.88, 20, w * 0.34, h * 0.88, 860);
-  sunGlow.addColorStop(0.0, 'rgba(255, 188, 122, 0.45)');
-  sunGlow.addColorStop(0.35, 'rgba(220, 128, 102, 0.22)');
-  sunGlow.addColorStop(0.72, 'rgba(92, 108, 158, 0.08)');
+  // Warm sunset afterglow low on the horizon
+  const sunGlow = ctx.createRadialGradient(w * 0.34, h * 0.87, 16, w * 0.34, h * 0.87, 940);
+  sunGlow.addColorStop(0.0, 'rgba(255, 202, 134, 0.54)');
+  sunGlow.addColorStop(0.28, 'rgba(232, 138, 104, 0.28)');
+  sunGlow.addColorStop(0.62, 'rgba(104, 112, 166, 0.10)');
   sunGlow.addColorStop(1.0, 'rgba(0, 0, 0, 0)');
   ctx.fillStyle = sunGlow;
   ctx.fillRect(0, 0, w, h);
 
-  // Subtle high twilight stars (delicate pinpoints, not blotches)
-  for (let i = 0; i < 90; i++) {
+  // Secondary cool-indigo zenith depth wash on the right
+  const zenithCool = ctx.createRadialGradient(w * 0.82, h * 0.14, 40, w * 0.82, h * 0.14, 900);
+  zenithCool.addColorStop(0.0, 'rgba(18, 38, 78, 0.36)');
+  zenithCool.addColorStop(1.0, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = zenithCool;
+  ctx.fillRect(0, 0, w, h);
+
+  // Subtle high twilight stars (delicate pinpoints with slight color temperature spread)
+  for (let i = 0; i < 110; i++) {
     const sx = (i * 293 + 41) % w;
-    const sy = (i * 137 + 19) % Math.floor(h * 0.42);
-    const alpha = 0.14 + ((i * 19) % 5) * 0.09;
-    ctx.fillStyle = `rgba(225, 238, 255, ${alpha})`;
+    const sy = (i * 137 + 19) % Math.floor(h * 0.44);
+    const fade = 1 - sy / (h * 0.46);
+    const alpha = (0.12 + ((i * 19) % 5) * 0.09) * fade;
+    ctx.fillStyle =
+      i % 5 === 0
+        ? `rgba(255, 232, 198, ${alpha.toFixed(3)})`
+        : `rgba(220, 236, 255, ${alpha.toFixed(3)})`;
     ctx.beginPath();
-    ctx.arc(sx, sy, (i % 3 === 0 ? 1.3 : 0.85), 0, Math.PI * 2);
+    ctx.arc(sx, sy, i % 4 === 0 ? 1.35 : 0.8, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  // Layered wispy backlit dusk clouds
-  const cloudBands = [
-    [320, 380, 420, 42, 'rgba(148, 166, 208, 0.12)'],
-    [980, 310, 520, 48, 'rgba(140, 162, 204, 0.11)'],
-    [1640, 420, 460, 44, 'rgba(165, 164, 198, 0.12)'],
-    [540, 620, 580, 46, 'rgba(222, 156, 132, 0.14)'],
-    [1360, 590, 560, 44, 'rgba(205, 148, 136, 0.13)'],
-    [760, 760, 640, 38, 'rgba(248, 178, 128, 0.16)'],
-  ] as const;
+  // Realistic multi-layered sculpted twilight clouds (cool upper shadow + sunlit warm underbelly)
+  const cloudClusters = [
+    { x: 280, y: 340, rx: 410, ry: 44, top: 'rgba(24, 38, 68, 0.26)', lit: 'rgba(176, 162, 196, 0.15)' },
+    { x: 960, y: 270, rx: 520, ry: 50, top: 'rgba(20, 34, 62, 0.24)', lit: 'rgba(154, 168, 208, 0.13)' },
+    { x: 1650, y: 380, rx: 470, ry: 46, top: 'rgba(26, 38, 66, 0.24)', lit: 'rgba(174, 164, 196, 0.14)' },
+    { x: 460, y: 555, rx: 560, ry: 46, top: 'rgba(42, 44, 74, 0.26)', lit: 'rgba(240, 168, 134, 0.20)' },
+    { x: 1320, y: 530, rx: 580, ry: 44, top: 'rgba(38, 42, 70, 0.24)', lit: 'rgba(222, 154, 136, 0.17)' },
+    { x: 740, y: 695, rx: 660, ry: 38, top: 'rgba(56, 46, 72, 0.22)', lit: 'rgba(255, 188, 132, 0.24)' },
+    { x: 1580, y: 665, rx: 520, ry: 34, top: 'rgba(48, 44, 70, 0.20)', lit: 'rgba(242, 166, 128, 0.18)' },
+  ];
 
-  cloudBands.forEach(([cx, cy, rx, ry, col]) => {
-    const cg = ctx.createRadialGradient(cx, cy, 10, cx, cy, rx);
-    cg.addColorStop(0, col);
-    cg.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = cg;
+  cloudClusters.forEach((cl) => {
+    // Soft sunlit underside
+    const litG = ctx.createRadialGradient(cl.x, cl.y + cl.ry * 0.28, 12, cl.x, cl.y + cl.ry * 0.2, cl.rx);
+    litG.addColorStop(0, cl.lit);
+    litG.addColorStop(0.65, cl.lit.replace(/0\.\d+\)/, '0.05)'));
+    litG.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = litG;
     ctx.beginPath();
-    ctx.ellipse(cx, cy, rx, ry, -0.03, 0, Math.PI * 2);
+    ctx.ellipse(cl.x, cl.y + cl.ry * 0.25, cl.rx, cl.ry * 0.85, -0.025, 0, Math.PI * 2);
     ctx.fill();
+
+    // Sculpted darker cloud belly slightly offset above
+    for (let p = -2; p <= 2; p++) {
+      const px = cl.x + p * cl.rx * 0.24;
+      const py = cl.y - Math.abs(p) * 3 - 4;
+      const prx = cl.rx * (0.42 - Math.abs(p) * 0.05);
+      const pry = cl.ry * (0.72 - Math.abs(p) * 0.08);
+      const topG = ctx.createRadialGradient(px, py, 6, px, py, prx);
+      topG.addColorStop(0, cl.top);
+      topG.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = topG;
+      ctx.beginPath();
+      ctx.ellipse(px, py, prx, pry, -0.02, 0, Math.PI * 2);
+      ctx.fill();
+    }
   });
 
-  // Distant atmospheric ridge / hills
-  ctx.fillStyle = '#1b2338';
+  // Far misty mountain range (soft atmospheric blue-violet silhouette)
+  const farMtnGrad = ctx.createLinearGradient(0, h * 0.64, 0, h * 0.84);
+  farMtnGrad.addColorStop(0, 'rgba(46, 54, 86, 0.72)');
+  farMtnGrad.addColorStop(1, 'rgba(66, 62, 92, 0.35)');
+  ctx.fillStyle = farMtnGrad;
   ctx.beginPath();
   ctx.moveTo(0, h);
-  ctx.lineTo(0, h * 0.78);
-  for (let x = 0; x <= w; x += 64) {
+  ctx.lineTo(0, h * 0.74);
+  for (let x = 0; x <= w; x += 32) {
+    const peakY =
+      h * 0.735 -
+      Math.sin(x * 0.0021 + 0.8) * 58 -
+      Math.cos(x * 0.0049) * 28 -
+      Math.sin(x * 0.0115) * 12;
+    ctx.lineTo(x, peakY);
+  }
+  ctx.lineTo(w, h);
+  ctx.closePath();
+  ctx.fill();
+
+  // Soft luminous mountain mist separating far peaks from closer hills
+  const mountainMist = ctx.createLinearGradient(0, h * 0.68, 0, h * 0.82);
+  mountainMist.addColorStop(0, 'rgba(138, 122, 152, 0)');
+  mountainMist.addColorStop(0.55, 'rgba(176, 134, 136, 0.22)');
+  mountainMist.addColorStop(1, 'rgba(54, 58, 86, 0.12)');
+  ctx.fillStyle = mountainMist;
+  ctx.fillRect(0, h * 0.68, w, h * 0.14);
+
+  // Closer atmospheric hill ridge
+  const nearRidgeGrad = ctx.createLinearGradient(0, h * 0.72, 0, h * 0.90);
+  nearRidgeGrad.addColorStop(0, '#202840');
+  nearRidgeGrad.addColorStop(1, '#161c2e');
+  ctx.fillStyle = nearRidgeGrad;
+  ctx.beginPath();
+  ctx.moveTo(0, h);
+  ctx.lineTo(0, h * 0.79);
+  for (let x = 0; x <= w; x += 48) {
     const ridgeY =
-      h * 0.78 -
-      Math.sin(x * 0.0028) * 38 -
-      Math.cos(x * 0.0065) * 18 -
-      Math.sin(x * 0.012) * 8;
+      h * 0.79 -
+      Math.sin(x * 0.0029) * 36 -
+      Math.cos(x * 0.0068 + 1.2) * 18 -
+      Math.sin(x * 0.014) * 7;
     ctx.lineTo(x, ridgeY);
   }
   ctx.lineTo(w, h);
   ctx.closePath();
   ctx.fill();
 
-  // Midground misty European skyline (fine realistic scale, pitched roofs & towers)
+  // Warm city-glow dome rising softly behind the European skyline
+  const cityGlow = ctx.createLinearGradient(0, h * 0.74, 0, h * 0.93);
+  cityGlow.addColorStop(0, 'rgba(255, 178, 108, 0)');
+  cityGlow.addColorStop(0.72, 'rgba(255, 164, 92, 0.16)');
+  cityGlow.addColorStop(1, 'rgba(255, 146, 78, 0.06)');
+  ctx.fillStyle = cityGlow;
+  ctx.fillRect(0, h * 0.74, w, h * 0.19);
+
+  // Midground misty European skyline (fine realistic scale, pitched roofs, mansards & spires)
   let mx = 0;
   let mIdx = 0;
   while (mx < w) {
-    const bw = 42 + ((mIdx * 37) % 68);
-    const bh = 110 + ((mIdx * 71 + (mIdx % 3) * 43) % 165);
-    const topY = h * 0.88 - bh;
-    ctx.fillStyle = mIdx % 2 === 0 ? '#151c2e' : '#182034';
+    const bw = 40 + ((mIdx * 37) % 66);
+    const bh = 104 + ((mIdx * 71 + (mIdx % 3) * 43) % 162);
+    const topY = h * 0.885 - bh;
+    ctx.fillStyle = mIdx % 2 === 0 ? '#141b2c' : '#182034';
     ctx.fillRect(mx, topY, bw + 2, h - topY);
 
-    // Occasional pitched European roof or subtle spire
+    // Occasional pitched European roof or subtle church spire
     if (mIdx % 4 === 1) {
       ctx.beginPath();
       ctx.moveTo(mx - 2, topY);
@@ -379,16 +632,27 @@ export function createTwilightCityTexture(anisotropy: number): THREE.CanvasTextu
       ctx.lineTo(mx + bw + 2, topY);
       ctx.closePath();
       ctx.fill();
+    } else if (mIdx % 11 === 3) {
+      ctx.beginPath();
+      ctx.moveTo(mx + bw * 0.34, topY);
+      ctx.lineTo(mx + bw * 0.5, topY - 54);
+      ctx.lineTo(mx + bw * 0.66, topY);
+      ctx.closePath();
+      ctx.fill();
     }
 
     // Tiny realistic distant micro-windows
-    for (let wy = topY + 14; wy < h * 0.9; wy += 16) {
-      for (let wx = mx + 7; wx < mx + bw - 8; wx += 11) {
+    for (let wy = topY + 14; wy < h * 0.9; wy += 15) {
+      for (let wx = mx + 7; wx < mx + bw - 8; wx += 10.5) {
         const hsh = (wx * 17 + wy * 31 + mIdx * 23) % 19;
-        if (hsh === 0 || hsh === 4) {
+        if (hsh === 0 || hsh === 4 || hsh === 11) {
           ctx.fillStyle =
-            hsh === 0 ? 'rgba(255, 206, 136, 0.42)' : 'rgba(182, 214, 255, 0.25)';
-          ctx.fillRect(wx, wy, 3.5, 5);
+            hsh === 0
+              ? 'rgba(255, 208, 134, 0.50)'
+              : hsh === 11
+                ? 'rgba(255, 178, 102, 0.36)'
+                : 'rgba(182, 214, 255, 0.26)';
+          ctx.fillRect(wx, wy, 3.2, 4.8);
         }
       }
     }
@@ -396,36 +660,60 @@ export function createTwilightCityTexture(anisotropy: number): THREE.CanvasTextu
     mIdx++;
   }
 
-  // Atmospheric valley haze veil separating midground from foreground
-  const mist = ctx.createLinearGradient(0, h * 0.68, 0, h * 0.96);
+  // Atmospheric valley haze veil separating midground skyline from foreground
+  const mist = ctx.createLinearGradient(0, h * 0.69, 0, h * 0.96);
   mist.addColorStop(0, 'rgba(62, 68, 96, 0)');
-  mist.addColorStop(0.55, 'rgba(128, 98, 102, 0.26)');
-  mist.addColorStop(1, 'rgba(30, 34, 52, 0.55)');
+  mist.addColorStop(0.55, 'rgba(134, 102, 104, 0.25)');
+  mist.addColorStop(1, 'rgba(26, 30, 48, 0.58)');
   ctx.fillStyle = mist;
-  ctx.fillRect(0, h * 0.68, w, h * 0.32);
+  ctx.fillRect(0, h * 0.69, w, h * 0.27);
 
-  // Foreground dark tree canopy & soft distant street bokeh along bottom edge
-  for (let i = 0; i < 36; i++) {
-    const tx = (i / 35) * w + Math.sin(i * 4.3) * 28;
-    const ty = h * 0.93 + Math.cos(i * 2.1) * 28;
+  // Layer 1: Distant sparkling warm & cool city bokeh clusters along horizon
+  for (let i = 0; i < 68; i++) {
+    const lx = rand() * w;
+    const ly = h * (0.81 + rand() * 0.10);
+    const rad = 4 + rand() * 6;
+    const warm = rand() > 0.22;
+    const lg = ctx.createRadialGradient(lx, ly, 0.4, lx, ly, rad);
+    lg.addColorStop(0, warm ? 'rgba(255, 218, 148, 0.72)' : 'rgba(196, 224, 255, 0.54)');
+    lg.addColorStop(0.5, warm ? 'rgba(255, 174, 92, 0.24)' : 'rgba(130, 182, 245, 0.16)');
+    lg.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = lg;
+    ctx.beginPath();
+    ctx.arc(lx, ly, rad, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Foreground dark tree canopy along bottom edge
+  for (let i = 0; i < 38; i++) {
+    const tx = (i / 37) * w + Math.sin(i * 4.3) * 28;
+    const ty = h * 0.935 + Math.cos(i * 2.1) * 26;
     const rad = 52 + (i % 4) * 24;
-    ctx.fillStyle = i % 2 === 0 ? '#0c111b' : '#101624';
+    ctx.fillStyle = i % 2 === 0 ? '#0b1019' : '#101624';
     ctx.beginPath();
     ctx.arc(tx, ty, rad, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  // Delicate warm evening streetlight bokeh peeking through trees
-  for (let i = 0; i < 24; i++) {
-    const lx = 60 + i * 84 + ((i * 29) % 30);
-    const ly = h * 0.87 + ((i * 17) % 45);
-    const lg = ctx.createRadialGradient(lx, ly, 0.5, lx, ly, 16);
-    lg.addColorStop(0, 'rgba(255, 205, 130, 0.72)');
-    lg.addColorStop(0.35, 'rgba(255, 180, 96, 0.22)');
-    lg.addColorStop(1, 'rgba(0,0,0,0)');
+  // Layer 2: Dreamy foreground warm evening streetlight bokeh discs peeking through trees
+  for (let i = 0; i < 34; i++) {
+    const lx = 44 + i * 60 + ((i * 29) % 34);
+    const ly = h * 0.865 + ((i * 19) % 58);
+    const rad = 11 + (i % 4) * 5.5;
+    const lg = ctx.createRadialGradient(lx, ly, 0.5, lx, ly, rad);
+    if (i % 5 === 0) {
+      lg.addColorStop(0, 'rgba(255, 232, 182, 0.82)');
+      lg.addColorStop(0.58, 'rgba(255, 186, 104, 0.34)');
+      lg.addColorStop(0.84, 'rgba(255, 168, 86, 0.18)');
+      lg.addColorStop(1, 'rgba(0,0,0,0)');
+    } else {
+      lg.addColorStop(0, 'rgba(255, 208, 134, 0.76)');
+      lg.addColorStop(0.42, 'rgba(255, 174, 92, 0.26)');
+      lg.addColorStop(1, 'rgba(0,0,0,0)');
+    }
     ctx.fillStyle = lg;
     ctx.beginPath();
-    ctx.arc(lx, ly, 16, 0, Math.PI * 2);
+    ctx.arc(lx, ly, rad, 0, Math.PI * 2);
     ctx.fill();
   }
 
@@ -434,6 +722,7 @@ export function createTwilightCityTexture(anisotropy: number): THREE.CanvasTextu
   tex.anisotropy = anisotropy;
   return tex;
 }
+
 
 /**
  * Open Laptop Screen: Windows Installer (DevDialogue-Setup-x64.exe)
@@ -734,6 +1023,7 @@ export function createGithubScreenTexture(anisotropy: number): THREE.CanvasTextu
   return tex;
 }
 
+
 /**
  * Smartphone OLED Screen: Direct Developer Contacts & Team Chat
  */
@@ -842,6 +1132,8 @@ export function createPhoneContactsTexture(anisotropy: number): THREE.CanvasText
   tex.anisotropy = anisotropy;
   return tex;
 }
+
+
 
 export interface NotebookSpreadData {
   pageNumLeft: string;
@@ -1188,6 +1480,7 @@ export function createWallPosterTexture(
   tex.anisotropy = anisotropy;
   return tex;
 }
+
 
 /**
  * Soft radial bokeh particle / steam wisp texture
@@ -1612,48 +1905,141 @@ function mulberry32(seed: number): () => number {
 }
 
 /**
- * Rich espresso crema & subtle microfoam rosette for the Authors close-up
+ * Rich espresso crema with caramelized tiger-stripe mottling, micro-bubbles,
+ * and a crisp layered latte-art rosetta for the Authors close-up.
  */
 export function createEspressoCremaTexture(anisotropy = 4): THREE.CanvasTexture {
-  const c = makeCanvas(256, 256);
+  const size = 512;
+  const c = makeCanvas(size, size);
   const ctx = c.getContext('2d')!;
-  const cx = 128;
-  const cy = 128;
-
-  const baseGrad = ctx.createRadialGradient(cx, cy, 12, cx, cy, 128);
-  baseGrad.addColorStop(0, '#a66b38');
-  baseGrad.addColorStop(0.42, '#7d4923');
-  baseGrad.addColorStop(0.82, '#4a2713');
-  baseGrad.addColorStop(1, '#2c1509');
-  ctx.fillStyle = baseGrad;
-  ctx.fillRect(0, 0, 256, 256);
-
-  // Subtle caramelized tiger-stripe crema swirls
+  const cx = size * 0.5;
+  const cy = size * 0.5;
   const rand = mulberry32(8191);
-  for (let i = 0; i < 48; i++) {
+
+  // Rich hazelnut-to-mahogany radial crema base with dark roasted ceramic rim meniscus
+  const baseGrad = ctx.createRadialGradient(cx, cy, 18, cx, cy, size * 0.5);
+  baseGrad.addColorStop(0.0, '#b97b42');
+  baseGrad.addColorStop(0.38, '#8d5327');
+  baseGrad.addColorStop(0.76, '#582e15');
+  baseGrad.addColorStop(0.92, '#3a1b0b');
+  baseGrad.addColorStop(1.0, '#220e05');
+  ctx.fillStyle = baseGrad;
+  ctx.fillRect(0, 0, size, size);
+
+  // Caramelized tiger-stripe crema ribbons & mottling
+  for (let i = 0; i < 92; i++) {
     const angle = rand() * Math.PI * 2;
-    const rad = 16 + rand() * 88;
-    ctx.strokeStyle = rand() > 0.45 ? 'rgba(218, 168, 114, 0.24)' : 'rgba(54, 24, 10, 0.25)';
-    ctx.lineWidth = 1.5 + rand() * 4;
+    const rad = 28 + rand() * 185;
+    const isLight = rand() > 0.48;
+    ctx.strokeStyle = isLight
+      ? `rgba(228, 178, 120, ${(0.14 + rand() * 0.16).toFixed(3)})`
+      : `rgba(48, 20, 8, ${(0.18 + rand() * 0.2).toFixed(3)})`;
+    ctx.lineWidth = 2 + rand() * 7;
+    ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.arc(cx, cy, rad, angle, angle + 0.55 + rand() * 0.9);
+    ctx.arc(cx, cy, rad, angle, angle + 0.35 + rand() * 0.95);
     ctx.stroke();
   }
 
-  // Delicate latte-art heart/rosette microfoam center
+  // Fine caramelized crema micro-bubbles clustered near the outer ring & swirls
+  for (let i = 0; i < 240; i++) {
+    const a = rand() * Math.PI * 2;
+    const dist = 82 + Math.pow(rand(), 0.72) * 155;
+    const bx = cx + Math.cos(a) * dist;
+    const by = cy + Math.sin(a) * dist;
+    const br = 0.9 + rand() * 2.4;
+
+    ctx.fillStyle = `rgba(44, 18, 7, ${(0.22 + rand() * 0.25).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(bx, by, br, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Specular micro-bubble highlight crescent
+    ctx.fillStyle = `rgba(255, 232, 198, ${(0.26 + rand() * 0.32).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(bx - br * 0.28, by - br * 0.28, br * 0.42, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Crisp layered latte-art rosetta (5 stacked feathered microfoam leaves + heart crown)
   ctx.save();
   ctx.translate(cx, cy);
-  ctx.rotate(-0.4);
-  const foamGrad = ctx.createRadialGradient(0, -6, 4, 0, 0, 48);
-  foamGrad.addColorStop(0, 'rgba(248, 232, 210, 0.78)');
-  foamGrad.addColorStop(0.55, 'rgba(226, 192, 152, 0.44)');
-  foamGrad.addColorStop(1, 'rgba(180, 125, 76, 0)');
-  ctx.fillStyle = foamGrad;
+  ctx.rotate(-0.42);
+
+  // Soft golden milk-crema halo under the rosette
+  const halo = ctx.createRadialGradient(0, -4, 14, 0, 0, 128);
+  halo.addColorStop(0, 'rgba(226, 184, 134, 0.34)');
+  halo.addColorStop(0.7, 'rgba(182, 126, 74, 0.14)');
+  halo.addColorStop(1, 'rgba(120, 68, 32, 0)');
+  ctx.fillStyle = halo;
   ctx.beginPath();
-  ctx.moveTo(0, 32);
-  ctx.bezierCurveTo(-46, 6, -38, -36, 0, -14);
-  ctx.bezierCurveTo(38, -36, 46, 6, 0, 32);
+  ctx.arc(0, 0, 128, 0, Math.PI * 2);
   ctx.fill();
+
+  const tiers = [
+    { y: 54, w: 92, h: 30, alpha: 0.72 },
+    { y: 26, w: 82, h: 27, alpha: 0.80 },
+    { y: 0, w: 68, h: 24, alpha: 0.86 },
+    { y: -24, w: 52, h: 20, alpha: 0.90 },
+    { y: -44, w: 36, h: 16, alpha: 0.92 },
+  ];
+
+  tiers.forEach((tier) => {
+    [-1, 1].forEach((dir) => {
+      const leafGrad = ctx.createLinearGradient(0, tier.y, dir * tier.w, tier.y - tier.h);
+      leafGrad.addColorStop(0, `rgba(252, 240, 222, ${tier.alpha})`);
+      leafGrad.addColorStop(0.65, `rgba(238, 212, 178, ${(tier.alpha * 0.84).toFixed(2)})`);
+      leafGrad.addColorStop(1, 'rgba(196, 144, 92, 0.15)');
+
+      ctx.fillStyle = leafGrad;
+      ctx.beginPath();
+      ctx.moveTo(0, tier.y + 8);
+      ctx.bezierCurveTo(
+        dir * tier.w * 0.36,
+        tier.y + tier.h * 0.65,
+        dir * tier.w * 0.92,
+        tier.y + tier.h * 0.12,
+        dir * tier.w,
+        tier.y - tier.h * 0.55
+      );
+      ctx.bezierCurveTo(
+        dir * tier.w * 0.66,
+        tier.y - tier.h * 0.85,
+        dir * tier.w * 0.25,
+        tier.y - tier.h * 0.25,
+        0,
+        tier.y - 6
+      );
+      ctx.closePath();
+      ctx.fill();
+    });
+  });
+
+  // Top tulip heart crown
+  const heartGrad = ctx.createRadialGradient(0, -72, 4, 0, -68, 42);
+  heartGrad.addColorStop(0, 'rgba(255, 246, 232, 0.94)');
+  heartGrad.addColorStop(0.68, 'rgba(236, 208, 172, 0.72)');
+  heartGrad.addColorStop(1, 'rgba(192, 138, 84, 0.08)');
+  ctx.fillStyle = heartGrad;
+  ctx.beginPath();
+  ctx.moveTo(0, -44);
+  ctx.bezierCurveTo(-36, -64, -30, -98, 0, -78);
+  ctx.bezierCurveTo(30, -98, 36, -64, 0, -44);
+  ctx.fill();
+
+  // Pulled espresso crema center stem line
+  const stemGrad = ctx.createLinearGradient(0, -86, 0, 82);
+  stemGrad.addColorStop(0, 'rgba(92, 48, 22, 0.45)');
+  stemGrad.addColorStop(0.5, 'rgba(116, 62, 28, 0.55)');
+  stemGrad.addColorStop(1, 'rgba(64, 30, 12, 0.22)');
+  ctx.strokeStyle = stemGrad;
+  ctx.lineWidth = 3.2;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(0, -80);
+  ctx.lineTo(0, 74);
+  ctx.stroke();
+
   ctx.restore();
 
   const tex = new THREE.CanvasTexture(c);
@@ -1661,6 +2047,7 @@ export function createEspressoCremaTexture(anisotropy = 4): THREE.CanvasTexture 
   tex.anisotropy = anisotropy;
   return tex;
 }
+
 
 /**
  * Fine archival linen-paper grain bump map for raking-light close-up realism on FAQ pages
@@ -1730,7 +2117,8 @@ export function createPageBlockEdgeTexture(anisotropy = 4): THREE.CanvasTexture 
 }
 
 /**
- * Full-grain pebbled saddle leather PBR set (with optional perimeter saddle stitching baked cleanly in texture!)
+ * Full-grain pebbled saddle leather PBR set with deep organic pebble relief,
+ * satin patina roughness variation, and realistic stitched saddle-seam shading.
  */
 export function createLeatherPbrTextures(
   baseHex: string,
@@ -1748,24 +2136,32 @@ export function createLeatherPbrTextures(
 
   aCtx.fillStyle = baseHex;
   aCtx.fillRect(0, 0, size, size);
-  bCtx.fillStyle = '#7c7c7c';
+  bCtx.fillStyle = '#6e6e6e';
   bCtx.fillRect(0, 0, size, size);
-  rCtx.fillStyle = '#b4b4b4';
+  rCtx.fillStyle = '#b0b0b0';
   rCtx.fillRect(0, 0, size, size);
 
-  // Subtle organic leather tonal mottling
-  for (let i = 0; i < 42; i++) {
+  // Subtle organic leather tonal & satin patina mottling
+  for (let i = 0; i < 48; i++) {
     const x = rand() * size;
     const y = rand() * size;
-    const rad = 35 + rand() * 85;
+    const rad = 36 + rand() * 92;
+    const warm = rand() > 0.48;
     const g = aCtx.createRadialGradient(x, y, 2, x, y, rad);
-    g.addColorStop(0, rand() > 0.5 ? 'rgba(255,240,220,0.035)' : 'rgba(0,0,0,0.08)');
+    g.addColorStop(0, warm ? 'rgba(255,238,214,0.045)' : 'rgba(0,0,0,0.09)');
     g.addColorStop(1, 'rgba(0,0,0,0)');
     aCtx.fillStyle = g;
     aCtx.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+
+    // Subtle satin burnish vs matte patches in roughnessMap
+    const rg = rCtx.createRadialGradient(x, y, 4, x, y, rad);
+    rg.addColorStop(0, warm ? 'rgba(116,116,116,0.22)' : 'rgba(218,218,218,0.20)');
+    rg.addColorStop(1, 'rgba(176,176,176,0)');
+    rCtx.fillStyle = rg;
+    rCtx.fillRect(x - rad, y - rad, rad * 2, rad * 2);
   }
 
-  // Fast tiled 128x128 pebbled leather grain stamped across 512x512 (~15x faster than 5,500 arc() calls!)
+  // Fast seamlessly wrapped 128x128 full-grain pebble tile stamped via createPattern()
   const tileSize = 128;
   const aTile = makeCanvas(tileSize, tileSize);
   const bTile = makeCanvas(tileSize, tileSize);
@@ -1773,32 +2169,87 @@ export function createLeatherPbrTextures(
   const atCtx = aTile.getContext('2d')!;
   const btCtx = bTile.getContext('2d')!;
   const rtCtx = rTile.getContext('2d')!;
-  btCtx.fillStyle = '#7c7c7c';
+  btCtx.fillStyle = '#525252'; // deep pebble valley baseline
   btCtx.fillRect(0, 0, tileSize, tileSize);
-  rtCtx.fillStyle = '#b4b4b4';
+  rtCtx.fillStyle = '#d4d4d4'; // matte crevice baseline
   rtCtx.fillRect(0, 0, tileSize, tileSize);
 
-  for (let i = 0; i < 340; i++) {
+  const drawWrapped = (
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    r: number,
+    drawFn: (ox: number, oy: number) => void
+  ) => {
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        const ox = x + dx * tileSize;
+        const oy = y + dy * tileSize;
+        if (ox + r < -2 || ox - r > tileSize + 2 || oy + r < -2 || oy - r > tileSize + 2) continue;
+        drawFn(ox, oy);
+      }
+    }
+  };
+
+  for (let i = 0; i < 420; i++) {
     const x = rand() * tileSize;
     const y = rand() * tileSize;
-    const r = 1.2 + rand() * 2.1;
-    const bright = rand() > 0.45;
-    atCtx.fillStyle = bright ? 'rgba(255,245,232,0.04)' : 'rgba(0,0,0,0.09)';
+    const rx = 1.6 + rand() * 2.5;
+    const ry = rx * (0.72 + rand() * 0.56);
+    const rot = rand() * Math.PI;
+    const bright = rand() > 0.35;
+
+    // Albedo: dark crevice rim + subtly lit pebble crown
+    drawWrapped(atCtx, x, y, rx + 2, (ox, oy) => {
+      atCtx.fillStyle = 'rgba(0,0,0,0.12)';
+      atCtx.beginPath();
+      atCtx.ellipse(ox + 0.5, oy + 0.6, rx + 0.5, ry + 0.5, rot, 0, Math.PI * 2);
+      atCtx.fill();
+
+      atCtx.fillStyle = bright ? 'rgba(255,244,228,0.055)' : 'rgba(24,14,8,0.06)';
+      atCtx.beginPath();
+      atCtx.ellipse(ox, oy, rx * 0.85, ry * 0.85, rot, 0, Math.PI * 2);
+      atCtx.fill();
+    });
+
+    // Bump: raised domed pebble crowns rising out of matte crevices
+    const bv = bright ? 176 + Math.floor(rand() * 32) : 132 + Math.floor(rand() * 26);
+    drawWrapped(btCtx, x, y, rx + 1, (ox, oy) => {
+      btCtx.fillStyle = `rgb(${bv},${bv},${bv})`;
+      btCtx.beginPath();
+      btCtx.ellipse(ox, oy, rx * 0.88, ry * 0.88, rot, 0, Math.PI * 2);
+      btCtx.fill();
+    });
+
+    // Roughness: burnished satin crowns (lower roughness) vs rough crevices
+    const rv = bright ? 136 + Math.floor(rand() * 24) : 162 + Math.floor(rand() * 22);
+    drawWrapped(rtCtx, x, y, rx + 1, (ox, oy) => {
+      rtCtx.fillStyle = `rgb(${rv},${rv},${rv})`;
+      rtCtx.beginPath();
+      rtCtx.ellipse(ox, oy, rx * 0.86, ry * 0.86, rot, 0, Math.PI * 2);
+      rtCtx.fill();
+    });
+  }
+
+  // Subtle organic hide micro-creases on the tile
+  for (let i = 0; i < 18; i++) {
+    const sx = rand() * tileSize;
+    const sy = rand() * tileSize;
+    const ex = sx + (rand() - 0.5) * 34;
+    const ey = sy + (rand() - 0.5) * 34;
+    atCtx.strokeStyle = 'rgba(0,0,0,0.08)';
+    atCtx.lineWidth = 0.9;
     atCtx.beginPath();
-    atCtx.arc(x, y, r, 0, Math.PI * 2);
-    atCtx.fill();
+    atCtx.moveTo(sx, sy);
+    atCtx.lineTo(ex, ey);
+    atCtx.stroke();
 
-    const bv = bright ? 152 : 92;
-    btCtx.fillStyle = `rgb(${bv},${bv},${bv})`;
+    btCtx.strokeStyle = 'rgba(38,38,38,0.45)';
+    btCtx.lineWidth = 1.1;
     btCtx.beginPath();
-    btCtx.arc(x, y, r, 0, Math.PI * 2);
-    btCtx.fill();
-
-    const rv = bright ? 162 : 198;
-    rtCtx.fillStyle = `rgb(${rv},${rv},${rv})`;
-    rtCtx.beginPath();
-    rtCtx.arc(x, y, r, 0, Math.PI * 2);
-    rtCtx.fill();
+    btCtx.moveTo(sx, sy);
+    btCtx.lineTo(ex, ey);
+    btCtx.stroke();
   }
 
   const aPat = aCtx.createPattern(aTile, 'repeat');
@@ -1819,21 +2270,103 @@ export function createLeatherPbrTextures(
 
   if (withStitchBorder) {
     const pad = 22;
-    // Recessed debossed perimeter groove
-    bCtx.strokeStyle = '#383838';
-    bCtx.lineWidth = 4;
-    bCtx.strokeRect(pad, pad, size - pad * 2, size - pad * 2);
-    aCtx.strokeStyle = 'rgba(0,0,0,0.45)';
-    aCtx.lineWidth = 3;
-    aCtx.strokeRect(pad, pad, size - pad * 2, size - pad * 2);
+    const inner = size - pad * 2;
 
-    // Subtle warm waxed-thread saddle stitching along perimeter (anti-aliased, zero z-fighting!)
-    aCtx.save();
-    aCtx.strokeStyle = 'rgba(176, 134, 86, 0.58)';
-    aCtx.lineWidth = 2.2;
-    aCtx.setLineDash([8, 6]);
-    aCtx.strokeRect(pad, pad, size - pad * 2, size - pad * 2);
-    aCtx.restore();
+    // Raised leather welt lip flanking the debossed stitch channel
+    bCtx.strokeStyle = '#b8b8b8';
+    bCtx.lineWidth = 8;
+    bCtx.strokeRect(pad, pad, inner, inner);
+
+    // Recessed debossed perimeter stitch groove
+    bCtx.strokeStyle = '#303030';
+    bCtx.lineWidth = 4;
+    bCtx.strokeRect(pad, pad, inner, inner);
+
+    aCtx.strokeStyle = 'rgba(0,0,0,0.48)';
+    aCtx.lineWidth = 3.5;
+    aCtx.strokeRect(pad, pad, inner, inner);
+
+    rCtx.strokeStyle = '#e0e0e0';
+    rCtx.lineWidth = 4.5;
+    rCtx.strokeRect(pad, pad, inner, inner);
+
+    // Realistic individual saddle stitches: dark awl-hole indentations + warm waxed linen thread highlights
+    const pitch = 14;
+    const stitchLen = 8.2;
+    const drawStitchRun = (x0: number, y0: number, dx: number, dy: number, count: number) => {
+      const nx = -dy;
+      const ny = dx;
+      for (let s = 0; s < count; s++) {
+        const sx = x0 + dx * (s * pitch + 3);
+        const sy = y0 + dy * (s * pitch + 3);
+        const ex = sx + dx * stitchLen + nx * 1.1;
+        const ey = sy + dy * stitchLen + ny * 1.1;
+
+        // Dark thread-hole indentations at each stitch entry/exit
+        for (const [hx, hy] of [
+          [sx, sy],
+          [ex, ey],
+        ]) {
+          aCtx.fillStyle = 'rgba(10, 6, 4, 0.72)';
+          aCtx.beginPath();
+          aCtx.arc(hx, hy, 1.55, 0, Math.PI * 2);
+          aCtx.fill();
+
+          bCtx.fillStyle = '#141414';
+          bCtx.beginPath();
+          bCtx.arc(hx, hy, 1.8, 0, Math.PI * 2);
+          bCtx.fill();
+        }
+
+        // Soft cast shadow under raised thread
+        aCtx.strokeStyle = 'rgba(12, 7, 4, 0.45)';
+        aCtx.lineWidth = 2.6;
+        aCtx.lineCap = 'round';
+        aCtx.beginPath();
+        aCtx.moveTo(sx + 0.7, sy + 0.9);
+        aCtx.lineTo(ex + 0.7, ey + 0.9);
+        aCtx.stroke();
+
+        // Warm waxed linen thread body
+        aCtx.strokeStyle = 'rgba(196, 156, 108, 0.78)';
+        aCtx.lineWidth = 2.1;
+        aCtx.beginPath();
+        aCtx.moveTo(sx, sy);
+        aCtx.lineTo(ex, ey);
+        aCtx.stroke();
+
+        // Crisp linen specular crown highlight
+        aCtx.strokeStyle = 'rgba(244, 222, 186, 0.55)';
+        aCtx.lineWidth = 0.85;
+        aCtx.beginPath();
+        aCtx.moveTo(sx - 0.3, sy - 0.35);
+        aCtx.lineTo(ex - 0.3, ey - 0.35);
+        aCtx.stroke();
+
+        // Raised thread ridge in bumpMap & fibrous matte response in roughnessMap
+        bCtx.strokeStyle = '#dcdcdc';
+        bCtx.lineWidth = 2.2;
+        bCtx.lineCap = 'round';
+        bCtx.beginPath();
+        bCtx.moveTo(sx, sy);
+        bCtx.lineTo(ex, ey);
+        bCtx.stroke();
+
+        rCtx.strokeStyle = '#dcdcdc';
+        rCtx.lineWidth = 2.2;
+        rCtx.lineCap = 'round';
+        rCtx.beginPath();
+        rCtx.moveTo(sx, sy);
+        rCtx.lineTo(ex, ey);
+        rCtx.stroke();
+      }
+    };
+
+    const count = Math.floor((inner - 6) / pitch);
+    drawStitchRun(pad, pad, 1, 0, count);
+    drawStitchRun(pad + inner, pad, 0, 1, count);
+    drawStitchRun(pad + inner, pad + inner, -1, 0, count);
+    drawStitchRun(pad, pad + inner, 0, -1, count);
   }
 
   return {
@@ -1844,7 +2377,8 @@ export function createLeatherPbrTextures(
 }
 
 /**
- * Directional fine hairline brushed-metal PBR bump + roughness maps for realistic aluminum & brass specular streaks
+ * Directional fine anisotropic hairline brushed-metal PBR bump + roughness maps
+ * for realistic Space-Black aluminum, brushed titanium, and satin brass specular streaks.
  */
 export function createBrushedMetalPbrTextures(anisotropy = 4): {
   bumpMap: THREE.CanvasTexture;
@@ -1859,31 +2393,52 @@ export function createBrushedMetalPbrTextures(anisotropy = 4): {
 
   bCtx.fillStyle = '#808080';
   bCtx.fillRect(0, 0, size, size);
-  rCtx.fillStyle = '#888888';
+  rCtx.fillStyle = '#848484';
   rCtx.fillRect(0, 0, size, size);
 
+  // Continuous fine 1px hairline grain modulated by subtle anisotropic sheen bands
   for (let y = 0; y < size; y++) {
-    const shade = 114 + Math.floor(rand() * 28);
-    bCtx.fillStyle = `rgb(${shade},${shade},${shade})`;
+    const sheenWave = Math.sin(y * 0.049) * 10 + Math.cos(y * 0.147) * 6;
+    const bShade = THREE.MathUtils.clamp(Math.round(124 + (rand() - 0.5) * 34 + sheenWave * 0.45), 88, 168);
+    bCtx.fillStyle = `rgb(${bShade},${bShade},${bShade})`;
     bCtx.fillRect(0, y, size, 1);
 
-    const rShade = 110 + Math.floor(rand() * 44);
+    const rShade = THREE.MathUtils.clamp(Math.round(122 + (rand() - 0.5) * 42 + sheenWave * 1.15), 76, 178);
     rCtx.fillStyle = `rgb(${rShade},${rShade},${rShade})`;
     rCtx.fillRect(0, y, size, 1);
   }
 
-  // Subtle horizontal micro-scratches
-  for (let i = 0; i < 650; i++) {
+  // Seamlessly wrapped fine anisotropic hairline grooves & micro-specular streaks
+  for (let i = 0; i < 920; i++) {
     const x = rand() * size;
     const y = rand() * size;
-    const len = 32 + rand() * 140;
-    const v = rand() > 0.5 ? 168 : 96;
-    bCtx.strokeStyle = `rgba(${v},${v},${v},0.35)`;
-    bCtx.lineWidth = 0.8;
+    const len = 40 + rand() * 190;
+    const isHighlight = rand() > 0.48;
+
+    const bv = isHighlight ? 182 : 82;
+    bCtx.strokeStyle = `rgba(${bv},${bv},${bv},${(0.18 + rand() * 0.24).toFixed(3)})`;
+    bCtx.lineWidth = 0.55 + rand() * 0.55;
     bCtx.beginPath();
     bCtx.moveTo(x, y);
     bCtx.lineTo(x + len, y);
+    if (x + len > size) {
+      bCtx.moveTo(0, y);
+      bCtx.lineTo(x + len - size, y);
+    }
     bCtx.stroke();
+
+    // Matching specular streak in roughnessMap (polished bright streak vs satin micro-groove)
+    const rv = isHighlight ? 84 : 168;
+    rCtx.strokeStyle = `rgba(${rv},${rv},${rv},${(0.16 + rand() * 0.22).toFixed(3)})`;
+    rCtx.lineWidth = 0.65 + rand() * 0.7;
+    rCtx.beginPath();
+    rCtx.moveTo(x, y);
+    rCtx.lineTo(x + len, y);
+    if (x + len > size) {
+      rCtx.moveTo(0, y);
+      rCtx.lineTo(x + len - size, y);
+    }
+    rCtx.stroke();
   }
 
   return {
@@ -1893,7 +2448,8 @@ export function createBrushedMetalPbrTextures(anisotropy = 4): {
 }
 
 /**
- * Realistic indoor botanical Ficus / Monstera leaf PBR (midrib + lateral veins + waxy cuticle roughness)
+ * Realistic indoor botanical Ficus / Monstera leaf PBR with variegated emerald-to-forest
+ * tonal depth, crisp primary/secondary/tertiary venation, and waxy cuticle specular variation.
  */
 export function createLeafPbrTextures(anisotropy = 4): PbrTextureSet {
   const size = 512;
@@ -1905,57 +2461,148 @@ export function createLeafPbrTextures(anisotropy = 4): PbrTextureSet {
   const rCtx = roughC.getContext('2d')!;
   const rand = mulberry32(2719);
 
-  // Rich organic emerald-olive leaf gradient
+  // Rich variegated emerald-to-deep-forest longitudinal gradient
   const grad = aCtx.createLinearGradient(0, size, 0, 0);
-  grad.addColorStop(0, '#1c442d');
-  grad.addColorStop(0.55, '#27593a');
-  grad.addColorStop(1, '#316a45');
+  grad.addColorStop(0.0, '#133220');
+  grad.addColorStop(0.28, '#1d492f');
+  grad.addColorStop(0.65, '#2a633e');
+  grad.addColorStop(1.0, '#3a7a4c');
   aCtx.fillStyle = grad;
   aCtx.fillRect(0, 0, size, size);
 
-  bCtx.fillStyle = '#7a7a7a';
+  // Subtle translucent backlit edge glow near margins
+  const marginGlow = aCtx.createRadialGradient(size * 0.5, size * 0.48, size * 0.14, size * 0.5, size * 0.48, size * 0.56);
+  marginGlow.addColorStop(0, 'rgba(12, 34, 20, 0.18)');
+  marginGlow.addColorStop(0.7, 'rgba(46, 108, 62, 0.04)');
+  marginGlow.addColorStop(1, 'rgba(98, 156, 86, 0.18)');
+  aCtx.fillStyle = marginGlow;
+  aCtx.fillRect(0, 0, size, size);
+
+  bCtx.fillStyle = '#767676';
   bCtx.fillRect(0, 0, size, size);
-  rCtx.fillStyle = '#848484';
+  // Waxy cuticle base (smooth glossy sheen)
+  rCtx.fillStyle = '#686868';
   rCtx.fillRect(0, 0, size, size);
 
-  // Organic chlorophyll mottling
-  for (let i = 0; i < 120; i++) {
+  // Organic chlorophyll mottling & waxy cuticle roughness patches
+  for (let i = 0; i < 145; i++) {
     const x = rand() * size;
     const y = rand() * size;
-    const rad = 18 + rand() * 55;
+    const rad = 16 + rand() * 58;
+    const bright = rand() > 0.48;
     const mg = aCtx.createRadialGradient(x, y, 2, x, y, rad);
-    mg.addColorStop(0, rand() > 0.5 ? 'rgba(78,136,88,0.14)' : 'rgba(14,38,24,0.18)');
+    mg.addColorStop(0, bright ? 'rgba(92, 156, 94, 0.15)' : 'rgba(10, 30, 18, 0.22)');
     mg.addColorStop(1, 'rgba(0,0,0,0)');
     aCtx.fillStyle = mg;
     aCtx.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+
+    // Waxy specular variation across lamina lobes
+    const rg = rCtx.createRadialGradient(x, y, 2, x, y, rad);
+    rg.addColorStop(0, bright ? 'rgba(72,72,72,0.28)' : 'rgba(138,138,138,0.24)');
+    rg.addColorStop(1, 'rgba(104,104,104,0)');
+    rCtx.fillStyle = rg;
+    rCtx.fillRect(x - rad, y - rad, rad * 2, rad * 2);
   }
 
-  // Central midrib vein & curved lateral veins
-  const drawVeins = (ctx: CanvasRenderingContext2D, midColor: string, latColor: string, midW: number, latW: number) => {
-    ctx.strokeStyle = midColor;
-    ctx.lineWidth = midW;
+  const drawBotanicalVeins = (
+    ctx: CanvasRenderingContext2D,
+    midColor: string,
+    latColor: string,
+    tertColor: string,
+    midBaseW: number,
+    latW: number,
+    tertW: number,
+    isBump = false
+  ) => {
     ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(size * 0.5, size);
-    ctx.lineTo(size * 0.5, 24);
-    ctx.stroke();
 
-    ctx.strokeStyle = latColor;
-    ctx.lineWidth = latW;
-    for (let i = 1; i <= 9; i++) {
-      const y = size - i * 48;
+    // Subtle dark crease alongside midrib on albedo for depth
+    if (!isBump) {
+      ctx.strokeStyle = 'rgba(10, 26, 16, 0.22)';
+      ctx.lineWidth = midBaseW + 5;
+      ctx.beginPath();
+      ctx.moveTo(size * 0.5, size);
+      ctx.lineTo(size * 0.5, 22);
+      ctx.stroke();
+    }
+
+    // Tapered primary midrib vein (drawn in segments from thick petiole to fine tip)
+    ctx.strokeStyle = midColor;
+    const segs = 12;
+    for (let s = 0; s < segs; s++) {
+      const t0 = s / segs;
+      const t1 = (s + 1) / segs;
+      const y0 = size - t0 * (size - 20);
+      const y1 = size - t1 * (size - 20);
+      ctx.lineWidth = Math.max(1.5, midBaseW * (1 - t0 * 0.78));
+      ctx.beginPath();
+      ctx.moveTo(size * 0.5, y0);
+      ctx.lineTo(size * 0.5, y1);
+      ctx.stroke();
+    }
+
+    // Branching secondary lateral veins + delicate tertiary veinlets
+    for (let i = 1; i <= 10; i++) {
+      const t = i / 10.5;
+      const y = size - i * 45;
+      const reach = 238 - Math.abs(t - 0.45) * 75;
+      const curveLift = 64 + i * 2.5;
+
       [-1, 1].forEach((dir) => {
+        const cx1 = size * 0.5 + dir * reach * 0.46;
+        const cy1 = y - curveLift * 0.34;
+        const ex = size * 0.5 + dir * reach;
+        const ey = y - curveLift;
+
+        // Secondary lateral vein
+        ctx.strokeStyle = latColor;
+        ctx.lineWidth = Math.max(1.2, latW * (1 - t * 0.35));
         ctx.beginPath();
         ctx.moveTo(size * 0.5, y);
-        ctx.quadraticCurveTo(size * 0.5 + dir * 105, y - 22, size * 0.5 + dir * 235, y - 78);
+        ctx.quadraticCurveTo(cx1, cy1, ex, ey);
         ctx.stroke();
+
+        // Branching tertiary veinlets sprouting off each secondary vein
+        ctx.strokeStyle = tertColor;
+        ctx.lineWidth = tertW;
+        for (let b = 1; b <= 3; b++) {
+          const bt = b * 0.25;
+          const inv = 1 - bt;
+          const bx = inv * inv * (size * 0.5) + 2 * inv * bt * cx1 + bt * bt * ex;
+          const by = inv * inv * y + 2 * inv * bt * cy1 + bt * bt * ey;
+
+          // Upward-forking tertiary veinlet
+          ctx.beginPath();
+          ctx.moveTo(bx, by);
+          ctx.quadraticCurveTo(
+            bx + dir * 24,
+            by - 18,
+            bx + dir * 44,
+            by - 34
+          );
+          ctx.stroke();
+
+          // Subtle downward cross-reticulation
+          ctx.beginPath();
+          ctx.moveTo(bx, by);
+          ctx.lineTo(bx + dir * 26, by + 12);
+          ctx.stroke();
+        }
       });
     }
   };
 
-  drawVeins(aCtx, 'rgba(124, 174, 114, 0.55)', 'rgba(104, 152, 98, 0.34)', 7, 2.8);
-  drawVeins(bCtx, '#d8d8d8', '#a8a8a8', 9, 4);
-  drawVeins(rCtx, '#b8b8b8', '#a0a0a0', 8, 3);
+  drawBotanicalVeins(
+    aCtx,
+    'rgba(148, 198, 126, 0.72)',
+    'rgba(122, 174, 108, 0.46)',
+    'rgba(116, 168, 102, 0.22)',
+    8.5,
+    3.2,
+    1.1
+  );
+  drawBotanicalVeins(bCtx, '#e8e8e8', '#b8b8b8', '#969696', 10, 4.4, 1.5, true);
+  drawBotanicalVeins(rCtx, '#c4c4c4', '#a8a8a8', '#8a8a8a', 9, 3.6, 1.4, true);
 
   return {
     map: configureTexture(albedoC, true, anisotropy, 1, 1),
@@ -1965,7 +2612,8 @@ export function createLeafPbrTextures(anisotropy = 4): PbrTextureSet {
 }
 
 /**
- * Artisan wheel-thrown speckled ceramic stoneware PBR for espresso cup, saucer & vases
+ * Artisan wheel-thrown speckled ceramic stoneware PBR with subtle hand-thrown glaze gradient,
+ * micro-iron mineral flecks with warm oxide halos, and delicate potter's wheel rings.
  */
 export function createStonewarePbrTextures(anisotropy = 4): {
   map: THREE.CanvasTexture;
@@ -1978,26 +2626,76 @@ export function createStonewarePbrTextures(anisotropy = 4): {
   const bCtx = bumpC.getContext('2d')!;
   const rand = mulberry32(5153);
 
-  aCtx.fillStyle = '#e7dfd3';
+  // Hand-thrown reactive stoneware glaze gradient (toasted rim -> creamy oatmeal body -> warm clay foot)
+  const glazeGrad = aCtx.createLinearGradient(0, 0, 0, size);
+  glazeGrad.addColorStop(0.0, '#cbb79f');   // subtly thinned toasted-clay rim lip
+  glazeGrad.addColorStop(0.08, '#e8dfd2');  // creamy glaze shoulder
+  glazeGrad.addColorStop(0.55, '#ece5d9');  // lush satin oatmeal glaze body
+  glazeGrad.addColorStop(0.86, '#dfd3c0');  // glaze pooling transition
+  glazeGrad.addColorStop(1.0, '#c8b49b');   // warm raw stoneware foot
+  aCtx.fillStyle = glazeGrad;
   aCtx.fillRect(0, 0, size, size);
+
   bCtx.fillStyle = '#808080';
   bCtx.fillRect(0, 0, size, size);
 
-  // Delicate wheel-throwing concentric ridges
-  for (let y = 0; y < size; y += 3) {
-    const v = 122 + Math.floor(Math.sin(y * 0.25) * 14 + (rand() - 0.5) * 10);
-    bCtx.fillStyle = `rgb(${v},${v},${v})`;
-    bCtx.fillRect(0, y, size, 3);
-    aCtx.fillStyle = rand() > 0.5 ? 'rgba(255,250,242,0.08)' : 'rgba(130,115,96,0.06)';
-    aCtx.fillRect(0, y, size, 2);
-  }
-
-  // Fine mineral iron-fleck ceramic speckles
-  for (let i = 0; i < 620; i++) {
+  // Subtle kiln-fired glaze pooling mottling
+  for (let i = 0; i < 40; i++) {
     const x = rand() * size;
     const y = rand() * size;
-    const r = 0.6 + rand() * 1.4;
-    aCtx.fillStyle = `rgba(82, 68, 56, ${0.14 + rand() * 0.28})`;
+    const rad = 28 + rand() * 72;
+    const g = aCtx.createRadialGradient(x, y, 2, x, y, rad);
+    g.addColorStop(0, rand() > 0.5 ? 'rgba(255,250,242,0.08)' : 'rgba(156,134,108,0.08)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    aCtx.fillStyle = g;
+    aCtx.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+  }
+
+  // Delicate hand-thrown ceramic wheel rings (smooth undulating potter's ribs)
+  for (let y = 0; y < size; y += 2) {
+    const ribWave =
+      Math.sin(y * 0.14) * 14 +
+      Math.sin(y * 0.37 + 1.1) * 7 +
+      (rand() - 0.5) * 6;
+    const bv = THREE.MathUtils.clamp(Math.round(128 + ribWave), 92, 168);
+    bCtx.fillStyle = `rgb(${bv},${bv},${bv})`;
+    bCtx.fillRect(0, y, size, 2);
+
+    // Subtle glaze pooling tint in the wheel-ring troughs
+    if (ribWave < -4) {
+      aCtx.fillStyle = 'rgba(138, 118, 94, 0.065)';
+      aCtx.fillRect(0, y, size, 2);
+    } else if (ribWave > 6) {
+      aCtx.fillStyle = 'rgba(255, 252, 246, 0.075)';
+      aCtx.fillRect(0, y, size, 2);
+    }
+  }
+
+  // Multi-scale micro-iron mineral flecks with warm rust-oxide glaze halos
+  for (let i = 0; i < 820; i++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const isCoarse = i % 9 === 0;
+    const r = isCoarse ? 1.2 + rand() * 1.4 : 0.45 + rand() * 0.95;
+
+    if (isCoarse) {
+      // Soft toasted-caramel iron bleed halo into surrounding glaze
+      const hg = aCtx.createRadialGradient(x, y, r * 0.4, x, y, r * 3.2);
+      hg.addColorStop(0, 'rgba(136, 92, 56, 0.24)');
+      hg.addColorStop(1, 'rgba(136, 92, 56, 0)');
+      aCtx.fillStyle = hg;
+      aCtx.beginPath();
+      aCtx.arc(x, y, r * 3.2, 0, Math.PI * 2);
+      aCtx.fill();
+
+      // Tiny recessed glaze dimple on coarse iron spots
+      bCtx.fillStyle = 'rgba(64, 64, 64, 0.42)';
+      bCtx.beginPath();
+      bCtx.arc(x, y, r * 0.9, 0, Math.PI * 2);
+      bCtx.fill();
+    }
+
+    aCtx.fillStyle = `rgba(68, 52, 40, ${(0.18 + rand() * 0.36).toFixed(3)})`;
     aCtx.beginPath();
     aCtx.arc(x, y, r, 0, Math.PI * 2);
     aCtx.fill();
@@ -2041,3 +2739,485 @@ export function createSpunCopperTexture(anisotropy = 4): THREE.CanvasTexture {
   tex.anisotropy = anisotropy;
   return tex;
 }
+
+export interface LaptopKeySpec {
+  u: number;
+  v: number;
+  uw: number;
+  vh: number;
+  label: string;
+  sub?: string;
+  isTouchId?: boolean;
+  isFn?: boolean;
+}
+
+/**
+ * Authentic 6-Row ANSI Laptop Keyboard Texture Pair (Albedo + Backlit Legend Emissive + Exact Key Layout)
+ */
+export function createLaptopKeyboardTextures(anisotropy = 4): {
+  map: THREE.CanvasTexture;
+  emissiveMap: THREE.CanvasTexture;
+  keys: LaptopKeySpec[];
+} {
+  const W = 1024;
+  const H = 448;
+  const albedoC = makeCanvas(W, H);
+  const aCtx = albedoC.getContext('2d')!;
+  const emissiveC = makeCanvas(W, H);
+  const eCtx = emissiveC.getContext('2d')!;
+
+  // Dark matte keyboard deck backing
+  aCtx.fillStyle = '#090b10';
+  aCtx.fillRect(0, 0, W, H);
+  eCtx.fillStyle = '#000000';
+  eCtx.fillRect(0, 0, W, H);
+
+  type RawKey = [label: string, units: number, sub?: string, flags?: { touchId?: boolean; fn?: boolean }];
+  const rows: Array<{ hWeight: number; items: RawKey[] }> = [
+    {
+      hWeight: 0.72,
+      items: [
+        ['esc', 1.45, undefined, { fn: true }],
+        ['F1', 1, undefined, { fn: true }],
+        ['F2', 1, undefined, { fn: true }],
+        ['F3', 1, undefined, { fn: true }],
+        ['F4', 1, undefined, { fn: true }],
+        ['F5', 1, undefined, { fn: true }],
+        ['F6', 1, undefined, { fn: true }],
+        ['F7', 1, undefined, { fn: true }],
+        ['F8', 1, undefined, { fn: true }],
+        ['F9', 1, undefined, { fn: true }],
+        ['F10', 1, undefined, { fn: true }],
+        ['F11', 1, undefined, { fn: true }],
+        ['F12', 1, undefined, { fn: true }],
+        ['', 1.05, undefined, { touchId: true, fn: true }],
+      ],
+    },
+    {
+      hWeight: 1,
+      items: [
+        ['`', 1, '~'],
+        ['1', 1, '!'],
+        ['2', 1, '@'],
+        ['3', 1, '#'],
+        ['4', 1, '$'],
+        ['5', 1, '%'],
+        ['6', 1, '^'],
+        ['7', 1, '&'],
+        ['8', 1, '*'],
+        ['9', 1, '('],
+        ['0', 1, ')'],
+        ['-', 1, '_'],
+        ['=', 1, '+'],
+        ['delete', 1.5],
+      ],
+    },
+    {
+      hWeight: 1,
+      items: [
+        ['tab', 1.5],
+        ['Q', 1],
+        ['W', 1],
+        ['E', 1],
+        ['R', 1],
+        ['T', 1],
+        ['Y', 1],
+        ['U', 1],
+        ['I', 1],
+        ['O', 1],
+        ['P', 1],
+        ['[', 1, '{'],
+        [']', 1, '}'],
+        ['\\', 1, '|'],
+      ],
+    },
+    {
+      hWeight: 1,
+      items: [
+        ['caps', 1.75],
+        ['A', 1],
+        ['S', 1],
+        ['D', 1],
+        ['F', 1],
+        ['G', 1],
+        ['H', 1],
+        ['J', 1],
+        ['K', 1],
+        ['L', 1],
+        [';', 1, ':'],
+        ["'", 1, '"'],
+        ['return', 1.75],
+      ],
+    },
+    {
+      hWeight: 1,
+      items: [
+        ['shift', 2.25],
+        ['Z', 1],
+        ['X', 1],
+        ['C', 1],
+        ['V', 1],
+        ['B', 1],
+        ['N', 1],
+        ['M', 1],
+        [',', 1, '<'],
+        ['.', 1, '>'],
+        ['/', 1, '?'],
+        ['shift', 2.25],
+      ],
+    },
+    {
+      hWeight: 1.04,
+      items: [
+        ['fn', 1],
+        ['ctrl', 1],
+        ['opt', 1],
+        ['cmd', 1.25],
+        ['', 5.0],
+        ['cmd', 1.25],
+        ['opt', 1],
+        ['◀', 1],
+        ['▲▼', 1],
+        ['▶', 1],
+      ],
+    },
+  ];
+
+  const padX = 14;
+  const padY = 12;
+  const gapX = 6;
+  const gapY = 7;
+  const totalHWeight = rows.reduce((s, r) => s + r.hWeight, 0);
+  const usableH = H - padY * 2 - gapY * (rows.length - 1);
+  const usableW = W - padX * 2;
+  const keys: LaptopKeySpec[] = [];
+
+  let curY = padY;
+  for (const row of rows) {
+    const rowH = (usableH * row.hWeight) / totalHWeight;
+    const totalUnits = row.items.reduce((s, k) => s + k[1], 0);
+    const totalGapsW = gapX * (row.items.length - 1);
+    const unitW = (usableW - totalGapsW) / totalUnits;
+
+    let curX = padX;
+    for (const [label, units, sub, flags] of row.items) {
+      const kw = unitW * units;
+      const isArrowsStacked = label === '▲▼';
+
+      const drawKeyFace = (x: number, y: number, w: number, h: number, lbl: string, subLbl?: string) => {
+        // Subtle perimeter under-key backlight halo
+        eCtx.strokeStyle = 'rgba(232, 214, 186, 0.28)';
+        eCtx.lineWidth = 2;
+        eCtx.beginPath();
+        eCtx.roundRect(x - 1, y - 1, w + 2, h + 2, 7);
+        eCtx.stroke();
+
+        // Sculpted dark matte PBT keycap surface gradient
+        const kg = aCtx.createLinearGradient(x, y, x, y + h);
+        kg.addColorStop(0, flags?.fn ? '#222733' : '#1b1f28');
+        kg.addColorStop(0.14, flags?.fn ? '#1a1e28' : '#161a22');
+        kg.addColorStop(0.88, '#13161e');
+        kg.addColorStop(1, '#242936');
+        aCtx.fillStyle = kg;
+        aCtx.beginPath();
+        aCtx.roundRect(x, y, w, h, 6);
+        aCtx.fill();
+
+        aCtx.strokeStyle = 'rgba(255,255,255,0.06)';
+        aCtx.lineWidth = 1;
+        aCtx.stroke();
+
+        if (flags?.touchId) {
+          // Brushed titanium Touch ID biometric sensor ring
+          const cx = x + w * 0.5;
+          const cy = y + h * 0.5;
+          const rad = Math.min(w, h) * 0.34;
+          aCtx.strokeStyle = '#7e8899';
+          aCtx.lineWidth = 2.2;
+          aCtx.beginPath();
+          aCtx.arc(cx, cy, rad, 0, Math.PI * 2);
+          aCtx.stroke();
+          aCtx.fillStyle = '#0e1118';
+          aCtx.beginPath();
+          aCtx.arc(cx, cy, rad - 2, 0, Math.PI * 2);
+          aCtx.fill();
+          return;
+        }
+
+        if (lbl === 'caps') {
+          // Subtle green Caps Lock indicator dot in upper-left corner
+          aCtx.fillStyle = '#38d37a';
+          aCtx.beginPath();
+          aCtx.arc(x + 10, y + 10, 2.2, 0, Math.PI * 2);
+          aCtx.fill();
+          eCtx.fillStyle = '#58ff9a';
+          eCtx.beginPath();
+          eCtx.arc(x + 10, y + 10, 2.2, 0, Math.PI * 2);
+          eCtx.fill();
+        }
+
+        if (!lbl) return;
+
+        const isWord = lbl.length > 1 && !lbl.startsWith('F');
+        const fontSize = isWord ? 13 : flags?.fn ? 12 : subLbl ? 18 : 21;
+        const font = `600 ${fontSize}px system-ui, -apple-system, sans-serif`;
+
+        const drawLegend = (ctx: CanvasRenderingContext2D, color: string, subColor: string) => {
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillStyle = color;
+          ctx.font = font;
+          if (subLbl) {
+            ctx.fillText(lbl, x + w * 0.5, y + h * 0.65);
+            ctx.fillStyle = subColor;
+            ctx.font = '500 12px system-ui, sans-serif';
+            ctx.fillText(subLbl, x + w * 0.5, y + h * 0.28);
+          } else {
+            ctx.fillText(lbl, x + w * 0.5, y + h * 0.52);
+          }
+          // Tactile homing bars on F and J keys
+          if (lbl === 'F' || lbl === 'J') {
+            ctx.fillRect(x + w * 0.5 - 6, y + h - 8, 12, 1.8);
+          }
+        };
+
+        drawLegend(aCtx, '#d6dce8', '#909bad');
+        drawLegend(eCtx, 'rgba(240, 228, 208, 0.72)', 'rgba(220, 206, 185, 0.45)');
+      };
+
+      if (isArrowsStacked) {
+        const halfH = (rowH - 4) * 0.5;
+        drawKeyFace(curX, curY, kw, halfH, '▲');
+        drawKeyFace(curX, curY + halfH + 4, kw, halfH, '▼');
+        keys.push({ u: curX / W, v: curY / H, uw: kw / W, vh: halfH / H, label: '▲' });
+        keys.push({ u: curX / W, v: (curY + halfH + 4) / H, uw: kw / W, vh: halfH / H, label: '▼' });
+      } else {
+        drawKeyFace(curX, curY, kw, rowH, label, sub);
+        keys.push({
+          u: curX / W,
+          v: curY / H,
+          uw: kw / W,
+          vh: rowH / H,
+          label,
+          sub,
+          isTouchId: flags?.touchId,
+          isFn: flags?.fn,
+        });
+      }
+
+      curX += kw + gapX;
+    }
+    curY += rowH + gapY;
+  }
+
+  const map = new THREE.CanvasTexture(albedoC);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = anisotropy;
+
+  const emissiveMap = new THREE.CanvasTexture(emissiveC);
+  emissiveMap.colorSpace = THREE.SRGBColorSpace;
+  emissiveMap.anisotropy = anisotropy;
+
+  return { map, emissiveMap, keys };
+}
+
+/**
+ * Metallic Hardware & Warranty Foil Stickers for Laptop Palm Rest (Fictional Brand: NovaTech / Valkyrie)
+ */
+export function createLaptopBadgeTexture(
+  kind: 'cpu' | 'npu' | 'warranty',
+  anisotropy = 4
+): THREE.CanvasTexture {
+  const isWide = kind === 'warranty';
+  const W = isWide ? 320 : 256;
+  const H = isWide ? 144 : 256;
+  const c = makeCanvas(W, H);
+  const ctx = c.getContext('2d')!;
+
+  ctx.clearRect(0, 0, W, H);
+  const pad = 6;
+  const rw = W - pad * 2;
+  const rh = H - pad * 2;
+
+  if (kind === 'cpu') {
+    // Deep sapphire-metallic processor foil badge (VALKYRIE CORE X9)
+    const g = ctx.createLinearGradient(0, 0, W, H);
+    g.addColorStop(0, '#17386d');
+    g.addColorStop(0.45, '#0e2447');
+    g.addColorStop(0.75, '#1e4b8f');
+    g.addColorStop(1, '#0c1b36');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.roundRect(pad, pad, rw, rh, 18);
+    ctx.fill();
+
+    // Subtle brushed silver metallic sheen diagonal
+    const sheen = ctx.createLinearGradient(0, 0, W, H * 0.7);
+    sheen.addColorStop(0, 'rgba(255,255,255,0.22)');
+    sheen.addColorStop(0.32, 'rgba(255,255,255,0.03)');
+    sheen.addColorStop(0.55, 'rgba(130,190,255,0.16)');
+    sheen.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = sheen;
+    ctx.fill();
+
+    ctx.strokeStyle = 'rgba(186, 214, 255, 0.55)';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+
+    // Accent cyan corner slash
+    ctx.fillStyle = '#56b4ff';
+    ctx.fillRect(26, 26, 54, 7);
+
+    ctx.fillStyle = '#c9defa';
+    ctx.font = '700 26px system-ui, sans-serif';
+    ctx.fillText('VALKYRIE', 26, 74);
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '800 58px system-ui, sans-serif';
+    ctx.fillText('CORE', 24, 146);
+
+    ctx.fillStyle = '#7ac5ff';
+    ctx.font = '800 54px ui-monospace, monospace';
+    ctx.fillText('X9', 26, 206);
+
+    ctx.fillStyle = 'rgba(210, 228, 255, 0.78)';
+    ctx.font = '600 19px ui-monospace, monospace';
+    ctx.fillText('PRO', 112, 204);
+  } else if (kind === 'npu') {
+    // Gunmetal & warm gold neural accelerator badge (AETHER NPU AI)
+    const g = ctx.createLinearGradient(0, 0, W, H);
+    g.addColorStop(0, '#2a2e38');
+    g.addColorStop(0.5, '#171a22');
+    g.addColorStop(1, '#26211a');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.roundRect(pad, pad, rw, rh, 18);
+    ctx.fill();
+
+    ctx.strokeStyle = 'rgba(222, 174, 96, 0.65)';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+
+    ctx.fillStyle = '#e5b25d';
+    ctx.fillRect(26, 26, 56, 7);
+
+    ctx.fillStyle = '#e5b25d';
+    ctx.font = '700 25px system-ui, sans-serif';
+    ctx.fillText('AETHER', 26, 74);
+
+    ctx.fillStyle = '#f3f4f6';
+    ctx.font = '800 56px system-ui, sans-serif';
+    ctx.fillText('NPU', 26, 144);
+
+    ctx.fillStyle = '#c8cfd9';
+    ctx.font = '600 22px ui-monospace, monospace';
+    ctx.fillText('LOCAL AI', 26, 196);
+    ctx.fillStyle = 'rgba(229, 178, 93, 0.8)';
+    ctx.font = '600 17px ui-monospace, monospace';
+    ctx.fillText('80 TOPS', 26, 226);
+  } else {
+    // Sleek silver-graphite Warranty & Quality Assurance Hologram Seal (NOVATECH LABS)
+    const g = ctx.createLinearGradient(0, 0, W, H);
+    g.addColorStop(0, '#323845');
+    g.addColorStop(0.35, '#20242d');
+    g.addColorStop(0.68, '#3a3730');
+    g.addColorStop(1, '#1c2028');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.roundRect(pad, pad, rw, rh, 12);
+    ctx.fill();
+
+    ctx.strokeStyle = 'rgba(216, 184, 128, 0.5)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    // Left holographic verification shield emblem
+    ctx.fillStyle = 'rgba(230, 184, 98, 0.16)';
+    ctx.beginPath();
+    ctx.arc(46, H / 2, 26, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#dfb15b';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.fillStyle = '#f0c674';
+    ctx.font = '800 22px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('✓', 46, H / 2 + 1);
+
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = '#e8ecf2';
+    ctx.font = '700 22px system-ui, sans-serif';
+    ctx.fillText('NOVATECH CARE', 86, 48);
+
+    ctx.fillStyle = '#d8ae62';
+    ctx.font = '600 16px ui-monospace, monospace';
+    ctx.fillText('3Y WARRANTY · QC OK', 86, 76);
+
+    // Subtle micro barcode stripes along bottom
+    ctx.fillStyle = 'rgba(210, 218, 232, 0.55)';
+    let bx = 86;
+    const widths = [3, 2, 5, 2, 3, 4, 2, 2, 6, 2, 3, 2, 5, 2, 4, 2, 3, 5, 2, 3, 2, 4];
+    widths.forEach((bw, idx) => {
+      if (idx % 2 === 0) ctx.fillRect(bx, 94, bw * 1.4, 24);
+      bx += bw * 2.2;
+    });
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = anisotropy;
+  return tex;
+}
+
+/**
+ * Understated Lower-Bezel Metallic Wordmark for Laptop Screen Chin
+ */
+export function createLaptopBrandChinTexture(anisotropy = 4): THREE.CanvasTexture {
+  const c = makeCanvas(512, 64);
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, 512, 64);
+  ctx.fillStyle = 'rgba(186, 196, 214, 0.72)';
+  ctx.font = '600 22px system-ui, -apple-system, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('N O V A B O O K   P R O', 256, 33);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = anisotropy;
+  return tex;
+}
+
+/**
+ * Subtle Matte Silkscreen Monogram for Wireless Earbuds Case Lid
+ */
+export function createEarbudsLidTexture(anisotropy = 4): THREE.CanvasTexture {
+  const c = makeCanvas(256, 256);
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, 256, 256);
+
+  // Subtle concentric ring emblem + AURA wordmark
+  ctx.strokeStyle = 'rgba(196, 204, 218, 0.34)';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.arc(128, 108, 26, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.fillStyle = 'rgba(212, 168, 92, 0.42)';
+  ctx.beginPath();
+  ctx.arc(128, 108, 7, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = 'rgba(196, 204, 218, 0.38)';
+  ctx.font = '600 20px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('A U R A', 128, 164);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = anisotropy;
+  return tex;
+}
+

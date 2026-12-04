@@ -4,6 +4,7 @@ import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUnifo
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 import { STUDIO_INTENTS, StudioIntentId } from './types';
@@ -11,10 +12,14 @@ import {
   AVATAR_TILE_RECT,
   createBrushedMetalPbrTextures,
   createContactShadowTexture,
+  createEarbudsLidTexture,
   createEspressoCremaTexture,
   createFabricTextures,
   createGithubScreenTexture,
+  createLaptopBadgeTexture,
+  createLaptopBrandChinTexture,
   createLaptopInstallerTexture,
+  createLaptopKeyboardTextures,
   createLeafPbrTextures,
   createLeatherPbrTextures,
   createMonitorHudTexture,
@@ -49,63 +54,252 @@ export interface StudioSceneController {
 }
 
 /**
- * Custom Twilight-Studio PMREM Environment for authentic blue-hour + warm tungsten PBR reflections
+ * Subtle single-tap linear HDR architectural split-tone, micro-contrast, lens vignette & 8-bit dither
+ */
+const ArchitecturalGradeShader = {
+  uniforms: {
+    tDiffuse: { value: null },
+    vignetteStrength: { value: 0.24 },
+    contrast: { value: 1.045 },
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform float vignetteStrength;
+    uniform float contrast;
+    varying vec2 vUv;
+
+    void main() {
+      vec4 tex = texture2D(tDiffuse, vUv);
+      vec3 col = max(tex.rgb, vec3(0.0));
+
+      float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+      float shadowMask = smoothstep(0.32, 0.0, luma);
+      float highMask = smoothstep(0.25, 1.15, luma);
+      col *= mix(vec3(1.0), vec3(0.955, 0.985, 1.045), shadowMask * 0.55);
+      col *= mix(vec3(1.0), vec3(1.03, 1.005, 0.965), highMask * 0.45);
+
+      col = max(vec3(0.0), (col - 0.18) * contrast + 0.18);
+
+      vec2 centered = (vUv - 0.5) * vec2(1.12, 1.0);
+      float vig = 1.0 - smoothstep(0.36, 0.92, length(centered)) * vignetteStrength;
+      col *= vig;
+
+      float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+      col += (n - 0.5) * (1.0 / 255.0);
+
+      gl_FragColor = vec4(col, tex.a);
+    }
+  `,
+};
+
+/**
+ * Custom Twilight-Studio PMREM Environment with multi-layer sky gradient, studio specular strips & practical HDR emitters
  */
 function createTwilightReflectionEnv(renderer: THREE.WebGLRenderer): THREE.Texture {
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envScene = new THREE.Scene();
-  envScene.background = new THREE.Color(0x0b101b);
+  envScene.background = new THREE.Color(0x090e18);
+
+  const tempTextures: THREE.Texture[] = [];
 
   const shell = new THREE.Mesh(
     new THREE.BoxGeometry(12, 8, 12),
-    new THREE.MeshBasicMaterial({ color: 0x131824, side: THREE.BackSide })
+    new THREE.MeshBasicMaterial({ color: 0x121826, side: THREE.BackSide })
   );
   envScene.add(shell);
 
-  // Cool twilight window reflection emitter on -X
+  // 1. Multi-layer Twilight Sky Gradient on -X (window side)
+  const skyCanvas = document.createElement('canvas');
+  skyCanvas.width = 256;
+  skyCanvas.height = 128;
+  const sCtx = skyCanvas.getContext('2d')!;
+  const skyGrad = sCtx.createLinearGradient(0, 0, 0, 128);
+  skyGrad.addColorStop(0.0, '#132447');
+  skyGrad.addColorStop(0.42, '#3a6ec4');
+  skyGrad.addColorStop(0.76, '#6f9ce0');
+  skyGrad.addColorStop(0.92, '#b98d84');
+  skyGrad.addColorStop(1.0, '#1a2030');
+  sCtx.fillStyle = skyGrad;
+  sCtx.fillRect(0, 0, 256, 128);
+
+  const skyTex = new THREE.CanvasTexture(skyCanvas);
+  skyTex.colorSpace = THREE.SRGBColorSpace;
+  tempTextures.push(skyTex);
+
   const coolWin = new THREE.Mesh(
-    new THREE.PlaneGeometry(6.5, 4.2),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(1.4, 2.0, 3.2) })
+    new THREE.PlaneGeometry(7.2, 4.4),
+    new THREE.MeshBasicMaterial({
+      map: skyTex,
+      color: new THREE.Color(2.4, 2.8, 3.6),
+    })
   );
-  coolWin.position.set(-5.8, 1.2, 0.5);
+  coolWin.position.set(-5.85, 1.15, 0.45);
   coolWin.rotation.y = Math.PI / 2;
   envScene.add(coolWin);
 
-  // Warm tungsten lamp reflection panels on +X and -Z
-  const warmDesk = new THREE.Mesh(
-    new THREE.PlaneGeometry(4.2, 2.6),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(3.4, 2.1, 1.0) })
+  [-1.1, 1.2].forEach((mz) => {
+    const mullion = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.16, 4.4),
+      new THREE.MeshBasicMaterial({ color: 0x0b0f18 })
+    );
+    mullion.position.set(-5.78, 1.15, mz);
+    mullion.rotation.y = Math.PI / 2;
+    envScene.add(mullion);
+  });
+
+  // 2. Soft Plaster Ceiling Bounce + Recessed Warm Cove & Crisp Studio Specular Strips
+  const ceilingBounce = new THREE.Mesh(
+    new THREE.PlaneGeometry(11.4, 11.4),
+    new THREE.MeshBasicMaterial({ color: 0x1d2332 })
   );
-  warmDesk.position.set(4.2, 1.6, -2.5);
-  warmDesk.lookAt(0, 0, 0);
-  envScene.add(warmDesk);
+  ceilingBounce.position.set(0, 3.92, 0);
+  ceilingBounce.rotation.x = Math.PI / 2;
+  envScene.add(ceilingBounce);
 
   const warmCove = new THREE.Mesh(
-    new THREE.PlaneGeometry(8, 0.9),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 1.55, 0.8) })
+    new THREE.PlaneGeometry(8.8, 0.42),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(3.6, 2.25, 1.1) })
   );
-  warmCove.position.set(0, 3.85, -3.5);
+  warmCove.position.set(0, 3.86, -4.4);
   warmCove.rotation.x = Math.PI / 2;
   envScene.add(warmCove);
 
-  // Soft floor oak bounce
-  const floorBounce = new THREE.Mesh(
-    new THREE.PlaneGeometry(11, 11),
-    new THREE.MeshBasicMaterial({ color: 0x3b2a1e })
+  const coolStrip = new THREE.Mesh(
+    new THREE.PlaneGeometry(6.2, 0.24),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(2.8, 3.6, 5.2) })
   );
-  floorBounce.position.set(0, -3.85, 0);
+  coolStrip.position.set(-4.6, 3.65, 0.2);
+  coolStrip.rotation.set(Math.PI / 2.6, Math.PI / 2, 0);
+  envScene.add(coolStrip);
+
+  const warmStrip = new THREE.Mesh(
+    new THREE.PlaneGeometry(4.4, 0.22),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 1.55, 0.78) })
+  );
+  warmStrip.position.set(3.2, 3.55, -2.2);
+  warmStrip.lookAt(0, 0.4, -1.2);
+  envScene.add(warmStrip);
+
+  // 3. Practical Warm Lamp HDR Emitters (controlled velvet catchlights — no specular blowout)
+  const addEmitter = (r: number, color: THREE.Color, x: number, y: number, z: number) => {
+    const m = new THREE.Mesh(
+      new THREE.SphereGeometry(r, 12, 10),
+      new THREE.MeshBasicMaterial({ color })
+    );
+    m.position.set(x, y, z);
+    envScene.add(m);
+  };
+  addEmitter(0.48, new THREE.Color(3.2, 1.95, 0.85), 2.4, 1.6, -2.6);
+  addEmitter(0.65, new THREE.Color(2.8, 1.7, 0.72), 4.6, 1.3, -3.4);
+  addEmitter(0.6, new THREE.Color(2.5, 1.5, 0.65), -3.8, 2.2, 3.4);
+
+  const biasPanel = new THREE.Mesh(
+    new THREE.PlaneGeometry(3.2, 1.2),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 1.45, 0.62) })
+  );
+  biasPanel.position.set(-0.8, 0.8, -5.8);
+  envScene.add(biasPanel);
+
+  // 4. Warm Oiled-Oak Floor Bounce
+  const floorBounce = new THREE.Mesh(
+    new THREE.PlaneGeometry(11.4, 11.4),
+    new THREE.MeshBasicMaterial({ color: 0x3f2c1e })
+  );
+  floorBounce.position.set(0, -3.9, 0);
   floorBounce.rotation.x = -Math.PI / 2;
   envScene.add(floorBounce);
 
-  const envTex = pmrem.fromScene(envScene, 0.04).texture;
+  const envTex = pmrem.fromScene(envScene, 0.03).texture;
   envScene.traverse((obj) => {
     if (obj instanceof THREE.Mesh) {
       obj.geometry.dispose();
       (obj.material as THREE.Material).dispose();
     }
   });
+  tempTextures.forEach((t) => t.dispose());
   pmrem.dispose();
   return envTex;
+}
+
+/**
+ * Solid curved monitor chassis (front at z=0, gently domed rear shell, closed perimeter rim)
+ */
+function createCurvedChassisGeometry(
+  width: number,
+  height: number,
+  thickness: number,
+  curveRadius: number,
+  segs = 32
+): THREE.BufferGeometry {
+  const hh = height * 0.5;
+  const positions: number[] = [];
+  const indices: number[] = [];
+  const zAt = (x: number) =>
+    curveRadius - Math.sqrt(Math.max(0.01, curveRadius * curveRadius - x * x));
+
+  for (let i = 0; i <= segs; i++) {
+    const u = i / segs;
+    const x = (u - 0.5) * width;
+    const zf = zAt(x);
+    const dome = Math.sin(u * Math.PI) * 0.008;
+    const zb = zf - thickness - dome;
+    positions.push(x, hh, zf, x, -hh, zf, x, -hh, zb, x, hh, zb);
+  }
+  for (let i = 0; i < segs; i++) {
+    const a = i * 4;
+    const b = (i + 1) * 4;
+    indices.push(a + 0, a + 1, b + 1, a + 0, b + 1, b + 0);
+    indices.push(a + 1, a + 2, b + 2, a + 1, b + 2, b + 1);
+    indices.push(a + 2, a + 3, b + 3, a + 2, b + 3, b + 2);
+    indices.push(a + 3, a + 0, b + 0, a + 3, b + 0, b + 3);
+  }
+  const r = segs * 4;
+  indices.push(0, 3, 2, 0, 2, 1, r + 0, r + 1, r + 2, r + 0, r + 2, r + 3);
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Sinusoidally fluted vertical-ribbed glass cylinder with smooth rolled lip transition
+ */
+function createFlutedGlassGeometry(
+  rTop: number,
+  rBot: number,
+  height: number,
+  flutes = 20,
+  radialSegs = 80,
+  heightSegs = 8
+): THREE.CylinderGeometry {
+  const geo = new THREE.CylinderGeometry(rTop, rBot, height, radialSegs, heightSegs, true);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const r = Math.hypot(x, z);
+    if (r < 0.0001) continue;
+    const ny = (y + height * 0.5) / height;
+    const fade = Math.sin(THREE.MathUtils.clamp(ny, 0, 1) * Math.PI);
+    const angle = Math.atan2(z, x);
+    const rib = Math.sin(angle * flutes) * 0.0014 * Math.pow(fade, 0.35);
+    const scale = (r + rib) / r;
+    pos.setX(i, x * scale);
+    pos.setZ(i, z * scale);
+  }
+  pos.needsUpdate = true;
+  geo.computeVertexNormals();
+  return geo;
 }
 
 /**
@@ -133,10 +327,10 @@ function createRestingHalfPageGeometry(
 }
 
 /**
- * Dynamic 3D bending sheet geometry pivoted at spine (x=0), smoothly curling as t goes 0 (right) -> 1 (left)
+ * Dynamic 2D-curling 3D turning sheet pivoted at spine (x=0) with 24x10 mesh for realistic corner-peel physics
  */
 function createTurningSheetGeometry(halfW: number, depth: number, flipUvX: boolean): THREE.PlaneGeometry {
-  const geo = new THREE.PlaneGeometry(halfW, depth, 20, 4);
+  const geo = new THREE.PlaneGeometry(halfW, depth, 24, 10);
   geo.rotateX(-Math.PI / 2);
   const uv = geo.attributes.uv;
   if (flipUvX) {
@@ -151,22 +345,30 @@ function createTurningSheetGeometry(halfW: number, depth: number, flipUvX: boole
 function deformTurningSheet(
   geo: THREE.PlaneGeometry,
   halfW: number,
+  depth: number,
   t: number,
   yOffset = 0
 ): void {
   const pos = geo.attributes.position;
-  const baseAngle = t * Math.PI;
-  const curlAmount = Math.sin(baseAngle) * 0.44;
-  const segX = 20;
+  const segX = 24;
+  const sinT = Math.sin(t * Math.PI);
   for (let i = 0; i < pos.count; i++) {
     const col = i % (segX + 1);
-    const s = col / segX; // 0 at spine, 1 at outer edge
-    const r = s * halfW;
-    // Outer paper edge trails slightly behind the spine rotation for organic paper bend
+    const s = col / segX; // 0 at spine, 1 at outer page edge
+    const z = pos.getZ(i);
+    const vBottom = THREE.MathUtils.clamp((z / (depth * 0.5) + 1) * 0.5, 0, 1); // 0=top edge, 1=bottom-outer corner
+
+    // Bottom-outer corner leads the lift first like a real finger peeling a heavy archival page!
+    const localT = THREE.MathUtils.clamp(t + (vBottom - 0.35) * 0.16 * sinT * s, 0, 1);
+    const baseAngle = localT * Math.PI;
+    const curlAmount = Math.sin(baseAngle) * (0.48 + vBottom * 0.14);
     const localAngle = Math.max(0, Math.min(Math.PI, baseAngle - curlAmount * s * s));
-    const arch = Math.sin(s * Math.PI) * 0.015 * (1 - Math.sin(baseAngle) * 0.6);
+
+    const r = s * halfW;
+    const arch = Math.sin(s * Math.PI) * 0.017 * (1 - Math.sin(baseAngle) * 0.52);
+    const cornerFlutter = Math.sin(baseAngle) * s * s * vBottom * 0.006;
     const x = Math.cos(localAngle) * r;
-    const y = Math.sin(localAngle) * r + arch + 0.0025 + yOffset;
+    const y = Math.sin(localAngle) * r + arch + cornerFlutter + 0.0028 + yOffset;
     pos.setX(i, x);
     pos.setY(i, y);
   }
@@ -317,7 +519,7 @@ export function mountApartmentStudio(
   renderer.setPixelRatio(dpr);
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.08;
+  renderer.toneMappingExposure = 1.04;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
 
@@ -325,12 +527,12 @@ export function mountApartmentStudio(
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x090d14);
-  scene.fog = new THREE.FogExp2(0x090d14, 0.036);
+  scene.fog = new THREE.FogExp2(0x0a0f18, 0.026);
 
   // Custom Warm-Twilight Architectural IBL for richer wood, brass, aluminum & ceramic reflections
   const envTex = createTwilightReflectionEnv(renderer);
   scene.environment = envTex;
-  scene.environmentIntensity = 0.56;
+  scene.environmentIntensity = 0.48;
 
   // Kick off /models/interviewer.glb download + Meshopt decode immediately IN PARALLEL with room construction!
   let disposed = false;
@@ -370,13 +572,15 @@ export function mountApartmentStudio(
   const renderPass = new RenderPass(scene, camera);
   const bloomPass = new UnrealBloomPass(
     new THREE.Vector2(window.innerWidth, window.innerHeight),
-    0.14,
+    0.11,
     0.42,
-    1.28
+    1.42
   );
+  const gradePass = new ShaderPass(ArchitecturalGradeShader);
   const outputPass = new OutputPass();
   composer.addPass(renderPass);
   composer.addPass(bloomPass);
+  composer.addPass(gradePass);
   composer.addPass(outputPass);
 
   // Track disposable GPU resources
@@ -464,11 +668,12 @@ export function mountApartmentStudio(
   });
 
   const matFloor = new THREE.MeshStandardMaterial({
+    color: 0xb69574,
     map: floorPbr.map,
     bumpMap: floorPbr.bumpMap,
     bumpScale: 0.014,
     roughnessMap: floorPbr.roughnessMap,
-    roughness: 0.92,
+    roughness: 0.9,
     metalness: 0.04,
   });
 
@@ -523,15 +728,55 @@ export function mountApartmentStudio(
 
   const spunCopperTex = trackTex(createSpunCopperTexture(maxAniso));
 
+  // Photographic Macro PBR WebP Loader (upgrades procedural placeholders seamlessly with real Albedo + Tangent-Space Normal + Roughness!)
+  const texLoader = new THREE.TextureLoader();
+  const loadPhotoPbr = (
+    albedoPath: string,
+    normalPath: string,
+    roughPath: string,
+    repeatX: number,
+    repeatY: number,
+    normalStrength: number,
+    materials: Array<THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial>
+  ) => {
+    const setupTex = (url: string, isColor: boolean) => {
+      const tex = texLoader.load(url, () => {
+        if (disposed) return;
+        materials.forEach((m) => {
+          m.needsUpdate = true;
+        });
+      });
+      tex.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(repeatX, repeatY);
+      tex.anisotropy = maxAniso;
+      return trackTex(tex);
+    };
+
+    const map = setupTex(albedoPath, true);
+    const normalMap = setupTex(normalPath, false);
+    const roughnessMap = setupTex(roughPath, false);
+
+    materials.forEach((m) => {
+      m.map = map;
+      m.bumpMap = null;
+      m.normalMap = normalMap;
+      m.normalScale = new THREE.Vector2(normalStrength, normalStrength);
+      m.roughnessMap = roughnessMap;
+      m.needsUpdate = true;
+    });
+  };
+
   const matWalnut = new THREE.MeshPhysicalMaterial({
     map: walnutPbr.map,
     bumpMap: walnutPbr.bumpMap,
     bumpScale: 0.0085,
     roughnessMap: walnutPbr.roughnessMap,
-    roughness: 0.72,
-    metalness: 0.04,
-    clearcoat: 0.24,
-    clearcoatRoughness: 0.42,
+    roughness: 0.94,
+    metalness: 0.02,
+    clearcoat: 0.04,
+    clearcoatRoughness: 0.74,
   });
 
   const matOak = new THREE.MeshPhysicalMaterial({
@@ -539,10 +784,10 @@ export function mountApartmentStudio(
     bumpMap: oakPbr.bumpMap,
     bumpScale: 0.0085,
     roughnessMap: oakPbr.roughnessMap,
-    roughness: 0.74,
-    metalness: 0.04,
-    clearcoat: 0.2,
-    clearcoatRoughness: 0.46,
+    roughness: 0.95,
+    metalness: 0.02,
+    clearcoat: 0.03,
+    clearcoatRoughness: 0.78,
   });
 
   const matAnodized = new THREE.MeshStandardMaterial({
@@ -550,70 +795,112 @@ export function mountApartmentStudio(
     bumpMap: brushedMetalPbr.bumpMap,
     bumpScale: 0.0012,
     roughnessMap: brushedMetalPbr.roughnessMap,
-    roughness: 0.36,
-    metalness: 0.84,
+    roughness: 0.52,
+    metalness: 0.78,
   });
 
   const matSpaceBlackAlum = new THREE.MeshStandardMaterial({
-    color: 0x2b313e,
+    color: 0x262c38,
     bumpMap: brushedMetalPbr.bumpMap,
     bumpScale: 0.0014,
     roughnessMap: brushedMetalPbr.roughnessMap,
-    roughness: 0.34,
-    metalness: 0.82,
+    roughness: 0.52,
+    metalness: 0.76,
   });
 
   const matBrushedAlum = new THREE.MeshStandardMaterial({
-    color: 0xa2abb9,
+    color: 0x868f9c,
     bumpMap: brushedMetalPbr.bumpMap,
     bumpScale: 0.0018,
     roughnessMap: brushedMetalPbr.roughnessMap,
-    roughness: 0.3,
-    metalness: 0.88,
+    roughness: 0.46,
+    metalness: 0.82,
   });
 
   const matBrass = new THREE.MeshStandardMaterial({
-    color: 0xdba756,
+    color: 0xcfa054,
     bumpMap: brushedMetalPbr.bumpMap,
     bumpScale: 0.0016,
     roughnessMap: brushedMetalPbr.roughnessMap,
-    roughness: 0.25,
-    metalness: 0.92,
+    roughness: 0.36,
+    metalness: 0.88,
   });
 
   const matDeskPad = new THREE.MeshStandardMaterial({
+    color: 0x3b414e,
     map: deskPadLeatherPbr.map,
     bumpMap: deskPadLeatherPbr.bumpMap,
     bumpScale: 0.004,
     roughnessMap: deskPadLeatherPbr.roughnessMap,
-    roughness: 0.92,
-    metalness: 0.02,
+    roughness: 0.96,
+    metalness: 0.01,
   });
 
+  // Dedicated Ultra-Fine Bead-Blasted Matte Space-Black Aluminum for Laptop Unibody (ZERO stripes & ZERO harsh glare!)
+  const matLaptopUnibody = new THREE.MeshPhysicalMaterial({
+    color: 0xdfe3ea,
+    roughness: 0.58,
+    metalness: 0.76,
+    clearcoat: 0.04,
+    clearcoatRoughness: 0.68,
+  });
+  loadPhotoPbr(
+    '/textures/anodized-albedo.webp',
+    '/textures/anodized-normal.webp',
+    '/textures/anodized-roughness.webp',
+    3.0,
+    3.0,
+    0.34,
+    [matLaptopUnibody]
+  );
+
+  // Laser-Drilled Staggered Micro-Perforated Speaker Grille texture for Laptop
+  const speakerGrilleTex = trackTex(texLoader.load('/textures/speaker-grille-albedo.webp'));
+  speakerGrilleTex.colorSpace = THREE.SRGBColorSpace;
+  speakerGrilleTex.anisotropy = maxAniso;
+  const matSpeakerGrille = new THREE.MeshStandardMaterial({
+    map: speakerGrilleTex,
+    roughness: 0.65,
+    metalness: 0.55,
+  });
+
+  // Wire real photographic CC0 PBR WebP maps (Albedo + Tangent-Space Normal + Roughness) onto hero architectural materials
+  loadPhotoPbr('/textures/oak-albedo.webp', '/textures/oak-normal.webp', '/textures/oak-roughness.webp', 2.6, 2.6, 0.88, [matFloor]);
+  loadPhotoPbr('/textures/oak-albedo.webp', '/textures/oak-normal.webp', '/textures/oak-roughness.webp', 1.35, 1.35, 0.82, [matOak]);
+  loadPhotoPbr('/textures/walnut-albedo.webp', '/textures/walnut-normal.webp', '/textures/walnut-roughness.webp', 1.5, 1.0, 0.86, [matWalnut]);
+  loadPhotoPbr('/textures/plaster-albedo.webp', '/textures/plaster-normal.webp', '/textures/plaster-roughness.webp', 2.4, 1.4, 0.74, [matWall]);
+  loadPhotoPbr('/textures/leather-matte-albedo.webp', '/textures/leather-matte-normal.webp', '/textures/leather-matte-roughness.webp', 2.6, 1.5, 0.85, [matDeskPad]);
+
   const matChairFabric = new THREE.MeshStandardMaterial({
+    color: 0x455066,
     map: chairFabricTex.map,
     bumpMap: chairFabricTex.bumpMap,
     bumpScale: 0.006,
-    roughness: 0.88,
-    metalness: 0.02,
+    roughness: 0.96,
+    metalness: 0.01,
   });
+  loadPhotoPbr('/textures/herringbone-albedo.webp', '/textures/herringbone-normal.webp', '/textures/herringbone-roughness.webp', 3.2, 3.2, 0.95, [matChairFabric]);
 
   const matBoucle = new THREE.MeshPhysicalMaterial({
+    color: 0x5c7568,
     map: boucleTex.map,
     bumpMap: boucleTex.bumpMap,
     bumpScale: 0.01,
-    roughness: 0.92,
-    sheen: 0.55,
-    sheenRoughness: 0.75,
+    roughness: 0.96,
+    sheen: 0.3,
+    sheenRoughness: 0.82,
     sheenColor: new THREE.Color(0x6b9080),
   });
+  loadPhotoPbr('/textures/boucle-albedo.webp', '/textures/boucle-normal.webp', '/textures/boucle-roughness.webp', 3.2, 3.2, 1.1, [matBoucle]);
 
   const matPillow = new THREE.MeshPhysicalMaterial({
-    color: 0xd49448,
-    roughness: 0.88,
-    sheen: 0.45,
-    sheenColor: new THREE.Color(0xffdba8),
+    color: 0xd08844,
+    roughness: 0.96,
+    sheen: 0.22,
+    sheenRoughness: 0.85,
+    sheenColor: new THREE.Color(0xffd4a0),
   });
+  loadPhotoPbr('/textures/linen-albedo.webp', '/textures/linen-normal.webp', '/textures/linen-roughness.webp', 3.6, 3.6, 1.05, [matPillow]);
 
   const matCeramic = new THREE.MeshPhysicalMaterial({
     map: stonewarePbr.map,
@@ -624,6 +911,7 @@ export function mountApartmentStudio(
     clearcoat: 0.84,
     clearcoatRoughness: 0.12,
   });
+  loadPhotoPbr('/textures/stoneware-albedo.webp', '/textures/stoneware-normal.webp', '/textures/stoneware-roughness.webp', 2.0, 1.5, 0.55, [matCeramic]);
 
   const matTerracotta = new THREE.MeshStandardMaterial({
     color: 0x9b5740,
@@ -845,21 +1133,94 @@ export function mountApartmentStudio(
   sillVaseB.castShadow = true;
   room.add(sillVaseB);
 
-  // Subtle translucent reflective window glass pane
+  // Animated Twilight Raindrop Condensation Glass Shader on Panoramic Window
+  const windowRainUniforms = { uTime: { value: 0 } };
   const windowGlass = new THREE.Mesh(
     new THREE.PlaneGeometry(3.16, 1.94),
-    new THREE.MeshPhysicalMaterial({
-      color: 0xdbeafe,
+    new THREE.ShaderMaterial({
+      uniforms: windowRainUniforms,
       transparent: true,
-      opacity: 0.07,
-      roughness: 0.05,
-      metalness: 0.06,
-      clearcoat: 1.0,
+      depthWrite: false,
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uTime;
+        varying vec2 vUv;
+
+        float hash21(vec2 p) {
+          p = fract(p * vec2(123.34, 456.21));
+          p += dot(p, p + 45.32);
+          return fract(p.x * p.y);
+        }
+
+        float rainLayer(vec2 uv, float t, vec2 grid) {
+          vec2 st = uv * grid;
+          vec2 id = floor(st);
+          float colShift = hash21(vec2(id.x, 1.0));
+          st.y += t * (0.22 + colShift * 0.28) + colShift * 6.28;
+          id = floor(st);
+          vec2 f = fract(st) - 0.5;
+          float n = hash21(id);
+          float xOff = (n - 0.5) * 0.55 + sin(st.y * 2.4 + n * 6.28) * 0.08;
+          float yDrop = -sin(t * 1.4 + n * 6.28) * 0.18;
+          vec2 p = f - vec2(xOff, yDrop);
+          float d = length(p * vec2(1.4, 1.0));
+          float drop = smoothstep(0.16, 0.03, d) * step(0.45, n);
+          // Subtle glistening trail above sliding drop
+          float trail = smoothstep(0.08, 0.01, abs(f.x - xOff)) * smoothstep(-0.45, 0.35, f.y - yDrop) * 0.28 * step(0.55, n);
+          return drop + trail;
+        }
+
+        void main() {
+          float drops = rainLayer(vUv, uTime, vec2(22.0, 8.0)) + rainLayer(vUv + 0.37, uTime * 1.35, vec2(34.0, 12.0)) * 0.65;
+          // Subtle cool glass sheen + warm horizon mist tint at lower pane
+          float baseAlpha = 0.065 + (1.0 - vUv.y) * 0.035;
+          vec3 glassCol = mix(vec3(0.76, 0.87, 1.0), vec3(1.0, 0.84, 0.68), (1.0 - vUv.y) * 0.32);
+          vec3 col = mix(glassCol, vec3(0.95, 0.97, 1.0), clamp(drops, 0.0, 1.0));
+          float alpha = clamp(baseAlpha + drops * 0.28, 0.0, 0.45);
+          gl_FragColor = vec4(col, alpha);
+        }
+      `,
     })
   );
   windowGlass.position.set(-3.66, 1.74, 0.38);
   windowGlass.rotation.y = Math.PI / 2;
   room.add(windowGlass);
+
+  // Diagonal Twilight Rain Streaks Falling Outside the Window (lightweight single LineSegments draw call!)
+  const rainCount = 130;
+  const rainPositions = new Float32Array(rainCount * 6);
+  const rainSpeeds = new Float32Array(rainCount);
+  for (let i = 0; i < rainCount; i++) {
+    const rx = -3.92 - Math.random() * 0.56;
+    const ry = 0.72 + Math.random() * 2.15;
+    const rz = -1.25 + Math.random() * 3.35;
+    const len = 0.075 + Math.random() * 0.065;
+    rainSpeeds[i] = 1.85 + Math.random() * 1.25;
+    rainPositions[i * 6 + 0] = rx;
+    rainPositions[i * 6 + 1] = ry;
+    rainPositions[i * 6 + 2] = rz;
+    rainPositions[i * 6 + 3] = rx;
+    rainPositions[i * 6 + 4] = ry - len;
+    rainPositions[i * 6 + 5] = rz - len * 0.16;
+  }
+  const rainGeo = new THREE.BufferGeometry();
+  rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPositions, 3));
+  const rainLines = new THREE.LineSegments(
+    rainGeo,
+    new THREE.LineBasicMaterial({
+      color: 0xa8c8f8,
+      transparent: true,
+      opacity: 0.28,
+      depthWrite: false,
+    })
+  );
+  room.add(rainLines);
 
   // Atmospheric twilight vista outside the window
   const cityTex = trackTex(createTwilightCityTexture(maxAniso));
@@ -871,11 +1232,14 @@ export function mountApartmentStudio(
   cityBackdrop.rotation.y = Math.PI / 2;
   room.add(cityBackdrop);
 
-  // Sheer folded linen curtains framing the panoramic window + bronze curtain rings
+  // Sheer folded linen curtains framing the panoramic window + bronze curtain rings + wall brackets
   const curtainRod = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 3.65, 12), matAnodized);
   curtainRod.rotation.x = Math.PI / 2;
   curtainRod.position.set(-3.44, 2.86, 0.38);
   room.add(curtainRod);
+  [-1.42, 2.18].forEach((bz) => {
+    addRoundedBox(room, 0.1, 0.02, 0.016, 0.003, matBrass, -3.49, 2.86, bz, false);
+  });
 
   for (let i = 0; i < 6; i++) {
     const ringA = new THREE.Mesh(new THREE.TorusGeometry(0.02, 0.0035, 8, 16), matBrass);
@@ -971,24 +1335,27 @@ export function mountApartmentStudio(
   monitorGroup.add(armPost);
   addRoundedBox(monitorGroup, 0.06, 0.045, 0.17, 0.01, matAnodized, 0, 0.38, -0.1, true);
 
-  // Curved Ultrawide Monitor Body (1800R curve)
+  // Curved Ultrawide Monitor Solid Extruded Chassis (1800R curve) + VESA Hub
   const monW = 0.88;
   const monH = 0.44;
   const monCurveR = 1.95;
 
-  const monBackGeo = createCurvedPanelGeometry(monW + 0.026, monH + 0.028, monCurveR, 32);
+  const monBackGeo = createCurvedChassisGeometry(monW + 0.026, monH + 0.028, 0.017, monCurveR, 32);
   const monBack = new THREE.Mesh(
     monBackGeo,
     new THREE.MeshStandardMaterial({
       color: 0x141821,
       roughness: 0.32,
       metalness: 0.72,
-      side: THREE.DoubleSide,
     })
   );
-  monBack.position.set(0, 0.39, -0.018);
+  monBack.position.set(0, 0.39, -0.0012);
   monBack.castShadow = true;
   monitorGroup.add(monBack);
+  addRoundedBox(monitorGroup, 0.108, 0.108, 0.014, 0.004, matAnodized, 0, 0.38, -0.028, true);
+  const armCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.012, 20), matBrass);
+  armCollar.position.set(0, 0.38, -0.18);
+  monitorGroup.add(armCollar);
 
   // Slim metallic chin trim
   const monChin = new THREE.Mesh(createCurvedPanelGeometry(monW + 0.026, 0.016, monCurveR, 32), matAnodized);
@@ -1076,12 +1443,20 @@ export function mountApartmentStudio(
   );
   camGlass.position.set(0, 0.632, 0.029);
   monitorGroup.add(camGlass);
+  const camInnerRing = new THREE.Mesh(new THREE.TorusGeometry(0.0085, 0.0013, 10, 20), matAnodized);
+  camInnerRing.position.set(0, 0.632, 0.0282);
+  monitorGroup.add(camInnerRing);
   const camLed = new THREE.Mesh(
     new THREE.SphereGeometry(0.0038, 10, 10),
     new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 2.2, 1.1) })
   );
   camLed.position.set(0.024, 0.632, 0.024);
   monitorGroup.add(camLed);
+
+  // ScreenBar mounting brackets joining light bar cleanly to monitor top edge
+  [-0.056, 0.056].forEach((bx) => {
+    addRoundedBox(monitorGroup, 0.014, 0.014, 0.032, 0.003, matAnodized, bx, 0.633, 0.008, false);
+  });
 
   // Brushed gunmetal monitor light bar flanking webcam (casts subtle warm grazing light onto keyboard)
   [-0.145, 0.145].forEach((lx) => {
@@ -1164,17 +1539,38 @@ export function mountApartmentStudio(
     0.051,
     false
   );
-  // Large knurled brushed-aluminum monitor volume dial + glowing amber halo ring
+  // Large knurled brushed-aluminum monitor volume dial + chamfered cap + amber halo & position tick
   const dacKnob = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.015, 0.016, 24), matBrushedAlum);
   dacKnob.rotation.x = Math.PI / 2;
   dacKnob.position.set(0.032, 0.022, 0.058);
   audioDac.add(dacKnob);
+  const dacKnobCap = new THREE.Mesh(new THREE.CylinderGeometry(0.0125, 0.014, 0.0025, 24), matSpaceBlackAlum);
+  dacKnobCap.rotation.x = Math.PI / 2;
+  dacKnobCap.position.set(0.032, 0.022, 0.0665);
+  audioDac.add(dacKnobCap);
+  const dacTick = new THREE.Mesh(
+    new THREE.BoxGeometry(0.0014, 0.0052, 0.001),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 1.55, 0.65) })
+  );
+  dacTick.position.set(0.032, 0.028, 0.068);
+  audioDac.add(dacTick);
   const dacHalo = new THREE.Mesh(
     new THREE.TorusGeometry(0.0165, 0.0016, 8, 24),
     new THREE.MeshBasicMaterial({ color: new THREE.Color(2.1, 1.45, 0.52) })
   );
   dacHalo.position.set(0.032, 0.022, 0.0535);
   audioDac.add(dacHalo);
+  // Recessed 6.35mm TRS headphone jack with hex brass nut
+  const trsNut = new THREE.Mesh(new THREE.CylinderGeometry(0.0046, 0.0046, 0.0022, 6), matBrass);
+  trsNut.rotation.x = Math.PI / 2;
+  trsNut.position.set(-0.058, 0.013, 0.0538);
+  audioDac.add(trsNut);
+  const trsBore = new THREE.Mesh(
+    new THREE.CircleGeometry(0.0025, 12),
+    new THREE.MeshStandardMaterial({ color: 0x05070a, roughness: 0.95 })
+  );
+  trsBore.position.set(-0.058, 0.013, 0.0551);
+  audioDac.add(trsBore);
   // Twin precision brass preamp gain knobs
   [-0.044, -0.012].forEach((gx) => {
     const gKnob = new THREE.Mesh(new THREE.CylinderGeometry(0.0072, 0.0078, 0.013, 18), matBrass);
@@ -1182,7 +1578,8 @@ export function mountApartmentStudio(
     gKnob.position.set(gx, 0.022, 0.057);
     audioDac.add(gKnob);
   });
-  // 4 micro LED level meter dots (emerald -> amber)
+  // 4 micro LED level meter dots (emerald -> amber) animated live in RAF!
+  const dacLedMeshes: THREE.Mesh[] = [];
   [0, 1, 2, 3].forEach((li) => {
     const led = new THREE.Mesh(
       new THREE.CircleGeometry(0.002, 10),
@@ -1192,6 +1589,7 @@ export function mountApartmentStudio(
     );
     led.position.set(0.058, 0.012 + li * 0.0068, 0.054);
     audioDac.add(led);
+    dacLedMeshes.push(led);
   });
   addContactShadow(audioDac, 0.17, 0.125, 0, 0.001, 0, 0.36);
 
@@ -1272,6 +1670,67 @@ export function mountApartmentStudio(
   popMesh.rotation.copy(popRim.rotation);
   micHead.add(popMesh);
 
+  // Acoustic metal grille basket, brass collar, instanced spider struts/cords & pop-filter gooseneck
+  const micGrilleWire = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.0256, 0.0256, 0.038, 18, 6, true),
+    new THREE.MeshStandardMaterial({
+      color: 0x454e60,
+      roughness: 0.38,
+      metalness: 0.82,
+      wireframe: true,
+      transparent: true,
+      opacity: 0.45,
+    })
+  );
+  micGrilleWire.position.y = 0.062;
+  micHead.add(micGrilleWire);
+
+  const micGrilleBand = new THREE.Mesh(new THREE.TorusGeometry(0.0255, 0.0016, 8, 28), matBrass);
+  micGrilleBand.rotation.x = Math.PI / 2;
+  micGrilleBand.position.y = 0.044;
+  micHead.add(micGrilleBand);
+
+  const strutInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.0018, 0.0018, 0.026, 8), matAnodized, 4);
+  const cordInst = new THREE.InstancedMesh(
+    new THREE.CylinderGeometry(0.001, 0.001, 1, 6),
+    new THREE.MeshStandardMaterial({ color: 0x1a1e26, roughness: 0.9 }),
+    8
+  );
+  const mDummy = new THREE.Object3D();
+  const upVec = new THREE.Vector3(0, 1, 0);
+  const pA = new THREE.Vector3();
+  const pB = new THREE.Vector3();
+  const dirV = new THREE.Vector3();
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+    mDummy.position.set(Math.cos(a) * 0.0355, -0.008, Math.sin(a) * 0.0355);
+    mDummy.rotation.set(0, 0, 0);
+    mDummy.scale.set(1, 1, 1);
+    mDummy.updateMatrix();
+    strutInst.setMatrixAt(i, mDummy.matrix);
+
+    [-1, 1].forEach((s, si) => {
+      const a2 = a + s * 0.42;
+      pA.set(Math.cos(a) * 0.035, si === 0 ? 0.004 : -0.02, Math.sin(a) * 0.035);
+      pB.set(Math.cos(a2) * 0.024, si === 0 ? -0.02 : 0.004, Math.sin(a2) * 0.024);
+      dirV.subVectors(pB, pA);
+      mDummy.position.copy(pA).addScaledVector(dirV, 0.5);
+      mDummy.quaternion.setFromUnitVectors(upVec, dirV.clone().normalize());
+      mDummy.scale.set(1, dirV.length(), 1);
+      mDummy.updateMatrix();
+      cordInst.setMatrixAt(i * 2 + si, mDummy.matrix);
+    });
+  }
+  micHead.add(strutInst, cordInst);
+
+  const popArmCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0.035, -0.02, 0.0),
+    new THREE.Vector3(0.015, -0.028, 0.032),
+    new THREE.Vector3(-0.03, -0.012, 0.042),
+    new THREE.Vector3(-0.045, 0.012, 0.035),
+  ]);
+  micHead.add(new THREE.Mesh(new THREE.TubeGeometry(popArmCurve, 18, 0.0024, 8, false), matAnodized));
+
   // Custom 75% Aluminum Mechanical Keyboard + Instanced Keycaps
   const keyboard = new THREE.Group();
   keyboard.position.set(-0.08, 0.766, 0.2);
@@ -1296,7 +1755,15 @@ export function mountApartmentStudio(
   let kIdx = 0;
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
-      kDummy.position.set(-0.155 + c * 0.022, 0.014, -0.044 + r * 0.022);
+      const isSpace = r === 4 && c >= 4 && c <= 9;
+      const isKnob = r === 0 && c === 14;
+      if (isSpace || isKnob) {
+        kDummy.scale.set(0.0001, 0.0001, 0.0001);
+        kDummy.position.set(0, 0, 0);
+      } else {
+        kDummy.scale.set(1, 1, 1);
+        kDummy.position.set(-0.155 + c * 0.022, 0.014, -0.044 + r * 0.022);
+      }
       kDummy.updateMatrix();
       keyMesh.setMatrixAt(kIdx, kDummy.matrix);
       const isAccent = (r === 0 && c === 0) || (r === 3 && c === 14);
@@ -1306,24 +1773,74 @@ export function mountApartmentStudio(
     }
   }
   keyboard.add(keyMesh);
+  // 6.25u sculpted spacebar + machined brass 75% rotary volume encoder knob
+  addRoundedBox(
+    keyboard,
+    0.128,
+    0.011,
+    0.017,
+    0.0025,
+    new THREE.MeshStandardMaterial({ color: 0x282f3e, roughness: 0.52, metalness: 0.05 }),
+    -0.012,
+    0.014,
+    -0.044 + 4 * 0.022,
+    true
+  );
+  const kbKnob = new THREE.Mesh(new THREE.CylinderGeometry(0.0086, 0.0094, 0.013, 20), matBrass);
+  kbKnob.position.set(-0.155 + 14 * 0.022, 0.0155, -0.044);
+  keyboard.add(kbKnob);
 
   // Sculpted Solid Walnut Keyboard Wrist Rest catching warm monitor light bar highlights
   const wristRest = addRoundedBox(interviewZone, 0.355, 0.015, 0.068, 0.006, matWalnut, -0.08, 0.761, 0.312, true);
   wristRest.rotation.x = 0.04;
   addContactShadow(interviewZone, 0.38, 0.09, -0.08, 0.757, 0.312, 0.36);
 
-  // Sculpted Wireless Mouse with brushed-aluminum scroll wheel & subtle side accent
-  const mouse = new THREE.Mesh(new THREE.CapsuleGeometry(0.022, 0.042, 8, 16), matAnodized);
-  mouse.rotation.x = Math.PI / 2;
-  mouse.scale.set(1.15, 1.0, 0.62);
-  mouse.position.set(0.24, 0.768, 0.21);
-  mouse.castShadow = true;
-  interviewZone.add(mouse);
-  const scrollWheel = new THREE.Mesh(new THREE.CylinderGeometry(0.0055, 0.0055, 0.0045, 14), matBrushedAlum);
+  // Sculpted Ergonomic Wireless Mouse (MX Master style: contoured shell, thumb wing, dual wheels, side buttons & DPI LED)
+  const mouseGroup = new THREE.Group();
+  mouseGroup.position.set(0.24, 0.756, 0.21);
+  mouseGroup.rotation.y = -0.08;
+  interviewZone.add(mouseGroup);
+  const matMouseBody = new THREE.MeshPhysicalMaterial({
+    color: 0x1a1e27,
+    roughness: 0.44,
+    metalness: 0.08,
+    clearcoat: 0.22,
+    clearcoatRoughness: 0.48,
+  });
+  // Main arched ergonomic palm shell
+  const mouseShell = new THREE.Mesh(new THREE.CapsuleGeometry(0.025, 0.044, 12, 22), matMouseBody);
+  mouseShell.rotation.x = Math.PI / 2;
+  mouseShell.scale.set(1.16, 1.0, 0.68);
+  mouseShell.position.set(0, 0.015, 0.004);
+  mouseShell.castShadow = true;
+  mouseShell.receiveShadow = true;
+  mouseGroup.add(mouseShell);
+  // Sculpted left thumb-rest skirt wing
+  const thumbWing = addRoundedBox(mouseGroup, 0.014, 0.007, 0.046, 0.003, matMouseBody, -0.028, 0.005, 0.006, true);
+  thumbWing.rotation.z = 0.22;
+  // Split left/right click seam channel + recessed scroll-wheel well
+  addRoundedBox(mouseGroup, 0.0014, 0.002, 0.032, 0.0005, new THREE.MeshStandardMaterial({ color: 0x07090d, roughness: 0.95 }), 0, 0.0315, -0.02, false);
+  addRoundedBox(mouseGroup, 0.009, 0.004, 0.018, 0.002, new THREE.MeshStandardMaterial({ color: 0x0b0e14, roughness: 0.9 }), 0, 0.03, -0.018, false);
+  // Machined metallic magnetic flywheel scroll wheel
+  const scrollWheel = new THREE.Mesh(new THREE.CylinderGeometry(0.0065, 0.0065, 0.0052, 20), matBrushedAlum);
   scrollWheel.rotation.z = Math.PI / 2;
-  scrollWheel.position.set(0.24, 0.781, 0.186);
-  interviewZone.add(scrollWheel);
-  addContactShadow(interviewZone, 0.1, 0.14, 0.24, 0.757, 0.21, 0.45);
+  scrollWheel.position.set(0, 0.032, -0.018);
+  mouseGroup.add(scrollWheel);
+  // Thumb horizontal metallic scroll wheel + forward/back side buttons + DPI micro-LED
+  const thumbWheel = new THREE.Mesh(new THREE.CylinderGeometry(0.0036, 0.0036, 0.011, 14), matBrass);
+  thumbWheel.rotation.x = Math.PI / 2;
+  thumbWheel.position.set(-0.0265, 0.0155, -0.004);
+  mouseGroup.add(thumbWheel);
+  addRoundedBox(mouseGroup, 0.0022, 0.0042, 0.012, 0.0008, matSpaceBlackAlum, -0.0285, 0.014, 0.012, false);
+  addRoundedBox(mouseGroup, 0.0022, 0.0042, 0.012, 0.0008, matSpaceBlackAlum, -0.0285, 0.014, 0.026, false);
+  const mouseLed = new THREE.Mesh(
+    new THREE.CircleGeometry(0.0015, 8),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(0.45, 2.0, 1.2) })
+  );
+  mouseLed.rotation.x = -Math.PI / 2;
+  mouseLed.position.set(0, 0.0322, -0.002);
+  mouseGroup.add(mouseLed);
+  addContactShadow(interviewZone, 0.11, 0.145, 0.24, 0.757, 0.21, 0.48);
 
   // Coiled Braided Aviator Keyboard Cable + Gold GX16 Detachable Coupler across desk mat
   const coiledCable = new THREE.Mesh(
@@ -1358,29 +1875,74 @@ export function mountApartmentStudio(
     addRoundedBox(sp, 0.132, 0.215, 0.16, 0.01, matWalnut, 0, 0.125, 0, true);
     // Matte acoustic front baffle
     addRoundedBox(sp, 0.116, 0.198, 0.01, 0.005, matAnodized, 0, 0.125, 0.078, false);
-    // Spun-copper woofer cone & black dust cap
-    const wooferRing = new THREE.Mesh(new THREE.TorusGeometry(0.036, 0.005, 10, 24), matAnodized);
-    wooferRing.position.set(0, 0.088, 0.084);
-    sp.add(wooferRing);
+    // Sculpted rubber roll surround + shallow conical spun-copper woofer
+    const wooferProfile = [
+      new THREE.Vector2(0.01, 0.0005),
+      new THREE.Vector2(0.031, 0.0038),
+      new THREE.Vector2(0.0355, 0.0062),
+      new THREE.Vector2(0.0395, 0.0038),
+      new THREE.Vector2(0.041, 0.0002),
+    ];
+    const wooferConeGeo = new THREE.LatheGeometry(wooferProfile.slice(0, 2), 32);
+    wooferConeGeo.rotateX(Math.PI / 2);
     const wooferCone = new THREE.Mesh(
-      new THREE.CircleGeometry(0.034, 28),
-      new THREE.MeshStandardMaterial({
-        map: spunCopperTex,
-        roughness: 0.3,
-        metalness: 0.78,
-      })
+      wooferConeGeo,
+      new THREE.MeshStandardMaterial({ map: spunCopperTex, roughness: 0.28, metalness: 0.8 })
     );
-    wooferCone.position.set(0, 0.088, 0.0835);
+    wooferCone.position.set(0, 0.088, 0.0832);
     sp.add(wooferCone);
-    const dustCap = new THREE.Mesh(new THREE.SphereGeometry(0.011, 14, 10), matAnodized);
-    dustCap.scale.set(1, 1, 0.5);
-    dustCap.position.set(0, 0.088, 0.084);
+
+    const surroundGeo = new THREE.LatheGeometry(wooferProfile.slice(1), 32);
+    surroundGeo.rotateX(Math.PI / 2);
+    const wooferSurround = new THREE.Mesh(surroundGeo, matAnodized);
+    wooferSurround.position.set(0, 0.088, 0.0832);
+    sp.add(wooferSurround);
+
+    const dustCap = new THREE.Mesh(new THREE.SphereGeometry(0.011, 16, 10), matAnodized);
+    dustCap.scale.set(1, 1, 0.48);
+    dustCap.position.set(0, 0.088, 0.0836);
     sp.add(dustCap);
-    // Silk dome tweeter
-    const tweeter = new THREE.Mesh(new THREE.SphereGeometry(0.014, 16, 12), matAnodized);
-    tweeter.scale.set(1, 1, 0.45);
-    tweeter.position.set(0, 0.172, 0.084);
+
+    // Acoustic flared tweeter waveguide + brass trim ring + silk dome + bass-reflex slot & amber LED
+    const wgPts = [
+      new THREE.Vector2(0.0135, 0.0004),
+      new THREE.Vector2(0.019, 0.0022),
+      new THREE.Vector2(0.0245, 0.0042),
+      new THREE.Vector2(0.0255, 0.0002),
+    ];
+    const wgGeo = new THREE.LatheGeometry(wgPts, 28);
+    wgGeo.rotateX(Math.PI / 2);
+    const waveguide = new THREE.Mesh(wgGeo, matSpaceBlackAlum);
+    waveguide.position.set(0, 0.172, 0.0832);
+    sp.add(waveguide);
+
+    const tweeterTrim = new THREE.Mesh(new THREE.TorusGeometry(0.0142, 0.001, 8, 24), matBrass);
+    tweeterTrim.position.set(0, 0.172, 0.0846);
+    sp.add(tweeterTrim);
+
+    const tweeter = new THREE.Mesh(new THREE.SphereGeometry(0.0135, 16, 12), matAnodized);
+    tweeter.scale.set(1, 1, 0.42);
+    tweeter.position.set(0, 0.172, 0.0838);
     sp.add(tweeter);
+
+    addRoundedBox(
+      sp,
+      0.072,
+      0.009,
+      0.0022,
+      0.001,
+      new THREE.MeshStandardMaterial({ color: 0x06080c, roughness: 0.96 }),
+      0,
+      0.036,
+      0.0832,
+      false
+    );
+    const spLed = new THREE.Mesh(
+      new THREE.CircleGeometry(0.0018, 10),
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(2.0, 1.45, 0.65) })
+    );
+    spLed.position.set(0.045, 0.036, 0.084);
+    sp.add(spLed);
     addContactShadow(sp, 0.19, 0.22, 0, 0.0015, 0, 0.45);
     desk.add(sp);
   };
@@ -1396,7 +1958,7 @@ export function mountApartmentStudio(
   laptop.rotation.y = -0.46;
   installZone.add(laptop);
 
-  // Full-Grain Pebbled Saddle-Leather Desk Mat with texture-baked perimeter stitching (zero z-fighting!)
+  // Full-Grain Pebbled Saddle-Leather Desk Mat backed by real macro photographic WebP PBR maps
   const matSaddleLeather = new THREE.MeshPhysicalMaterial({
     map: laptopMatLeatherPbr.map,
     bumpMap: laptopMatLeatherPbr.bumpMap,
@@ -1407,10 +1969,19 @@ export function mountApartmentStudio(
     clearcoat: 0.14,
     clearcoatRoughness: 0.62,
   });
+  loadPhotoPbr(
+    '/textures/leather-stitched-albedo.webp',
+    '/textures/leather-normal.webp',
+    '/textures/leather-roughness.webp',
+    1.0,
+    1.0,
+    0.72,
+    [matSaddleLeather]
+  );
   addRoundedBox(laptop, 0.442, 0.0052, 0.308, 0.0024, matSaddleLeather, 0, 0.0026, 0.004, false);
 
-  // Sculpted Unibody Space-Black Aluminum Chassis with beveled edge & micro rubber feet
-  addRoundedBox(laptop, 0.356, 0.013, 0.246, 0.005, matSpaceBlackAlum, 0, 0.012, 0, true);
+  // Sculpted Unibody Bead-Blasted Space-Black Aluminum Chassis (zero horizontal stripes!)
+  addRoundedBox(laptop, 0.356, 0.013, 0.246, 0.005, matLaptopUnibody, 0, 0.012, 0, true);
   // Subtle lower tapered chassis lip + 4 tiny rubber feet
   addRoundedBox(laptop, 0.34, 0.004, 0.23, 0.002, matAnodized, 0, 0.006, 0, false);
   // Front thumb-open indent notch on palm rest
@@ -1432,9 +2003,29 @@ export function mountApartmentStudio(
   );
   grommetHole.position.set(-0.22, 0.0016, -0.255);
   laptop.add(grommetHole);
+  const grommetLip = new THREE.Mesh(new THREE.TorusGeometry(0.0195, 0.0016, 10, 28), matBrass);
+  grommetLip.rotation.x = Math.PI / 2;
+  grommetLip.position.set(-0.22, 0.0032, -0.255);
+  laptop.add(grommetLip);
 
-  // Braided USB-C Power Cable plugged directly into the laptop's left port -> cleanly into the desk grommet!
+  // Braided USB-C Power Cable + Ribbed Strain-Relief Collar plugged directly into left port
   addRoundedBox(laptop, 0.022, 0.0075, 0.013, 0.0025, matBrushedAlum, -0.19, 0.012, -0.055, true);
+  const strainPts = [
+    new THREE.Vector2(0.0042, 0.0),
+    new THREE.Vector2(0.004, 0.003),
+    new THREE.Vector2(0.0031, 0.0042),
+    new THREE.Vector2(0.0036, 0.0065),
+    new THREE.Vector2(0.0029, 0.0078),
+    new THREE.Vector2(0.0033, 0.0102),
+    new THREE.Vector2(0.0026, 0.013),
+  ];
+  const strainCollar = new THREE.Mesh(
+    new THREE.LatheGeometry(strainPts, 16),
+    new THREE.MeshStandardMaterial({ color: 0x1a1e26, roughness: 0.78 })
+  );
+  strainCollar.rotation.z = Math.PI / 2;
+  strainCollar.position.set(-0.201, 0.012, -0.055);
+  laptop.add(strainCollar);
   const chargeLed = new THREE.Mesh(
     new THREE.SphereGeometry(0.0017, 8, 8),
     new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 1.45, 0.45) })
@@ -1457,90 +2048,169 @@ export function mountApartmentStudio(
   laptop.add(lapCable);
 
   // Recessed Matte-Black Keyboard Well + Warm Subtle Under-Key Backlight Plane
-  addRoundedBox(laptop, 0.284, 0.0025, 0.112, 0.002, new THREE.MeshStandardMaterial({ color: 0x0e1118, roughness: 0.92 }), 0, 0.0172, -0.026, false);
+  addRoundedBox(laptop, 0.284, 0.0025, 0.12, 0.002, new THREE.MeshStandardMaterial({ color: 0x0a0d13, roughness: 0.94 }), 0, 0.0174, -0.025, false);
   const kbBacklight = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.272, 0.098),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(0.55, 0.48, 0.38), transparent: true, opacity: 0.35 })
+    new THREE.PlaneGeometry(0.274, 0.112),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(0.62, 0.54, 0.42), transparent: true, opacity: 0.28 })
   );
   kbBacklight.rotation.x = -Math.PI / 2;
-  kbBacklight.position.set(0, 0.0186, -0.026);
+  kbBacklight.position.set(0, 0.01875, -0.025);
   laptop.add(kbBacklight);
 
-  // 70 Real Sculpted Chiclet Laptop Keycaps (InstancedMesh — single draw call!)
-  const lapKeyGeo = new RoundedBoxGeometry(0.0158, 0.0032, 0.0148, 1, 0.001);
-  const lapKeyMat = new THREE.MeshStandardMaterial({
-    color: 0x181c24,
-    roughness: 0.48,
-    metalness: 0.12,
-  });
-  const lapRows = 5;
-  const lapCols = 14;
-  const lapKeys = new THREE.InstancedMesh(lapKeyGeo, lapKeyMat, lapRows * lapCols);
-  const lkDummy = new THREE.Object3D();
-  let lkIdx = 0;
-  for (let r = 0; r < lapRows; r++) {
-    for (let c = 0; c < lapCols; c++) {
-      // Skip middle columns on bottom row where sculpted wider spacebar sits
-      const isSpaceArea = r === 4 && c >= 4 && c <= 9;
-      if (isSpaceArea) {
-        lkDummy.scale.set(0.001, 0.001, 0.001);
-        lkDummy.position.set(0, 0.01, 0);
-      } else {
-        lkDummy.scale.set(1, 1, 1);
-        lkDummy.position.set(-0.126 + c * 0.0194, 0.0198, -0.064 + r * 0.019);
-      }
-      lkDummy.updateMatrix();
-      lapKeys.setMatrixAt(lkIdx++, lkDummy.matrix);
-    }
-  }
-  laptop.add(lapKeys);
-  // Subtle brushed-titanium Touch ID sensor ring on top-right key
-  const touchIdRing = new THREE.Mesh(new THREE.RingGeometry(0.0044, 0.0056, 20), matBrushedAlum);
-  touchIdRing.rotation.x = -Math.PI / 2;
-  touchIdRing.position.set(-0.126 + 13 * 0.0194, 0.0216, -0.064);
-  laptop.add(touchIdRing);
-  // Wide sculpted spacebar key
-  addRoundedBox(laptop, 0.112, 0.0032, 0.0148, 0.001, lapKeyMat, 0, 0.0198, -0.064 + 4 * 0.019, false);
+  // Authentic 6-Row ANSI 3D Sculpted Backlit Keyboard (78 individual UV-mapped 3D keycaps merged into 1 draw call!)
+  const lapKb = createLaptopKeyboardTextures(maxAniso);
+  trackTex(lapKb.map);
+  trackTex(lapKb.emissiveMap);
 
-  // Twin Micro-Perforated Speaker Grille Strips flanking keyboard
+  const kbW = 0.276;
+  const kbD = 0.114;
+  const kbZCenter = -0.025;
+  const lapKPos: number[] = [];
+  const lapKUv: number[] = [];
+  const lapKIdx: number[] = [];
+  const pushQuad = (
+    p0: [number, number, number],
+    p1: [number, number, number],
+    p2: [number, number, number],
+    p3: [number, number, number],
+    uv0: [number, number],
+    uv1: [number, number],
+    uv2: [number, number],
+    uv3: [number, number]
+  ) => {
+    const base = lapKPos.length / 3;
+    lapKPos.push(...p0, ...p1, ...p2, ...p3);
+    lapKUv.push(...uv0, ...uv1, ...uv2, ...uv3);
+    lapKIdx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  };
+
+  for (const k of lapKb.keys) {
+    const x0 = (k.u - 0.5) * kbW;
+    const x1 = (k.u + k.uw - 0.5) * kbW;
+    const z0 = (k.v - 0.5) * kbD + kbZCenter;
+    const z1 = (k.v + k.vh - 0.5) * kbD + kbZCenter;
+    const inset = 0.00075;
+    const x0i = x0 + inset;
+    const x1i = x1 - inset;
+    const z0i = z0 + inset;
+    const z1i = z1 - inset;
+    const y0 = 0.0187;
+    const y1 = k.isFn ? 0.0206 : 0.0211;
+
+    const u0 = k.u;
+    const u1 = k.u + k.uw;
+    const vTop = 1 - k.v;
+    const vBot = 1 - (k.v + k.vh);
+    const sideUv: [number, number] = [0.004, 0.996];
+
+    // Sculpted top face with exact backlit legend UVs (+Y normal)
+    pushQuad(
+      [x0i, y1, z0i],
+      [x0i, y1, z1i],
+      [x1i, y1, z1i],
+      [x1i, y1, z0i],
+      [u0, vTop],
+      [u0, vBot],
+      [u1, vBot],
+      [u1, vTop]
+    );
+    // 4 tapered matte keycap skirt walls
+    pushQuad([x0i, y1, z1i], [x0, y0, z1], [x1, y0, z1], [x1i, y1, z1i], sideUv, sideUv, sideUv, sideUv);
+    pushQuad([x1i, y1, z0i], [x1, y0, z0], [x0, y0, z0], [x0i, y1, z0i], sideUv, sideUv, sideUv, sideUv);
+    pushQuad([x0i, y1, z0i], [x0, y0, z0], [x0, y0, z1], [x0i, y1, z1i], sideUv, sideUv, sideUv, sideUv);
+    pushQuad([x1i, y1, z1i], [x1, y0, z1], [x1, y0, z0], [x1i, y1, z0i], sideUv, sideUv, sideUv, sideUv);
+  }
+
+  const lapKeyDeckGeo = new THREE.BufferGeometry();
+  lapKeyDeckGeo.setAttribute('position', new THREE.Float32BufferAttribute(lapKPos, 3));
+  lapKeyDeckGeo.setAttribute('uv', new THREE.Float32BufferAttribute(lapKUv, 2));
+  lapKeyDeckGeo.setIndex(lapKIdx);
+  lapKeyDeckGeo.computeVertexNormals();
+
+  const lapKeyDeck = new THREE.Mesh(
+    lapKeyDeckGeo,
+    new THREE.MeshStandardMaterial({
+      map: lapKb.map,
+      emissiveMap: lapKb.emissiveMap,
+      emissive: new THREE.Color(0xfff1dc),
+      emissiveIntensity: 0.72,
+      roughness: 0.62,
+      metalness: 0.08,
+    })
+  );
+  laptop.add(lapKeyDeck);
+
+  // Twin Laser-Drilled Micro-Perforated Speaker Grille Strips flanking keyboard
   [-0.157, 0.157].forEach((gx) => {
     addRoundedBox(
       laptop,
       0.018,
       0.0012,
-      0.106,
+      0.114,
       0.0005,
-      new THREE.MeshStandardMaterial({ color: 0x151922, roughness: 0.85, metalness: 0.4 }),
+      matSpeakerGrille,
       gx,
       0.0183,
-      -0.026,
+      -0.025,
       false
     );
   });
 
-  // Precision Glass Force-Touch Trackpad with crisp recessed aluminum hairline surround
-  addRoundedBox(laptop, 0.116, 0.0016, 0.074, 0.002, matAnodized, 0, 0.0178, 0.072, false);
+  // Metallic Hardware & Warranty Foil Stickers on Palm Rest (Valkyrie Core X9, Aether NPU, NovaTech 3Y Care)
+  const makePalmBadge = (
+    kind: 'cpu' | 'npu' | 'warranty',
+    w: number,
+    h: number,
+    x: number,
+    z: number,
+    rotY: number
+  ) => {
+    const bTex = trackTex(createLaptopBadgeTexture(kind, maxAniso));
+    const badge = new THREE.Mesh(
+      new THREE.PlaneGeometry(w, h),
+      new THREE.MeshPhysicalMaterial({
+        map: bTex,
+        transparent: true,
+        roughness: 0.34,
+        metalness: 0.52,
+        clearcoat: 0.24,
+        clearcoatRoughness: 0.28,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+      })
+    );
+    badge.rotation.x = -Math.PI / 2;
+    badge.rotation.z = rotY;
+    badge.position.set(x, 0.01872, z);
+    laptop.add(badge);
+  };
+  makePalmBadge('cpu', 0.0185, 0.0185, -0.145, 0.091, 0.012);
+  makePalmBadge('npu', 0.0185, 0.0185, -0.123, 0.091, -0.008);
+  makePalmBadge('warranty', 0.029, 0.013, 0.132, 0.094, 0.006);
+
+  // Precision Etched Dark-Glass Force-Touch Trackpad with razor-thin machined chamfer frame
+  addRoundedBox(laptop, 0.116, 0.0016, 0.072, 0.002, matAnodized, 0, 0.0178, 0.074, false);
   addRoundedBox(
     laptop,
     0.112,
-    0.0018,
-    0.07,
+    0.0017,
+    0.068,
     0.002,
     new THREE.MeshPhysicalMaterial({
-      color: 0x2a303c,
-      roughness: 0.22,
-      metalness: 0.48,
-      clearcoat: 0.65,
-      clearcoatRoughness: 0.16,
+      color: 0x1e222b,
+      roughness: 0.38,
+      metalness: 0.34,
+      clearcoat: 0.22,
+      clearcoatRoughness: 0.32,
     }),
     0,
     0.0181,
-    0.072,
+    0.074,
     false
   );
   addContactShadow(laptop, 0.48, 0.35, 0, 0.0012, 0.004, 0.52);
 
-  // Cylindrical Machined Aluminum Hinge Barrel joining base & lid
+  // Cylindrical Machined Aluminum Hinge Barrel + Clutch Caps + 12 Instanced Rear Thermal Vents
   const hingeBarrel = new THREE.Mesh(
     new THREE.CylinderGeometry(0.0068, 0.0068, 0.236, 16),
     matAnodized
@@ -1548,15 +2218,38 @@ export function mountApartmentStudio(
   hingeBarrel.rotation.z = Math.PI / 2;
   hingeBarrel.position.set(0, 0.0185, -0.116);
   laptop.add(hingeBarrel);
+  [-0.124, 0.124].forEach((hx) => {
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.0071, 0.0071, 0.012, 16), matSpaceBlackAlum);
+    cap.rotation.z = Math.PI / 2;
+    cap.position.set(hx, 0.0185, -0.116);
+    laptop.add(cap);
+  });
+  const ventInst = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.014, 0.0022, 0.004),
+    new THREE.MeshStandardMaterial({ color: 0x090b10, roughness: 0.95 }),
+    12
+  );
+  const vDummy = new THREE.Object3D();
+  for (let i = 0; i < 12; i++) {
+    vDummy.position.set(-0.099 + i * 0.018, 0.0158, -0.1225);
+    vDummy.updateMatrix();
+    ventInst.setMatrixAt(i, vDummy.matrix);
+  }
+  laptop.add(ventInst);
 
-  // Hinged Ultra-Thin Aluminum Display Lid (angled 106 deg)
+  // Hinged Ultra-Thin Aluminum Display Lid (angled 106 deg) + perimeter rubber gasket
   const lidPivot = new THREE.Group();
   lidPivot.position.set(0, 0.019, -0.118);
   lidPivot.rotation.x = -0.22;
   laptop.add(lidPivot);
+  const gasketMat = new THREE.MeshStandardMaterial({ color: 0x10131a, roughness: 0.85 });
+  addRoundedBox(lidPivot, 0.352, 0.0022, 0.0018, 0.0005, gasketMat, 0, 0.2335, 0.0042, false);
+  addRoundedBox(lidPivot, 0.352, 0.0022, 0.0018, 0.0005, gasketMat, 0, 0.0035, 0.0042, false);
+  addRoundedBox(lidPivot, 0.0022, 0.232, 0.0018, 0.0005, gasketMat, -0.175, 0.118, 0.0042, false);
+  addRoundedBox(lidPivot, 0.0022, 0.232, 0.0018, 0.0005, gasketMat, 0.175, 0.118, 0.0042, false);
 
-  // Outer machined Space-Black aluminum shell + dark glossy front glass bezel
-  addRoundedBox(lidPivot, 0.356, 0.236, 0.0072, 0.0035, matSpaceBlackAlum, 0, 0.118, 0, true);
+  // Outer bead-blasted Space-Black aluminum shell + dark glossy front glass bezel
+  addRoundedBox(lidPivot, 0.356, 0.236, 0.0072, 0.0035, matLaptopUnibody, 0, 0.118, 0, true);
   addRoundedBox(
     lidPivot,
     0.348,
@@ -1569,19 +2262,48 @@ export function mountApartmentStudio(
     0.0034,
     false
   );
-  // Subtle centered laptop webcam notch & tiny glass lens
-  addRoundedBox(lidPivot, 0.044, 0.009, 0.0015, 0.001, matAnodized, 0, 0.224, 0.0048, false);
-  const lapCamLens = new THREE.Mesh(
-    new THREE.CircleGeometry(0.0024, 12),
-    new THREE.MeshBasicMaterial({ color: 0x26354d })
+  // Precision Laptop Webcam Module (glass pill + machined lens ring + sapphire optics + dual mic pinholes + privacy dot)
+  addRoundedBox(lidPivot, 0.048, 0.0095, 0.0015, 0.0015, matAnodized, 0, 0.2245, 0.0047, false);
+  const lapCamRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.0022, 0.003, 18),
+    new THREE.MeshStandardMaterial({ color: 0x3b4454, roughness: 0.35, metalness: 0.8 })
   );
-  lapCamLens.position.set(0, 0.224, 0.0058);
+  lapCamRing.position.set(0, 0.2245, 0.0056);
+  lidPivot.add(lapCamRing);
+  const lapCamLens = new THREE.Mesh(
+    new THREE.CircleGeometry(0.0022, 16),
+    new THREE.MeshPhysicalMaterial({ color: 0x162844, roughness: 0.1, metalness: 0.2, clearcoat: 1.0 })
+  );
+  lapCamLens.position.set(0, 0.2245, 0.00565);
   lidPivot.add(lapCamLens);
+  const lapCamPrivacy = new THREE.Mesh(
+    new THREE.CircleGeometry(0.0008, 10),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(0.32, 1.35, 0.62) })
+  );
+  lapCamPrivacy.position.set(0.007, 0.2245, 0.00565);
+  lidPivot.add(lapCamPrivacy);
+  [-0.014, 0.014].forEach((mx) => {
+    const micHole = new THREE.Mesh(
+      new THREE.CircleGeometry(0.00075, 10),
+      new THREE.MeshBasicMaterial({ color: 0x05070a })
+    );
+    micHole.position.set(mx, 0.2245, 0.00565);
+    lidPivot.add(micHole);
+  });
+
+  // Understated metallic brand wordmark centered on lower display chin ("NOVABOOK PRO")
+  const chinTex = trackTex(createLaptopBrandChinTexture(maxAniso));
+  const chinLogo = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.072, 0.009),
+    new THREE.MeshBasicMaterial({ map: chinTex, transparent: true, opacity: 0.78 })
+  );
+  chinLogo.position.set(0, 0.0095, 0.0051);
+  lidPivot.add(chinLogo);
 
   const laptopInstaller = createLaptopInstallerTexture(maxAniso);
   trackTex(laptopInstaller.texture);
   const laptopScreen = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.334, 0.208),
+    new THREE.PlaneGeometry(0.334, 0.205),
     new THREE.MeshStandardMaterial({
       color: 0x000000,
       emissiveMap: laptopInstaller.texture,
@@ -1591,33 +2313,144 @@ export function mountApartmentStudio(
       metalness: 0.0,
     })
   );
-  laptopScreen.position.set(0, 0.118, 0.0049);
+  laptopScreen.position.set(0, 0.1195, 0.0049);
   lidPivot.add(laptopScreen);
 
-  // Machined Aluminum & Brass USB-C Installer Flash Drive resting right in front of laptop
+  // Precision Matte Gunmetal Swivel USB 3.2 Flash Drive resting cleanly on bare walnut
   const usbGroup = new THREE.Group();
   usbGroup.position.set(0.62, 0.75, 0.28);
-  usbGroup.rotation.y = 0.52;
+  usbGroup.rotation.y = 0.44;
   installZone.add(usbGroup);
 
-  addRoundedBox(usbGroup, 0.074, 0.014, 0.024, 0.004, matBrushedAlum, 0, 0.007, 0, true);
-  // Dark chamfered recessed badge plate + knurled brass collar
-  addRoundedBox(usbGroup, 0.036, 0.002, 0.014, 0.001, matAnodized, 0.006, 0.0142, 0, false);
-  addRoundedBox(usbGroup, 0.008, 0.0155, 0.0255, 0.0015, matBrass, 0.03, 0.007, 0, false);
-  // Machined USB-C connector tip
-  addRoundedBox(usbGroup, 0.018, 0.008, 0.014, 0.002, matBrass, 0.044, 0.007, 0, true);
-  // Subtle glowing amber activity ring + rear machined brass keyring loop on USB drive
+  const matUsbDark = new THREE.MeshStandardMaterial({
+    color: 0x202530,
+    roughness: 0.62,
+    metalness: 0.72,
+  });
+  const matUsbPortCavity = new THREE.MeshStandardMaterial({
+    color: 0x090b10,
+    roughness: 0.92,
+  });
+  const matUsbBlueTongue = new THREE.MeshStandardMaterial({
+    color: 0x1d5bbf,
+    roughness: 0.55,
+    metalness: 0.12,
+  });
+
+  // Main low-profile bead-blasted gunmetal body (lifted slightly so swivel frame rests flush at y=0)
+  addRoundedBox(usbGroup, 0.052, 0.0086, 0.0185, 0.0022, matUsbDark, -0.006, 0.0058, 0, true);
+  // 3 machined tactile grip grooves on top face
+  [-0.018, -0.013, -0.008].forEach((gx) => {
+    addRoundedBox(usbGroup, 0.0018, 0.0008, 0.0125, 0.0003, matAnodized, gx, 0.0102, 0, false);
+  });
+  // Recessed satin brass brand inlay strip + micro pinhole LED
+  addRoundedBox(usbGroup, 0.014, 0.0007, 0.007, 0.0002, matBrass, 0.006, 0.0102, 0, false);
   const usbLed = new THREE.Mesh(
-    new THREE.BoxGeometry(0.004, 0.015, 0.025),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 1.5, 0.55) })
+    new THREE.CylinderGeometry(0.0009, 0.0009, 0.0008, 10),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(1.4, 0.92, 0.36) })
   );
-  usbLed.position.set(-0.022, 0.007, 0);
+  usbLed.position.set(-0.025, 0.0102, 0);
   usbGroup.add(usbLed);
-  const usbLoop = new THREE.Mesh(new THREE.TorusGeometry(0.009, 0.0018, 8, 18), matBrass);
+
+  // Articulated U-shaped matte brushed metal swivel guard (angled slightly open, flush on desk)
+  const swivelPivot = new THREE.Group();
+  swivelPivot.position.set(-0.006, 0.0058, 0);
+  swivelPivot.rotation.y = -0.22;
+  usbGroup.add(swivelPivot);
+  addRoundedBox(swivelPivot, 0.036, 0.0014, 0.0205, 0.0005, matSpaceBlackAlum, -0.014, 0.0051, 0, false);
+  addRoundedBox(swivelPivot, 0.036, 0.0014, 0.0205, 0.0005, matSpaceBlackAlum, -0.014, -0.0049, 0, false);
+  addRoundedBox(swivelPivot, 0.003, 0.0114, 0.0205, 0.001, matSpaceBlackAlum, -0.032, 0.0001, 0, true);
+  // Satin brass pivot rivet on top of swivel
+  const usbRivet = new THREE.Mesh(new THREE.CylinderGeometry(0.0036, 0.0036, 0.0016, 16), matBrass);
+  usbRivet.position.set(0, 0.0055, 0);
+  swivelPivot.add(usbRivet);
+
+  // Authentic USB-A 3.2 metal connector shell + 2 square latch holes + sapphire-blue tongue
+  addRoundedBox(usbGroup, 0.0155, 0.0054, 0.0124, 0.0006, matBrushedAlum, 0.0265, 0.0058, 0, true);
+  [-0.003, 0.003].forEach((hz) => {
+    addRoundedBox(usbGroup, 0.0032, 0.0008, 0.0028, 0.0002, matUsbPortCavity, 0.028, 0.0086, hz, false);
+  });
+  addRoundedBox(usbGroup, 0.0014, 0.0038, 0.0102, 0.0003, matUsbPortCavity, 0.0341, 0.0058, 0, false);
+  addRoundedBox(usbGroup, 0.0016, 0.0014, 0.0094, 0.0002, matUsbBlueTongue, 0.0342, 0.0066, 0, false);
+
+  // Subtle matte gunmetal keyring loop at rear of swivel
+  const usbLoop = new THREE.Mesh(new THREE.TorusGeometry(0.0068, 0.0013, 8, 18), matAnodized);
   usbLoop.rotation.x = Math.PI / 2;
-  usbLoop.position.set(-0.043, 0.007, 0);
+  usbLoop.position.set(-0.044, 0.0058, 0.002);
   usbGroup.add(usbLoop);
-  addContactShadow(usbGroup, 0.11, 0.05, 0.006, 0.0015, 0, 0.42);
+  addContactShadow(usbGroup, 0.105, 0.042, 0.002, 0.0012, 0, 0.45);
+
+  // Upgraded Two-Piece Premium Wireless Earbuds Charging Case ("AURA") resting cleanly on walnut
+  const earbudsCase = new THREE.Group();
+  earbudsCase.position.set(0.82, 0.75, 0.34);
+  earbudsCase.rotation.y = -0.34;
+  installZone.add(earbudsCase);
+
+  const matEarbudsShell = new THREE.MeshPhysicalMaterial({
+    color: 0x222732,
+    roughness: 0.74,
+    metalness: 0.14,
+    clearcoat: 0.08,
+    clearcoatRoughness: 0.55,
+  });
+  loadPhotoPbr(
+    '/textures/anodized-albedo.webp',
+    '/textures/anodized-normal.webp',
+    '/textures/anodized-roughness.webp',
+    2.4,
+    2.4,
+    0.32,
+    [matEarbudsShell]
+  );
+
+  // Sculpted lower pebble body + inset recessed parting groove + flush upper clamshell lid
+  addRoundedBox(earbudsCase, 0.058, 0.0152, 0.042, 0.0062, matEarbudsShell, 0, 0.0076, 0, true);
+  // Inset dark precision parting groove (flush inside silhouette — zero overhang)
+  addRoundedBox(earbudsCase, 0.0548, 0.0024, 0.0388, 0.0052, matUsbPortCavity, 0, 0.0154, 0, false);
+  // Separate upper hinged clamshell lid matching exact footprint
+  addRoundedBox(earbudsCase, 0.0578, 0.0092, 0.0418, 0.0044, matEarbudsShell, 0, 0.0201, 0, true);
+
+  // Subtle recessed front thumb-open lip chamfer + satin brass micro-accent
+  addRoundedBox(earbudsCase, 0.018, 0.0018, 0.0018, 0.0005, matUsbPortCavity, 0, 0.0156, 0.0202, false);
+  addRoundedBox(earbudsCase, 0.016, 0.0009, 0.0012, 0.0003, matBrass, 0, 0.0164, 0.0205, false);
+
+  // Subtle embossed AURA monogram decal centered on top of lid
+  const budsLidTex = trackTex(createEarbudsLidTexture(maxAniso));
+  const budsLidDecal = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.024, 0.024),
+    new THREE.MeshBasicMaterial({ map: budsLidTex, transparent: true, opacity: 0.85 })
+  );
+  budsLidDecal.rotation.x = -Math.PI / 2;
+  budsLidDecal.position.set(0, 0.0248, 0);
+  earbudsCase.add(budsLidDecal);
+
+  // Flush brushed-aluminum rear hinge bar
+  addRoundedBox(earbudsCase, 0.027, 0.0046, 0.0024, 0.0009, matBrushedAlum, 0, 0.0158, -0.0208, false);
+
+  // Recessed front charging LED diffuser pinhole (dark bezel + flush soft emerald lens)
+  const budsLedCollar = new THREE.Mesh(new THREE.RingGeometry(0.001, 0.0017, 14), matUsbPortCavity);
+  budsLedCollar.position.set(0, 0.0108, 0.0211);
+  earbudsCase.add(budsLedCollar);
+  const budsLed = new THREE.Mesh(
+    new THREE.CircleGeometry(0.001, 12),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(0.36, 1.48, 0.72) })
+  );
+  budsLed.position.set(0, 0.0108, 0.02115);
+  earbudsCase.add(budsLed);
+
+  // Side metallic lanyard loop anchor (right flank) + visible USB-C charging port (left-front flank)
+  addRoundedBox(earbudsCase, 0.0014, 0.0075, 0.0036, 0.0006, matBrushedAlum, 0.0289, 0.0095, 0.002, false);
+  [-0.0018, 0.0018].forEach((ly) => {
+    const hole = new THREE.Mesh(new THREE.CircleGeometry(0.0007, 10), matUsbPortCavity);
+    hole.rotation.y = Math.PI / 2;
+    hole.position.set(0.0297, 0.0095 + ly, 0.002);
+    earbudsCase.add(hole);
+  });
+  // Left-flank recessed USB-C port bezel + dark cavity
+  addRoundedBox(earbudsCase, 0.0012, 0.0036, 0.0094, 0.0008, matBrushedAlum, -0.0289, 0.0062, 0.002, false);
+  addRoundedBox(earbudsCase, 0.0014, 0.002, 0.0072, 0.0005, matUsbPortCavity, -0.0291, 0.0062, 0.002, false);
+
+  addContactShadow(earbudsCase, 0.082, 0.068, 0, 0.0012, 0, 0.5);
 
   // Ribbed Aluminum Pocket NVMe SSD Drive resting cleanly on walnut between desk mat and laptop pad
   const ssdGroup = new THREE.Group();
@@ -1625,23 +2458,33 @@ export function mountApartmentStudio(
   ssdGroup.rotation.y = 0.34;
   installZone.add(ssdGroup);
   addRoundedBox(ssdGroup, 0.098, 0.014, 0.054, 0.004, matSpaceBlackAlum, 0, 0.007, 0, true);
-  // 7 precision-milled cooling heatsink ribs along the top face
+  // 7 precision-milled cooling heatsink ribs (single InstancedMesh = -6 draw calls!) + recessed USB-C port
+  const ssdFinInst = new THREE.InstancedMesh(
+    new RoundedBoxGeometry(0.076, 0.0022, 0.0032, 1, 0.0006),
+    matBrushedAlum,
+    7
+  );
+  const fDummy = new THREE.Object3D();
   for (let i = 0; i < 7; i++) {
-    addRoundedBox(
-      ssdGroup,
-      0.076,
-      0.0022,
-      0.0032,
-      0.0006,
-      matBrushedAlum,
-      -0.004,
-      0.0145,
-      -0.018 + i * 0.006,
-      false
-    );
+    fDummy.position.set(-0.004, 0.0145, -0.018 + i * 0.006);
+    fDummy.updateMatrix();
+    ssdFinInst.setMatrixAt(i, fDummy.matrix);
   }
-  // Brushed-brass chamfered connector end-cap + micro sky-blue activity LED
+  ssdGroup.add(ssdFinInst);
+  // Brushed-brass chamfered connector end-cap + recessed USB-C port + micro sky-blue activity LED
   addRoundedBox(ssdGroup, 0.009, 0.0142, 0.0542, 0.002, matBrass, 0.046, 0.007, 0, false);
+  addRoundedBox(
+    ssdGroup,
+    0.0012,
+    0.0034,
+    0.0105,
+    0.0008,
+    new THREE.MeshStandardMaterial({ color: 0x07090d, roughness: 0.95 }),
+    0.0507,
+    0.007,
+    0,
+    false
+  );
   const ssdLed = new THREE.Mesh(
     new THREE.SphereGeometry(0.0019, 8, 8),
     new THREE.MeshBasicMaterial({ color: new THREE.Color(0.45, 1.85, 2.5) })
@@ -1668,6 +2511,19 @@ export function mountApartmentStudio(
   const dlSwitch = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.009, 16), matBrass);
   dlSwitch.position.set(-0.048, 0.026, 0.046);
   deskLamp.add(dlSwitch);
+  // Braided fabric cord exiting rear of weighted base
+  const lampCordCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0.095, 0.008, -0.025),
+    new THREE.Vector3(0.145, 0.0035, -0.085),
+    new THREE.Vector3(0.175, 0.003, -0.155),
+    new THREE.Vector3(0.185, -0.038, -0.185),
+  ]);
+  deskLamp.add(
+    new THREE.Mesh(
+      new THREE.TubeGeometry(lampCordCurve, 22, 0.0026, 8, false),
+      new THREE.MeshStandardMaterial({ color: 0x26221e, roughness: 0.92 })
+    )
+  );
   addContactShadow(deskLamp, 0.27, 0.27, 0, 0.0015, 0, 0.54);
 
   const lampTip = new THREE.Vector3(-0.275, 0.495, 0.165);
@@ -1735,10 +2591,22 @@ export function mountApartmentStudio(
   );
   dlHead.add(dlShadeInner);
 
-  // Frosted warm tungsten Edison globe bulb tucked inside dome
+  // Frosted warm tungsten Edison globe bulb + swivel brass thumbscrew + rolled brass lower rim
   const dlBulb = new THREE.Mesh(new THREE.SphereGeometry(0.029, 20, 14), matWarmBulb);
   dlBulb.position.set(0, -0.072, 0);
   dlHead.add(dlBulb);
+  const yokeAxle = new THREE.Mesh(new THREE.CylinderGeometry(0.0036, 0.0036, 0.032, 12), matAnodized);
+  yokeAxle.rotation.x = Math.PI / 2;
+  yokeAxle.position.set(0, 0.004, 0);
+  dlHead.add(yokeAxle);
+  const thumbScrew = new THREE.Mesh(new THREE.CylinderGeometry(0.0095, 0.0095, 0.0065, 20), matBrass);
+  thumbScrew.rotation.x = Math.PI / 2;
+  thumbScrew.position.set(0, 0.004, 0.017);
+  dlHead.add(thumbScrew);
+  const shadeRim = new THREE.Mesh(new THREE.TorusGeometry(0.1135, 0.0022, 10, 48), matBrass);
+  shadeRim.rotation.x = Math.PI / 2;
+  shadeRim.position.y = -0.106;
+  dlHead.add(shadeRim);
 
   // --- ZONE 3: GITHUB (Vertical 24" Code Monitor + Studio Headphones on Walnut Stand) ---
   const githubZone = new THREE.Group();
@@ -1888,6 +2756,9 @@ export function mountApartmentStudio(
     leg.position.set(lx, 0.11, lz);
     leg.castShadow = true;
     credenza.add(leg);
+    const cFerrule = new THREE.Mesh(new THREE.CylinderGeometry(0.0124, 0.0112, 0.036, 12), matBrass);
+    cFerrule.position.set(lx, 0.018, lz);
+    credenza.add(cFerrule);
   });
   addContactShadow(credenza, 1.95, 0.72, 0, 0.002, 0, 0.58);
 
@@ -1908,6 +2779,7 @@ export function mountApartmentStudio(
   phoneGroup.add(dockLed);
   const standArm = addRoundedBox(phoneGroup, 0.044, 0.11, 0.014, 0.004, matBrass, 0, 0.062, -0.022, true);
   standArm.rotation.x = -0.32;
+  addRoundedBox(phoneGroup, 0.054, 0.007, 0.012, 0.003, matOak, 0, 0.02, 0.026, true);
   addContactShadow(phoneGroup, 0.15, 0.15, 0, 0.0015, 0, 0.45);
 
   // Modern Titanium Smartphone Chassis with slim side buttons, antenna bands & braided charging cable
@@ -1922,10 +2794,34 @@ export function mountApartmentStudio(
   addRoundedBox(phoneTilt, 0.083, 0.0018, 0.008, 0.0005, matAnodized, 0, 0.064, 0, false);
   addRoundedBox(phoneTilt, 0.083, 0.0018, 0.008, 0.0005, matAnodized, 0, -0.064, 0, false);
   addRoundedBox(phoneTilt, 0.016, 0.0018, 0.001, 0.0004, matBrushedAlum, 0, 0.079, 0.0058, false);
-  // Machined side power & volume buttons
+  // Machined side power & volume buttons + rear triple-lens camera plateau + bottom ports
   addRoundedBox(phoneTilt, 0.003, 0.022, 0.004, 0.001, matBrushedAlum, 0.042, 0.018, 0, false);
   addRoundedBox(phoneTilt, 0.003, 0.016, 0.004, 0.001, matBrushedAlum, -0.042, 0.026, 0, false);
   addRoundedBox(phoneTilt, 0.003, 0.016, 0.004, 0.001, matBrushedAlum, -0.042, 0.004, 0, false);
+  addRoundedBox(phoneTilt, 0.032, 0.034, 0.0026, 0.005, matSpaceBlackAlum, -0.018, 0.056, -0.006, false);
+  const phoneLensMat = new THREE.MeshPhysicalMaterial({ color: 0x091020, roughness: 0.06, metalness: 0.25, clearcoat: 1.0 });
+  [
+    [-0.025, 0.063],
+    [-0.025, 0.049],
+    [-0.011, 0.056],
+  ].forEach(([lx, ly]) => {
+    const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.0062, 0.0065, 0.0022, 18), matBrushedAlum);
+    ring.rotation.x = Math.PI / 2;
+    ring.position.set(lx, ly, -0.0082);
+    phoneTilt.add(ring);
+    const glass = new THREE.Mesh(new THREE.CircleGeometry(0.0046, 14), phoneLensMat);
+    glass.rotation.y = Math.PI;
+    glass.position.set(lx, ly, -0.0094);
+    phoneTilt.add(glass);
+  });
+  const portMat = new THREE.MeshStandardMaterial({ color: 0x080a0f, roughness: 0.95 });
+  addRoundedBox(phoneTilt, 0.01, 0.001, 0.0032, 0.0005, portMat, 0, -0.0842, 0, false);
+  [-0.02, -0.014, 0.014, 0.02].forEach((sx) => {
+    const hole = new THREE.Mesh(new THREE.CircleGeometry(0.0011, 8), portMat);
+    hole.rotation.x = Math.PI / 2;
+    hole.position.set(sx, -0.0843, 0);
+    phoneTilt.add(hole);
+  });
 
   const phoneCableCurve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(0, 0.008, -0.048),
@@ -1954,10 +2850,25 @@ export function mountApartmentStudio(
   phoneScreen.position.z = 0.0062;
   phoneTilt.add(phoneScreen);
 
-  // Steaming Hand-Thrown Ceramic Espresso Cup & Saucer (beside smartphone)
+  // Steaming Hand-Thrown Ceramic Espresso Cup & Saucer seated cleanly atop Walnut & Cork Coaster
   const espresso = new THREE.Group();
   espresso.position.set(-0.56, 0.78, 0.06);
   credenza.add(espresso);
+
+  const coaster = new THREE.Mesh(new THREE.CylinderGeometry(0.082, 0.084, 0.004, 28), matWalnut);
+  coaster.position.y = 0.002;
+  coaster.receiveShadow = true;
+  espresso.add(coaster);
+  const corkInlay = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.074, 0.074, 0.0008, 28),
+    new THREE.MeshStandardMaterial({ color: 0x7a593a, roughness: 0.9 })
+  );
+  corkInlay.position.y = 0.0041;
+  espresso.add(corkInlay);
+
+  const saucerAssembly = new THREE.Group();
+  saucerAssembly.position.y = 0.004;
+  espresso.add(saucerAssembly);
 
   const saucerPts = [
     new THREE.Vector2(0.0, 0.0),
@@ -1967,28 +2878,31 @@ export function mountApartmentStudio(
     new THREE.Vector2(0.04, 0.005),
     new THREE.Vector2(0.0, 0.005),
   ];
-  const saucer = new THREE.Mesh(new THREE.LatheGeometry(saucerPts, 28), matCeramic);
+  const saucer = new THREE.Mesh(new THREE.LatheGeometry(saucerPts, 32), matCeramic);
   saucer.castShadow = true;
   saucer.receiveShadow = true;
-  espresso.add(saucer);
+  saucerAssembly.add(saucer);
 
   const cupPts = [
     new THREE.Vector2(0.0, 0.006),
-    new THREE.Vector2(0.028, 0.006),
-    new THREE.Vector2(0.042, 0.042),
-    new THREE.Vector2(0.044, 0.078),
-    new THREE.Vector2(0.039, 0.078),
-    new THREE.Vector2(0.036, 0.014),
+    new THREE.Vector2(0.024, 0.006),
+    new THREE.Vector2(0.027, 0.009),
+    new THREE.Vector2(0.041, 0.042),
+    new THREE.Vector2(0.0445, 0.076),
+    new THREE.Vector2(0.0435, 0.0792),
+    new THREE.Vector2(0.0412, 0.08),
+    new THREE.Vector2(0.039, 0.0788),
+    new THREE.Vector2(0.036, 0.016),
     new THREE.Vector2(0.0, 0.014),
   ];
-  const cup = new THREE.Mesh(new THREE.LatheGeometry(cupPts, 28), matCeramic);
+  const cup = new THREE.Mesh(new THREE.LatheGeometry(cupPts, 36), matCeramic);
   cup.castShadow = true;
-  espresso.add(cup);
+  saucerAssembly.add(cup);
 
   const cupHandle = new THREE.Mesh(new THREE.TorusGeometry(0.02, 0.0045, 10, 18, Math.PI), matCeramic);
   cupHandle.rotation.z = -Math.PI / 2;
   cupHandle.position.set(0.042, 0.046, 0);
-  espresso.add(cupHandle);
+  saucerAssembly.add(cupHandle);
 
   const cremaTex = trackTex(createEspressoCremaTexture(maxAniso));
   const crema = new THREE.Mesh(
@@ -2002,40 +2916,50 @@ export function mountApartmentStudio(
   );
   crema.rotation.x = -Math.PI / 2;
   crema.position.y = 0.068;
-  espresso.add(crema);
-  // Cork-inlaid dark walnut drink coaster grounding the saucer
-  const coaster = new THREE.Mesh(new THREE.CylinderGeometry(0.082, 0.084, 0.004, 28), matWalnut);
-  coaster.position.y = 0.002;
-  coaster.receiveShadow = true;
-  espresso.add(coaster);
-  // Small dark artisan chocolate square resting on gold foil on the saucer edge
-  addRoundedBox(espresso, 0.024, 0.0014, 0.024, 0.0005, matBrass, -0.046, 0.0125, 0.022, false);
-  addRoundedBox(
-    espresso,
-    0.019,
-    0.005,
-    0.019,
-    0.0015,
-    new THREE.MeshStandardMaterial({ color: 0x26150e, roughness: 0.42 }),
-    -0.046,
-    0.0155,
-    0.022,
-    true
+  saucerAssembly.add(crema);
+  // Glossy liquid coffee meniscus ring where crema meets the stoneware inner rim
+  const meniscus = new THREE.Mesh(
+    new THREE.TorusGeometry(0.0372, 0.0014, 10, 32),
+    new THREE.MeshPhysicalMaterial({ color: 0x2a1409, roughness: 0.06, clearcoat: 1.0, clearcoatRoughness: 0.05 })
   );
-  // Delicate brushed-brass espresso spoon resting on saucer
-  const spoonHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.0018, 0.0024, 0.075, 10), matBrass);
-  spoonHandle.rotation.z = Math.PI / 2;
-  spoonHandle.rotation.y = 0.55;
-  spoonHandle.position.set(0.025, 0.015, 0.048);
-  espresso.add(spoonHandle);
-  const spoonBowl = new THREE.Mesh(new THREE.SphereGeometry(0.0085, 12, 8), matBrass);
-  spoonBowl.scale.set(1.3, 0.28, 0.85);
-  spoonBowl.position.set(-0.008, 0.014, 0.068);
-  spoonBowl.rotation.y = 0.55;
-  espresso.add(spoonBowl);
+  meniscus.rotation.x = Math.PI / 2;
+  meniscus.position.y = 0.0686;
+  saucerAssembly.add(meniscus);
+  // Embossed 2x2 artisan dark-chocolate bar resting on crinkled gold foil on the saucer edge
+  addRoundedBox(saucerAssembly, 0.026, 0.0014, 0.026, 0.0005, matBrass, -0.046, 0.0125, 0.022, false);
+  const matChoc = new THREE.MeshPhysicalMaterial({ color: 0x26140c, roughness: 0.36, clearcoat: 0.22, clearcoatRoughness: 0.4 });
+  addRoundedBox(saucerAssembly, 0.02, 0.0032, 0.02, 0.001, matChoc, -0.046, 0.0145, 0.022, true);
+  [
+    [-0.0046, -0.0046],
+    [0.0046, -0.0046],
+    [-0.0046, 0.0046],
+    [0.0046, 0.0046],
+  ].forEach(([px, pz]) => {
+    addRoundedBox(saucerAssembly, 0.0078, 0.0026, 0.0078, 0.0009, matChoc, -0.046 + px, 0.0168, 0.022 + pz, false);
+  });
+  // Sculpted brushed-brass espresso spoon with arched handle & hollow concave bowl
+  const spoonGroup = new THREE.Group();
+  spoonGroup.position.set(0.022, 0.013, 0.05);
+  spoonGroup.rotation.y = 0.55;
+  saucerAssembly.add(spoonGroup);
+  const spoonCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.028, 0.001, 0),
+    new THREE.Vector3(0.0, 0.0022, 0),
+    new THREE.Vector3(0.036, 0.0055, 0),
+  ]);
+  spoonGroup.add(new THREE.Mesh(new THREE.TubeGeometry(spoonCurve, 14, 0.0016, 8, false), matBrass));
+  const matBrassDouble = matBrass.clone();
+  matBrassDouble.side = THREE.DoubleSide;
+  const spoonBowl = new THREE.Mesh(
+    new THREE.SphereGeometry(0.0085, 16, 10, 0, Math.PI * 2, Math.PI * 0.54, Math.PI * 0.46),
+    matBrassDouble
+  );
+  spoonBowl.scale.set(1.38, 0.52, 0.82);
+  spoonBowl.position.set(-0.036, 0.0048, 0);
+  spoonGroup.add(spoonBowl);
   addContactShadow(espresso, 0.2, 0.2, 0, 0.0012, 0, 0.42);
 
-  // Stacked Architectural Hardcover Design Books + Brass Prism + Ribbed Bud Vase beside Smartphone
+  // Stacked Architectural 3-Piece Hardcover Design Books + Brass Prism + Hollow-Rim Bud Vase
   const pageBlockTex = trackTex(createPageBlockEdgeTexture(maxAniso));
   const matPageStriated = new THREE.MeshStandardMaterial({
     map: pageBlockTex,
@@ -2046,48 +2970,43 @@ export function mountApartmentStudio(
   credenzaBooks.rotation.y = 0.14;
   credenza.add(credenzaBooks);
 
-  // Bottom large slate-navy hardcover book
-  addRoundedBox(
-    credenzaBooks,
-    0.22,
-    0.026,
-    0.162,
-    0.003,
-    new THREE.MeshStandardMaterial({ color: 0x243347, roughness: 0.78 }),
-    0,
-    0.013,
-    0,
-    true
-  );
-  addRoundedBox(credenzaBooks, 0.212, 0.021, 0.154, 0.001, matPageStriated, 0.004, 0.013, 0, false);
-  // Gold-foil spine stripe
-  addRoundedBox(credenzaBooks, 0.003, 0.024, 0.14, 0.0005, matBrass, -0.1095, 0.013, 0, false);
+  const addHardcoverBook = (
+    parent: THREE.Object3D,
+    w: number,
+    h: number,
+    d: number,
+    coverHex: number,
+    withGoldStripe: boolean
+  ) => {
+    const coverMat = new THREE.MeshStandardMaterial({ color: coverHex, roughness: 0.8 });
+    const boardT = 0.0028;
+    addRoundedBox(parent, w, boardT, d, 0.0012, coverMat, 0, boardT * 0.5, 0, true);
+    addRoundedBox(parent, w, boardT, d, 0.0012, coverMat, 0, h - boardT * 0.5, 0, true);
+    addRoundedBox(parent, 0.007, h, d, 0.0028, coverMat, -w * 0.5 + 0.0035, h * 0.5, 0, true);
+    addRoundedBox(parent, w - 0.009, h - boardT * 2, d - 0.008, 0.0008, matPageStriated, 0.0015, h * 0.5, 0, false);
+    const hbMat = new THREE.MeshStandardMaterial({ color: 0x7c1d2c, roughness: 0.85 });
+    [-(d * 0.5 - 0.004), d * 0.5 - 0.004].forEach((hz) => {
+      addRoundedBox(parent, 0.004, h - boardT * 2.2, 0.0024, 0.0008, hbMat, -w * 0.5 + 0.008, h * 0.5, hz, false);
+    });
+    if (withGoldStripe) {
+      addRoundedBox(parent, 0.0015, h - 0.004, d - 0.022, 0.0004, matBrass, -w * 0.5 - 0.0004, h * 0.5, 0, false);
+    }
+  };
+  addHardcoverBook(credenzaBooks, 0.22, 0.026, 0.162, 0x243347, true);
 
   // Top warm sand-linen hardcover book rotated slightly organically
   const topBook = new THREE.Group();
   topBook.position.set(0.008, 0.026, 0.004);
   topBook.rotation.y = -0.11;
   credenzaBooks.add(topBook);
-  addRoundedBox(
-    topBook,
-    0.188,
-    0.02,
-    0.138,
-    0.003,
-    new THREE.MeshStandardMaterial({ color: 0xbfb39e, roughness: 0.85 }),
-    0,
-    0.01,
-    0,
-    true
-  );
-  addRoundedBox(topBook, 0.18, 0.016, 0.13, 0.001, matPageStriated, 0.004, 0.01, 0, false);
+  addHardcoverBook(topBook, 0.188, 0.02, 0.138, 0xbfb39e, false);
   // Heavy brushed-brass geometric octahedron paperweight catching golden dome-lamp glint
   const brassPrism = new THREE.Mesh(new THREE.OctahedronGeometry(0.026, 0), matBrass);
   brassPrism.position.set(-0.042, 0.042, 0.018);
   brassPrism.rotation.set(0.32, 0.55, 0.18);
   brassPrism.castShadow = true;
   topBook.add(brassPrism);
-  // Petite ceramic bud vase with twin delicate botanical stems
+  // Petite ceramic bud vase with hollow inner lip & twin delicate botanical stems
   const budVase = new THREE.Mesh(
     new THREE.LatheGeometry(
       [
@@ -2096,8 +3015,10 @@ export function mountApartmentStudio(
         new THREE.Vector2(0.032, 0.038),
         new THREE.Vector2(0.014, 0.088),
         new THREE.Vector2(0.016, 0.105),
+        new THREE.Vector2(0.013, 0.105),
+        new THREE.Vector2(0.01, 0.085),
       ],
-      24
+      28
     ),
     matCeramic
   );
@@ -2123,10 +3044,10 @@ export function mountApartmentStudio(
   });
   addContactShadow(credenzaBooks, 0.26, 0.21, 0, 0.0012, 0, 0.4);
 
-  // Soft feathered sprite wisps for realistic espresso steam
+  // Soft feathered sprite wisps for realistic rising helical espresso steam (6 layered wisps)
   const softParticleTex = trackTex(createSoftParticleTexture());
   const steamPuffs: THREE.Sprite[] = [];
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 6; i++) {
     const sprite = new THREE.Sprite(
       new THREE.SpriteMaterial({
         map: softParticleTex,
@@ -2136,7 +3057,7 @@ export function mountApartmentStudio(
         depthWrite: false,
       })
     );
-    sprite.userData.phase = i * 0.25;
+    sprite.userData.phase = i / 6;
     espresso.add(sprite);
     steamPuffs.push(sprite);
   }
@@ -2148,12 +3069,16 @@ export function mountApartmentStudio(
 
   const domeBasePts = [
     new THREE.Vector2(0, 0),
-    new THREE.Vector2(0.075, 0),
-    new THREE.Vector2(0.065, 0.06),
-    new THREE.Vector2(0.045, 0.15),
-    new THREE.Vector2(0.04, 0.2),
+    new THREE.Vector2(0.082, 0),
+    new THREE.Vector2(0.082, 0.009),
+    new THREE.Vector2(0.072, 0.018),
+    new THREE.Vector2(0.044, 0.055),
+    new THREE.Vector2(0.029, 0.105),
+    new THREE.Vector2(0.032, 0.155),
+    new THREE.Vector2(0.043, 0.195),
+    new THREE.Vector2(0.036, 0.202),
   ];
-  const domeStem = new THREE.Mesh(new THREE.LatheGeometry(domeBasePts, 28), matBrass);
+  const domeStem = new THREE.Mesh(new THREE.LatheGeometry(domeBasePts, 40), matBrass);
   domeStem.castShadow = true;
   domeLamp.add(domeStem);
 
@@ -2174,6 +3099,16 @@ export function mountApartmentStudio(
   );
   domeShade.position.y = 0.175;
   domeLamp.add(domeShade);
+  const domeFinial = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.017, 0.008, 24), matBrass);
+  domeFinial.position.y = 0.321;
+  domeLamp.add(domeFinial);
+  const domeDiffuser = new THREE.Mesh(
+    new THREE.CircleGeometry(0.136, 32),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(1.85, 1.38, 0.82), transparent: true, opacity: 0.72 })
+  );
+  domeDiffuser.rotation.x = Math.PI / 2;
+  domeDiffuser.position.y = 0.148;
+  domeLamp.add(domeDiffuser);
   addContactShadow(domeLamp, 0.22, 0.22, 0, 0.0015, 0, 0.42);
 
   // Twin Framed Architectural Prints above Credenza
@@ -2247,8 +3182,21 @@ export function mountApartmentStudio(
 
   // Structural oak base cradle
   addRoundedBox(armchair, 0.8, 0.045, 0.74, 0.012, matOak, 0, 0.29, 0, true);
-  // Plush rounded seat cushion
+  // Plush rounded seat cushion + tailored stitched piping welt
   addRoundedBox(armchair, 0.78, 0.17, 0.76, 0.068, matBoucle, 0, 0.4, 0.01, true);
+  const matPiping = new THREE.MeshPhysicalMaterial({ color: 0x263d35, roughness: 0.9, sheen: 0.4 });
+  const seatPipePts = [
+    new THREE.Vector3(-0.34, 0.483, -0.32),
+    new THREE.Vector3(0.34, 0.483, -0.32),
+    new THREE.Vector3(0.34, 0.483, 0.34),
+    new THREE.Vector3(-0.34, 0.483, 0.34),
+  ];
+  armchair.add(
+    new THREE.Mesh(
+      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(seatPipePts, true, 'catmullrom', 0.2), 48, 0.0055, 8, true),
+      matPiping
+    )
+  );
   // Gently reclined plush back cushion + lower lumbar bolster
   const acBack = addRoundedBox(armchair, 0.76, 0.52, 0.18, 0.072, matBoucle, 0, 0.71, -0.3, true);
   acBack.rotation.x = -0.16;
@@ -2305,7 +3253,14 @@ export function mountApartmentStudio(
     tleg.rotation.x = -Math.sin(a) * 0.08;
     tleg.castShadow = true;
     coffeeTable.add(tleg);
+    const ctFerrule = new THREE.Mesh(new THREE.CylinderGeometry(0.0148, 0.014, 0.045, 14), matBrass);
+    ctFerrule.position.set(Math.cos(a) * 0.256, 0.022, Math.sin(a) * 0.256);
+    ctFerrule.rotation.copy(tleg.rotation);
+    coffeeTable.add(ctFerrule);
   }
+  const ctApron = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.24, 0.022, 24), matOak);
+  ctApron.position.y = 0.394;
+  coffeeTable.add(ctApron);
   addContactShadow(coffeeTable, 0.96, 0.96, 0, 0.005, 0, 0.52);
 
   // Open Leather-Bound FAQ Notebook with Animated 3D Page Turning + Sculpted Fountain Pen
@@ -2326,6 +3281,15 @@ export function mountApartmentStudio(
     clearcoat: 0.18,
     clearcoatRoughness: 0.56,
   });
+  loadPhotoPbr(
+    '/textures/leather-albedo.webp',
+    '/textures/leather-normal.webp',
+    '/textures/leather-roughness.webp',
+    1.5,
+    1.5,
+    0.68,
+    [matLeather]
+  );
   const paperBumpTex = trackTex(createPaperBumpTexture(maxAniso));
 
   // Stitched dark leather hardcover + rounded spine binding + 4 brass corner protectors
@@ -2346,6 +3310,12 @@ export function mountApartmentStudio(
   bookSpine.rotation.z = Math.PI;
   bookSpine.position.set(0, 0.003, 0);
   notebook.add(bookSpine);
+  const nbHeadbandMat = new THREE.MeshStandardMaterial({ color: 0x7c1d2c, roughness: 0.8 });
+  [-0.143, 0.143].forEach((hz) => {
+    const hb = new THREE.Mesh(new THREE.TorusGeometry(0.0085, 0.002, 8, 16, Math.PI), nbHeadbandMat);
+    hb.position.set(0, 0.004, hz);
+    notebook.add(hb);
+  });
 
   // Thick layered paper block stacks (visible striated cream page edges)
   addRoundedBox(notebook, bookHalfW - 0.004, 0.012, bookDepth - 0.004, 0.002, matPageStriated, -bookHalfW * 0.5, 0.008, 0, true);
@@ -2438,6 +3408,17 @@ export function mountApartmentStudio(
   const turnFrontMesh = new THREE.Mesh(turnFrontGeo, turnFrontMat);
   turnFrontMesh.castShadow = true;
   const turnBackMesh = new THREE.Mesh(turnBackGeo, turnBackMat);
+  // Dynamic soft shadow curtain gliding across underlying spread beneath the lifting page!
+  const turnShadowMat = new THREE.MeshBasicMaterial({
+    map: contactShadowTex,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+  });
+  const turnShadowMesh = new THREE.Mesh(new THREE.PlaneGeometry(bookHalfW * 0.85, bookDepth * 0.96), turnShadowMat);
+  turnShadowMesh.rotation.x = -Math.PI / 2;
+  turnShadowMesh.position.set(0, 0.0158, 0);
+  notebook.add(turnShadowMesh);
   turningSheetGroup.add(turnFrontMesh, turnBackMesh);
 
   // Page-Turn State Machine
@@ -2490,32 +3471,79 @@ export function mountApartmentStudio(
     turningSheetGroup.visible = true;
   };
 
-  // Sculpted Fountain Pen on a Curved Walnut Pen Rest (obsidian resin barrel + brass band + clip + gold nib)
+  // Sculpted Fountain Pen on a Carved Concave Walnut Pen Rest (spade gold nib + slit + breather hole + feed)
   const penGroup = new THREE.Group();
   penGroup.position.set(0.268, 0.008, 0.02);
   penGroup.rotation.y = 1.24;
   notebook.add(penGroup);
-  addRoundedBox(penGroup, 0.026, 0.007, 0.022, 0.003, matWalnut, -0.01, -0.0075, 0, true);
-  const penBarrel = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.0052, 0.0042, 0.125, 14),
-    new THREE.MeshPhysicalMaterial({ color: 0x161922, roughness: 0.22, clearcoat: 0.9 })
-  );
+  const restShape = new THREE.Shape();
+  restShape.moveTo(-0.011, -0.004);
+  restShape.lineTo(0.011, -0.004);
+  restShape.lineTo(0.011, 0.003);
+  restShape.absarc(0, 0.0055, 0.006, -0.35, Math.PI + 0.35, true);
+  restShape.lineTo(-0.011, -0.004);
+  const restGeo = new THREE.ExtrudeGeometry(restShape, {
+    depth: 0.024,
+    bevelEnabled: true,
+    bevelThickness: 0.0012,
+    bevelSize: 0.001,
+    bevelSegments: 2,
+  });
+  restGeo.center();
+  restGeo.rotateY(Math.PI / 2);
+  const penRest = new THREE.Mesh(restGeo, matWalnut);
+  penRest.position.set(-0.01, -0.0065, 0);
+  penRest.castShadow = true;
+  penGroup.add(penRest);
+
+  const penResinMat = new THREE.MeshPhysicalMaterial({ color: 0x161922, roughness: 0.22, clearcoat: 0.9 });
+  const penBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.0052, 0.0042, 0.125, 16), penResinMat);
   penBarrel.rotation.z = Math.PI / 2;
   penBarrel.castShadow = true;
   penGroup.add(penBarrel);
-  const penBand = new THREE.Mesh(new THREE.CylinderGeometry(0.0056, 0.0056, 0.012, 14), matBrass);
+  const penRearCap = new THREE.Mesh(new THREE.SphereGeometry(0.0042, 12, 10), matBrass);
+  penRearCap.position.x = -0.0625;
+  penGroup.add(penRearCap);
+  const penBand = new THREE.Mesh(new THREE.CylinderGeometry(0.0056, 0.0056, 0.012, 16), matBrass);
   penBand.rotation.z = Math.PI / 2;
   penBand.position.x = 0.015;
   penGroup.add(penBand);
-  const penNib = new THREE.Mesh(new THREE.ConeGeometry(0.0042, 0.022, 12), matBrass);
-  penNib.rotation.z = -Math.PI / 2;
-  penNib.position.x = 0.072;
+  const penGrip = new THREE.Mesh(new THREE.CylinderGeometry(0.0034, 0.0045, 0.016, 16), penResinMat);
+  penGrip.rotation.z = -Math.PI / 2;
+  penGrip.position.x = 0.068;
+  penGroup.add(penGrip);
+
+  const nibShape = new THREE.Shape();
+  nibShape.moveTo(0, -0.0022);
+  nibShape.quadraticCurveTo(0.007, -0.0034, 0.011, -0.0026);
+  nibShape.lineTo(0.022, 0);
+  nibShape.lineTo(0.011, 0.0026);
+  nibShape.quadraticCurveTo(0.007, 0.0034, 0, 0.0022);
+  nibShape.closePath();
+  const nibGeo = new THREE.ExtrudeGeometry(nibShape, {
+    depth: 0.0009,
+    bevelEnabled: true,
+    bevelThickness: 0.0003,
+    bevelSize: 0.0002,
+    bevelSegments: 1,
+  });
+  nibGeo.rotateX(Math.PI / 2);
+  const penNib = new THREE.Mesh(nibGeo, matBrass);
+  penNib.position.set(0.075, 0.0012, 0);
   penGroup.add(penNib);
+  addRoundedBox(penGroup, 0.015, 0.0022, 0.0036, 0.0008, new THREE.MeshStandardMaterial({ color: 0x10131a, roughness: 0.85 }), 0.082, -0.0008, 0, false);
+  const nibSlit = new THREE.Mesh(new THREE.BoxGeometry(0.011, 0.0004, 0.00045), new THREE.MeshBasicMaterial({ color: 0x1a140a }));
+  nibSlit.position.set(0.09, 0.0016, 0);
+  penGroup.add(nibSlit);
+  const breatherHole = new THREE.Mesh(new THREE.CircleGeometry(0.0008, 10), new THREE.MeshBasicMaterial({ color: 0x1a140a }));
+  breatherHole.rotation.x = -Math.PI / 2;
+  breatherHole.position.set(0.084, 0.00165, 0);
+  penGroup.add(breatherHole);
   const penClip = addRoundedBox(penGroup, 0.045, 0.002, 0.0024, 0.0006, matBrass, -0.022, 0.0062, 0, false);
   penClip.castShadow = false;
   addContactShadow(notebook, 0.48, 0.36, 0, -0.005, 0, 0.42);
 
-  // Folded Slim-Frame Reading Glasses resting naturally flat beside the FAQ notebook on the oak table
+  // Folded Slim-Frame Reading Glasses with Nose Pads, Brass Rivets & Curved Ear-Tip Temple Arms
   const glassesGroup = new THREE.Group();
   glassesGroup.position.set(-0.25, 0.439, 0.19);
   glassesGroup.rotation.y = 0.42;
@@ -2535,7 +3563,6 @@ export function mountApartmentStudio(
     clearcoat: 1.0,
     side: THREE.DoubleSide,
   });
-  // Frame front lying gently tilted (frames face up-slightly-angled while resting on folded arms)
   const glassesFront = new THREE.Group();
   glassesFront.position.set(0, 0.016, 0.018);
   glassesFront.rotation.x = -0.32;
@@ -2549,64 +3576,104 @@ export function mountApartmentStudio(
     lens.position.set(gx, 0, 0);
     glassesFront.add(lens);
   });
-  // Delicate brass nose bridge & temple hinges connected cleanly to outer rims
   const bridge = new THREE.Mesh(new THREE.CylinderGeometry(0.0014, 0.0014, 0.014, 10), matBrass);
   bridge.rotation.z = Math.PI / 2;
   bridge.position.set(0, 0.002, 0);
   glassesFront.add(bridge);
-  [-0.044, 0.044].forEach((hx) => {
-    const hinge = addRoundedBox(glassesFront, 0.005, 0.004, 0.006, 0.001, matBrass, hx, 0.003, -0.002, false);
-    hinge.castShadow = false;
+  const matNosePad = new THREE.MeshPhysicalMaterial({ color: 0xf4eee2, transparent: true, opacity: 0.65, roughness: 0.35 });
+  [-1, 1].forEach((s) => {
+    addRoundedBox(glassesFront, 0.005, 0.004, 0.006, 0.001, matBrass, s * 0.044, 0.003, -0.002, false);
+    const padArm = new THREE.Mesh(new THREE.CylinderGeometry(0.0005, 0.0005, 0.0065, 6), matBrass);
+    padArm.position.set(s * 0.0075, -0.0045, -0.0032);
+    padArm.rotation.set(0.5, 0, s * 0.35);
+    glassesFront.add(padArm);
+    const pad = new THREE.Mesh(new THREE.SphereGeometry(0.0024, 10, 8), matNosePad);
+    pad.scale.set(0.55, 1.35, 0.35);
+    pad.position.set(s * 0.0085, -0.0065, -0.0055);
+    glassesFront.add(pad);
+    const rivet = new THREE.Mesh(new THREE.CircleGeometry(0.0011, 8), matBrass);
+    rivet.position.set(s * 0.0415, 0.003, 0.0025);
+    glassesFront.add(rivet);
+
+    const armCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(s * 0.044, 0.017, 0.015),
+      new THREE.Vector3(s * 0.045, 0.013, -0.022),
+      new THREE.Vector3(s * 0.042, 0.008, -0.064),
+      new THREE.Vector3(s * 0.036, 0.003, -0.088),
+    ]);
+    const armMesh = new THREE.Mesh(new THREE.TubeGeometry(armCurve, 18, 0.0017, 8, false), matTortoise);
+    armMesh.castShadow = true;
+    glassesGroup.add(armMesh);
   });
-  // Open sculpted temple arms resting neatly backward on the oak tabletop
-  const armL = addRoundedBox(glassesGroup, 0.0032, 0.0036, 0.095, 0.0012, matTortoise, -0.044, 0.011, -0.028, true);
-  armL.rotation.x = 0.14;
-  armL.rotation.y = 0.08;
-  const armR = addRoundedBox(glassesGroup, 0.0032, 0.0036, 0.095, 0.0012, matTortoise, 0.044, 0.011, -0.028, true);
-  armR.rotation.x = 0.14;
-  armR.rotation.y = -0.08;
   addContactShadow(glassesGroup, 0.12, 0.12, 0, 0.001, -0.018, 0.34);
 
-  // Amber Ribbed-Glass Candle Votive casting living warm golden highlights across the FAQ pages
+  // 20-Flute Ribbed Amber Glass Candle Votive + Concave Melted Wax Pool + Charred Cotton Wick
   const candleGroup = new THREE.Group();
   candleGroup.position.set(-0.22, 0.437, -0.23);
   coffeeTable.add(candleGroup);
-  const candleGlass = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.036, 0.032, 0.072, 24, 1, true),
-    new THREE.MeshPhysicalMaterial({
-      color: 0xc26e24,
-      transparent: true,
-      opacity: 0.56,
-      roughness: 0.18,
-      clearcoat: 1.0,
-      side: THREE.DoubleSide,
-    })
-  );
+  const candleGlassMat = new THREE.MeshPhysicalMaterial({
+    color: 0xc26e24,
+    transparent: true,
+    opacity: 0.58,
+    roughness: 0.15,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.1,
+    side: THREE.DoubleSide,
+  });
+  const candleGlass = new THREE.Mesh(createFlutedGlassGeometry(0.036, 0.032, 0.072, 20, 80, 8), candleGlassMat);
   candleGlass.position.y = 0.036;
   candleGroup.add(candleGlass);
+  const candleBaseGlass = new THREE.Mesh(new THREE.CylinderGeometry(0.0315, 0.031, 0.007, 28), candleGlassMat);
+  candleBaseGlass.position.y = 0.0035;
+  candleGroup.add(candleBaseGlass);
+  const candleLip = new THREE.Mesh(new THREE.TorusGeometry(0.036, 0.0017, 10, 40), candleGlassMat);
+  candleLip.rotation.x = Math.PI / 2;
+  candleLip.position.y = 0.072;
+  candleGroup.add(candleLip);
+
+  const waxPts = [
+    new THREE.Vector2(0.0, 0.007),
+    new THREE.Vector2(0.029, 0.007),
+    new THREE.Vector2(0.0312, 0.044),
+    new THREE.Vector2(0.025, 0.0425),
+    new THREE.Vector2(0.014, 0.0385),
+    new THREE.Vector2(0.0, 0.0378),
+  ];
   const candleWax = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.031, 0.029, 0.042, 20),
-    new THREE.MeshStandardMaterial({
-      color: 0xebd8be,
-      emissive: 0xd97a26,
-      emissiveIntensity: 0.22,
-      roughness: 0.72,
+    new THREE.LatheGeometry(waxPts, 28),
+    new THREE.MeshPhysicalMaterial({
+      color: 0xe6d2b5,
+      emissive: 0xc96b20,
+      emissiveIntensity: 0.14,
+      roughness: 0.52,
+      clearcoat: 0.18,
     })
   );
-  candleWax.position.y = 0.021;
   candleGroup.add(candleWax);
-  const candleFlame = new THREE.Mesh(
-    new THREE.ConeGeometry(0.0046, 0.016, 12),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(1.9, 1.25, 0.48) })
+
+  const wickCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 0.037, 0),
+    new THREE.Vector3(0.0006, 0.042, 0.0003),
+    new THREE.Vector3(0.0014, 0.0465, 0.0006),
+  ]);
+  candleGroup.add(
+    new THREE.Mesh(
+      new THREE.TubeGeometry(wickCurve, 8, 0.0009, 6, false),
+      new THREE.MeshStandardMaterial({ color: 0x161210, roughness: 0.96 })
+    )
   );
-  candleFlame.position.y = 0.052;
+  const candleFlame = new THREE.Mesh(
+    new THREE.ConeGeometry(0.0044, 0.015, 12),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(1.48, 0.96, 0.38) })
+  );
+  candleFlame.position.set(0.0014, 0.0505, 0.0006);
   candleGroup.add(candleFlame);
   const candleHalo = new THREE.Sprite(
     new THREE.SpriteMaterial({
       map: softParticleTex,
       color: 0xffa642,
       transparent: true,
-      opacity: 0.28,
+      opacity: 0.15,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     })
@@ -2653,6 +3720,17 @@ export function mountApartmentStudio(
   const flBulb = new THREE.Mesh(new THREE.SphereGeometry(0.04, 14, 12), matWarmBulb);
   flBulb.position.set(0.36, 1.66, -0.32);
   floorLamp.add(flBulb);
+  // Brass drop rod & 3-spoke harp joining arched stem cleanly to linen shade
+  const flDrop = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.14, 10), matBrass);
+  flDrop.position.set(0.36, 1.77, -0.32);
+  floorLamp.add(flDrop);
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2;
+    const spoke = new THREE.Mesh(new THREE.CylinderGeometry(0.002, 0.002, 0.17, 6), matBrass);
+    spoke.position.set(0.36 + Math.cos(a) * 0.085, 1.795, -0.32 + Math.sin(a) * 0.085);
+    spoke.rotation.set(0, -a, Math.PI / 2);
+    floorLamp.add(spoke);
+  }
 
   // ---------------------------------------------------------------------------
   // 5. BOTANICAL PLANTS (Sculpted Leaves — Organic Home Life)
@@ -2757,87 +3835,122 @@ export function mountApartmentStudio(
   scene.add(dustMotes);
 
   // ---------------------------------------------------------------------------
-  // 6. CINEMATIC STUDIO LIGHTING RIG (Physically Scaled + Area Lights)
+  // 6. CINEMATIC STUDIO LIGHTING RIG (Blue-Hour Key + Baked Practical Shadows)
   // ---------------------------------------------------------------------------
-  const hemi = new THREE.HemisphereLight(0x88b0f0, 0x2d2219, 0.42);
+  const shadowHeroSize = compactInit ? 512 : 1024;
+  const shadowSunSize = compactInit ? 1024 : 2048;
+
+  const hemi = new THREE.HemisphereLight(0x7ca8f0, 0x2a1d14, 0.34);
   scene.add(hemi);
 
   // Cool Blue-Hour Twilight Sunlight grazing through the left window mullions
-  const windowSun = new THREE.DirectionalLight(0x9ec4ff, 1.15);
+  const windowSun = new THREE.DirectionalLight(0x8ab8ff, 1.35);
   windowSun.position.set(-7.2, 4.4, 1.3);
-  windowSun.target.position.set(0.3, 0.4, -0.35);
+  windowSun.target.position.set(0.25, 0.4, -0.35);
   windowSun.castShadow = true;
-  windowSun.shadow.mapSize.set(2048, 2048);
-  windowSun.shadow.camera.left = -5.2;
-  windowSun.shadow.camera.right = 5.2;
-  windowSun.shadow.camera.top = 4.6;
-  windowSun.shadow.camera.bottom = -4.2;
-  windowSun.shadow.camera.near = 1.5;
-  windowSun.shadow.camera.far = 18;
-  windowSun.shadow.normalBias = 0.024;
-  windowSun.shadow.bias = -0.00025;
-  windowSun.shadow.radius = 3.5;
-  windowSun.shadow.intensity = 0.7;
-  // Static apartment geometry: bake directional shadow map once instead of every frame!
+  windowSun.shadow.mapSize.set(shadowSunSize, shadowSunSize);
+  windowSun.shadow.camera.left = -4.2;
+  windowSun.shadow.camera.right = 4.2;
+  windowSun.shadow.camera.top = 3.6;
+  windowSun.shadow.camera.bottom = -3.2;
+  windowSun.shadow.camera.near = 2.0;
+  windowSun.shadow.camera.far = 15.5;
+  windowSun.shadow.normalBias = 0.018;
+  windowSun.shadow.bias = -0.00018;
+  windowSun.shadow.radius = 2.6;
+  windowSun.shadow.intensity = 0.78;
   windowSun.shadow.autoUpdate = false;
   windowSun.shadow.needsUpdate = true;
   scene.add(windowSun, windowSun.target);
 
   // Soft Window Area Light (silky sky reflections across oak floor, laptop & armchair)
-  const windowArea = new THREE.RectAreaLight(0x82b2f5, 1.15, 3.1, 1.9);
+  const windowArea = new THREE.RectAreaLight(0x78aef8, 1.45, 3.1, 1.9);
   windowArea.position.set(-3.42, 1.74, 0.38);
   windowArea.lookAt(0.5, 1.1, 0.1);
   scene.add(windowArea);
 
+  // Architectural Ceiling Cove Wall-Wash grazing down the 28 fluted walnut slats & framed prints
+  const coveWash = new THREE.RectAreaLight(0xffbe76, compactInit ? 1.2 : 1.85, 5.2, 0.28);
+  coveWash.position.set(0.1, 3.04, -2.26);
+  coveWash.lookAt(0.1, 1.2, -2.54);
+  scene.add(coveWash);
+
   // Warm Monitor Rear Bias Area Light (glows softly onto the fluted walnut wall slats!)
-  const biasArea = new THREE.RectAreaLight(0xffa952, 2.8, 1.15, 0.24);
+  const biasArea = new THREE.RectAreaLight(0xff9d42, 3.2, 1.15, 0.24);
   biasArea.position.set(-0.6, 1.14, -2.02);
   biasArea.lookAt(-0.6, 1.14, -2.55);
   scene.add(biasArea);
 
   // Subtle Cool Monitor Screen Spill onto mechanical keyboard & walnut desk
-  const monitorSpill = new THREE.RectAreaLight(0x7bbaff, 0.9, 0.86, 0.42);
+  const monitorSpill = new THREE.RectAreaLight(0x70b4ff, 0.78, 0.86, 0.42);
   monitorSpill.position.set(-0.6, 1.14, -1.92);
   monitorSpill.lookAt(-0.6, 0.88, -1.1);
   scene.add(monitorSpill);
 
   // Warm-Neutral Monitor Top Light Bar SpotLight (downward-only beam onto keyboard & DAC — zero glare on monitor glass!)
-  const lightBarLight = new THREE.SpotLight(0xffe7c2, 1.35, 2.2, Math.PI / 3.1, 0.92, 2);
+  const lightBarLight = new THREE.SpotLight(0xffe9cc, 1.85, 2.2, Math.PI / 3.1, 0.9, 2);
   lightBarLight.position.set(-0.6, 1.34, -1.74);
   lightBarLight.target.position.set(-0.6, 0.75, -1.5);
   scene.add(lightBarLight, lightBarLight.target);
 
-  // Subtle Cool Twilight Grazing Rim on Install Laptop & Ribbed SSD (fast PointLight instead of extra RectAreaLight!)
-  const laptopRimLight = new THREE.PointLight(0x88bcff, 0.62, 1.9, 2);
-  laptopRimLight.position.set(-0.08, 1.02, -1.28);
+  // Subtle Cool Twilight Grazing Rim on Install Laptop & Ribbed SSD
+  const laptopRimLight = new THREE.PointLight(0x88bcff, 0.32, 1.85, 2);
+  laptopRimLight.position.set(-0.08, 1.04, -1.28);
   scene.add(laptopRimLight);
 
-  // Warm Tungsten Architect Desk Lamp SpotLight (physically tuned for laptop keys, USB & walnut grain)
-  const deskSpot = new THREE.SpotLight(0xffcf88, 3.1, 5.5, Math.PI / 2.1, 0.92, 2);
-  deskSpot.position.set(0.32, 1.16, -1.66);
+  // Warm Tungsten Architect Desk Lamp SpotLight (soft diffused cone — zero blown-out wood glare!)
+  const deskSpot = new THREE.SpotLight(0xffc878, 2.25, 4.2, Math.PI / 2.75, 0.92, 2);
+  deskSpot.position.set(0.36, 1.24, -1.62);
   deskSpot.target.position.set(0.24, 0.75, -1.52);
   deskSpot.castShadow = true;
-  deskSpot.shadow.mapSize.set(1024, 1024);
-  deskSpot.shadow.bias = -0.0003;
-  deskSpot.shadow.normalBias = 0.015;
-  deskSpot.shadow.radius = 3.0;
+  deskSpot.shadow.mapSize.set(shadowHeroSize, shadowHeroSize);
+  deskSpot.shadow.focus = 0.78;
+  deskSpot.shadow.bias = -0.00015;
+  deskSpot.shadow.normalBias = 0.008;
+  deskSpot.shadow.radius = 2.6;
+  deskSpot.shadow.intensity = 0.82;
   deskSpot.shadow.autoUpdate = false;
   deskSpot.shadow.needsUpdate = true;
   scene.add(deskSpot, deskSpot.target);
 
-  // Warm Credenza Smoked-Glass Dome Lamp (illuminates Smartphone + Espresso + VNTU Prints + Brass Prism)
-  const credenzaLamp = new THREE.PointLight(0xffb866, 2.35, 4.4, 2);
-  credenzaLamp.position.set(2.4, 1.02, -2.08);
-  scene.add(credenzaLamp);
+  // Warm Credenza Dome Lamp: Baked-Shadow Key SpotLight (espresso, phone stand, books, brass prism)
+  const credenzaSpot = new THREE.SpotLight(0xffb45c, 2.85, 3.8, Math.PI / 2.25, 0.92, 2);
+  credenzaSpot.position.set(2.4, 1.1, -2.08);
+  credenzaSpot.target.position.set(1.72, 0.78, -2.06);
+  credenzaSpot.castShadow = true;
+  credenzaSpot.shadow.mapSize.set(shadowHeroSize, shadowHeroSize);
+  credenzaSpot.shadow.focus = 0.76;
+  credenzaSpot.shadow.bias = -0.00015;
+  credenzaSpot.shadow.normalBias = 0.007;
+  credenzaSpot.shadow.radius = 2.6;
+  credenzaSpot.shadow.intensity = 0.8;
+  credenzaSpot.shadow.autoUpdate = false;
+  credenzaSpot.shadow.needsUpdate = true;
+  scene.add(credenzaSpot, credenzaSpot.target);
 
-  // Warm Arched Floor Lamp (illuminates FAQ Open Notebook + Boucle Armchair without blowout)
-  const loungeLamp = new THREE.PointLight(0xffb45c, 4.1, 6.2, 2);
-  loungeLamp.position.set(-2.52, 1.56, 1.6);
-  scene.add(loungeLamp);
+  // Soft unshadowed 360° smoked-glass dome glow onto VNTU framed prints & credenza right
+  const credenzaFill = new THREE.PointLight(0xffa94d, 0.72, 2.8, 2);
+  credenzaFill.position.set(2.4, 1.04, -2.14);
+  scene.add(credenzaFill);
 
-  // Soft Flickering Amber Candle Micro-Light grazing across FAQ paper grain, glasses & oak table
-  const candleLight = new THREE.PointLight(0xffa448, 0.56, 1.35, 2);
-  candleLight.position.set(-1.64, 0.52, 1.01);
+  // Warm Arched Floor Lamp: Baked-Shadow SpotLight (FAQ open notebook, pen, glasses & armchair)
+  const loungeLamp = new THREE.SpotLight(0xffb662, 3.85, 5.4, Math.PI / 2.45, 0.94, 2);
+  loungeLamp.position.set(-2.52, 1.64, 1.6);
+  loungeLamp.target.position.set(-1.6, 0.44, 1.18);
+  loungeLamp.castShadow = true;
+  loungeLamp.shadow.mapSize.set(shadowHeroSize, shadowHeroSize);
+  loungeLamp.shadow.focus = 0.72;
+  loungeLamp.shadow.bias = -0.00018;
+  loungeLamp.shadow.normalBias = 0.01;
+  loungeLamp.shadow.radius = 2.8;
+  loungeLamp.shadow.intensity = 0.78;
+  loungeLamp.shadow.autoUpdate = false;
+  loungeLamp.shadow.needsUpdate = true;
+  scene.add(loungeLamp, loungeLamp.target);
+
+  // Soft Flickering Amber Candle Micro-Light (controlled inverse-square falloff — warm kiss without wood blowout)
+  const candleLight = new THREE.PointLight(0xff9c3b, 0.13, 1.18, 1.5);
+  candleLight.position.set(-1.64, 0.545, 1.01);
   scene.add(candleLight);
 
   // Lightweight Invisible Proxy Hitboxes for <0.02ms Zero-Lag Raycasting!
@@ -3265,13 +4378,20 @@ export function mountApartmentStudio(
       camera.rotateZ(bankRoll);
     }
 
-    // 3D Animated FAQ Notebook Page Turning Physics
+    // 3D Animated FAQ Notebook 2D Corner-Peel Page Turning Physics + Gliding Cast Shadow
     if (flipState.active) {
-      flipState.progress = Math.min(1, flipState.progress + dt / (reducedMotion ? 0.05 : 0.62));
+      const chained = queuedFaqSpread !== flipState.to;
+      const turnDur = reducedMotion ? 0.05 : chained ? 0.46 : 0.68;
+      flipState.progress = Math.min(1, flipState.progress + dt / turnDur);
       const eased = smootherstep(flipState.progress);
       const sheetT = flipState.dir === 1 ? eased : 1 - eased;
-      deformTurningSheet(turnFrontGeo, bookHalfW, sheetT, 0);
-      deformTurningSheet(turnBackGeo, bookHalfW, sheetT, -0.0006);
+      deformTurningSheet(turnFrontGeo, bookHalfW, bookDepth, sheetT, 0);
+      deformTurningSheet(turnBackGeo, bookHalfW, bookDepth, sheetT, -0.0006);
+
+      // Soft moving shadow beneath the turning page across the spread
+      const liftArc = Math.sin(sheetT * Math.PI);
+      turnShadowMesh.position.x = Math.cos(sheetT * Math.PI) * bookHalfW * 0.42;
+      turnShadowMat.opacity = liftArc * 0.32;
 
       if (flipState.progress >= 1) {
         currentFaqSpread = flipState.to;
@@ -3280,6 +4400,7 @@ export function mountApartmentStudio(
         rightPageMat.map = bookBank.rightTextures[currentFaqSpread];
         rightPageMat.needsUpdate = true;
         turningSheetGroup.visible = false;
+        turnShadowMat.opacity = 0;
         flipState.active = false;
 
         // If user clicked a further page (e.g. 1 -> 4), seamlessly chain the next page turn!
@@ -3289,26 +4410,67 @@ export function mountApartmentStudio(
       }
     }
 
-    // Subtle living apartment ambience
+    // Subtle living apartment ambience (rain, curtains, botanical breeze, DAC VU meter, LEDs, steam & candle)
     if (!reducedMotion) {
+      // 1. Twilight raindrop condensation shader + exterior diagonal falling rain streaks
+      windowRainUniforms.uTime.value = elapsed;
+      const rPos = rainGeo.attributes.position as THREE.BufferAttribute;
+      for (let i = 0; i < rainCount; i++) {
+        const dy = rainSpeeds[i] * dt;
+        const dz = dy * 0.16;
+        let y0 = rPos.getY(i * 2) - dy;
+        let z0 = rPos.getZ(i * 2) - dz;
+        const len = rPos.getY(i * 2) - rPos.getY(i * 2 + 1);
+        if (y0 < 0.72) {
+          y0 = 2.86;
+          z0 = -1.25 + ((i * 0.73 + elapsed * 0.37) % 3.35);
+        }
+        rPos.setY(i * 2, y0);
+        rPos.setZ(i * 2, z0);
+        rPos.setY(i * 2 + 1, y0 - len);
+        rPos.setZ(i * 2 + 1, z0 - len * 0.16);
+      }
+      rPos.needsUpdate = true;
+
+      // 2. Gentle evening breeze swaying sheer linen curtains & indoor plants
+      curtainBack.rotation.z = Math.sin(elapsed * 0.85) * 0.012;
+      curtainFront.rotation.z = Math.sin(elapsed * 0.78 + 1.4) * 0.014;
+      windowPlant.rotation.z = Math.sin(elapsed * 0.92) * 0.008;
+      cornerPlant.rotation.x = Math.cos(elapsed * 0.72 + 0.6) * 0.007;
+
+      // 3. Live Audio DAC VU meter LEDs + gentle breathing hardware status LEDs
+      dacLedMeshes.forEach((led, li) => {
+        const level = 0.5 + 0.5 * Math.sin(elapsed * 5.2 + li * 1.1) * Math.cos(elapsed * 2.7 - li * 0.5);
+        led.scale.setScalar(level > li * 0.22 ? 1.0 : 0.45);
+      });
+      const chargePulse = 0.72 + Math.sin(elapsed * 2.2) * 0.28;
+      (chargeLed.material as THREE.MeshBasicMaterial).color.setRGB(2.2 * chargePulse, 1.45 * chargePulse, 0.45 * chargePulse);
+      const ssdBlink = Math.sin(elapsed * 9.5) > 0.35 ? 1.1 : 0.35;
+      (ssdLed.material as THREE.MeshBasicMaterial).color.setRGB(0.45 * ssdBlink, 1.85 * ssdBlink, 2.5 * ssdBlink);
+      const camPulse = 0.78 + Math.sin(elapsed * 3.1) * 0.22;
+      (camLed.material as THREE.MeshBasicMaterial).color.setRGB(0.3 * camPulse, 2.2 * camPulse, 1.1 * camPulse);
+
+      // 4. Helical rising espresso steam wisps
       steamPuffs.forEach((puff) => {
-        const cycle = (elapsed * 0.36 + (puff.userData.phase as number)) % 1;
+        const cycle = (elapsed * 0.34 + (puff.userData.phase as number)) % 1;
+        const spiral = elapsed * 1.3 + (puff.userData.phase as number) * Math.PI * 2;
+        const spread = 0.008 + cycle * 0.018;
         puff.position.set(
-          Math.sin(elapsed * 1.4 + (puff.userData.phase as number) * 6) * 0.015,
-          0.085 + cycle * 0.18,
-          Math.cos(elapsed * 1.1 + (puff.userData.phase as number) * 5) * 0.01
+          Math.sin(spiral) * spread,
+          0.088 + cycle * 0.21,
+          Math.cos(spiral * 0.85) * spread * 0.75
         );
-        const sz = 0.04 + cycle * 0.075;
-        puff.scale.set(sz, sz * 1.2, 1);
-        (puff.material as THREE.SpriteMaterial).opacity = Math.sin(cycle * Math.PI) * 0.14;
+        const sz = 0.036 + cycle * 0.085;
+        puff.scale.set(sz, sz * 1.25, 1);
+        (puff.material as THREE.SpriteMaterial).opacity = Math.sin(cycle * Math.PI) * 0.13;
       });
 
       dustMotes.rotation.y = elapsed * 0.014;
 
-      // Gentle organic candle flicker on the FAQ coffee table
+      // 5. Gentle organic candle flicker on the FAQ coffee table
       const flicker =
         1 + Math.sin(elapsed * 7.3) * 0.06 + Math.sin(elapsed * 13.7) * 0.04;
-      candleLight.intensity = 0.42 * flicker;
+      candleLight.intensity = 0.13 * flicker;
       candleFlame.scale.set(0.96 + flicker * 0.04, 0.9 + flicker * 0.12, 0.96 + flicker * 0.04);
       candleHalo.scale.setScalar(0.056 * flicker);
     }
@@ -3403,6 +4565,7 @@ export function mountApartmentStudio(
 
       avatarStudio?.dispose();
       bookBank.dispose();
+      gradePass.dispose();
       composer.dispose();
       composerTarget.dispose();
 

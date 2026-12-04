@@ -524,12 +524,6 @@ export const StudioSceneCanvas: React.FC = () => {
               )}
             </div>
           )}
-
-          {isOverview && (
-            <p className="mt-4 md:mt-6 hidden sm:block text-xs text-zinc-400/90">
-              Гортай вниз або натискай на предмети в кімнаті, щоб змінювати фокус
-            </p>
-          )}
         </div>
       </section>
 

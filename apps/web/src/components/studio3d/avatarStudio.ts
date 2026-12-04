@@ -37,6 +37,13 @@ function createStudioBackdropTexture(): THREE.CanvasTexture {
   ctx.fillStyle = glowB;
   ctx.fillRect(0, 0, 512, 512);
 
+  // Gentle studio edge vignette so Vladyslav's rim light pops inside the video tile
+  const vig = ctx.createRadialGradient(256, 236, 90, 256, 256, 330);
+  vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
+  vig.addColorStop(1, 'rgba(4, 7, 14, 0.48)');
+  ctx.fillStyle = vig;
+  ctx.fillRect(0, 0, 512, 512);
+
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
@@ -52,7 +59,7 @@ export async function createAvatarStudio(
   avatarScene.background = new THREE.Color(0x0b101b);
   if (sharedEnv) {
     avatarScene.environment = sharedEnv;
-    avatarScene.environmentIntensity = 0.2;
+    avatarScene.environmentIntensity = 0.28;
   }
 
   // Portrait camera matching exact Zoom-style video tile aspect (896 / 756 ≈ 1.185)
@@ -81,25 +88,29 @@ export async function createAvatarStudio(
   backdrop.position.set(0, 0.6, -4.5);
   avatarScene.add(backdrop);
 
-  // Sculpted natural portrait lighting (warm skin tones, crisp eye catchlights, zero blowout)
-  const hemi = new THREE.HemisphereLight(0xdbeafe, 0x161c2c, 0.28);
+  // Sculpted 5-point studio portrait lighting (Rembrandt key, cool fill, dual rim, corneal catchlight)
+  const hemi = new THREE.HemisphereLight(0xc8dcff, 0x2a1f1a, 0.3);
   avatarScene.add(hemi);
 
-  const keyLight = new THREE.DirectionalLight(0xffe6cc, 0.94);
-  keyLight.position.set(2.8, 3.0, 4.4);
+  const keyLight = new THREE.DirectionalLight(0xffe9d4, 1.12);
+  keyLight.position.set(2.6, 2.6, 4.8);
   avatarScene.add(keyLight);
 
-  const fillLight = new THREE.DirectionalLight(0x9ec4ff, 0.3);
-  fillLight.position.set(-3.4, 1.2, 3.4);
+  const fillLight = new THREE.DirectionalLight(0x8cb8f5, 0.34);
+  fillLight.position.set(-3.8, 0.9, 3.2);
   avatarScene.add(fillLight);
 
-  const rimLight = new THREE.DirectionalLight(0x7cc4ff, 0.62);
-  rimLight.position.set(-2.6, 2.5, -2.5);
+  const rimLight = new THREE.DirectionalLight(0x70beff, 0.78);
+  rimLight.position.set(-2.8, 2.6, -2.8);
   avatarScene.add(rimLight);
 
-  const warmRim = new THREE.DirectionalLight(0xffb86c, 0.32);
-  warmRim.position.set(3.0, 1.6, -2.0);
+  const warmRim = new THREE.DirectionalLight(0xffb464, 0.42);
+  warmRim.position.set(3.2, 1.4, -2.2);
   avatarScene.add(warmRim);
+
+  const catchLight = new THREE.DirectionalLight(0xffffff, 0.16);
+  catchLight.position.set(0.45, 1.35, 6.0);
+  avatarScene.add(catchLight);
 
   let mixer: THREE.AnimationMixer | null = null;
   let avatarRoot: THREE.Object3D | null = null;
@@ -147,16 +158,22 @@ export async function createAvatarStudio(
           mats.forEach((m) => {
             if (!(m instanceof THREE.MeshStandardMaterial)) return;
             if (m.name === 'basemeshmaterial' || m.name === 'basemeshmaterial_F') {
-              m.roughness = 0.92;
+              m.roughness = 0.62;
               m.metalness = 0.0;
+              m.emissive.setHex(0x240e08);
+              m.emissiveIntensity = 0.06;
               m.needsUpdate = true;
             } else if (m.name === 'Mat_Eyebrow') {
-              m.color.setHex(0x281b12);
-              m.roughness = 0.84;
+              m.color.setHex(0x2a1d14);
+              m.roughness = 0.78;
             } else if (m.name === 'Mat_Iris') {
-              m.roughness = 0.08;
+              m.roughness = 0.05;
+              m.metalness = 0.05;
             } else if (m.name === 'Mat_Sclera') {
-              m.roughness = 0.14;
+              m.roughness = 0.1;
+              m.metalness = 0.0;
+            } else {
+              m.roughness = Math.max(m.roughness, 0.58);
             }
           });
         }
