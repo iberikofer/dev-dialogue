@@ -4,6 +4,7 @@
 #include <QObject>
 #include <QString>
 #include <QVariantMap>
+#include <functional>
 #include <memory>
 
 #include "models/TrainingModels.hpp"
@@ -51,6 +52,10 @@ public:
 
     QVariantMap card() const;
 
+    // Source of "today". Defaults to the local calendar date; tests set a
+    // fixed date to check the streak across days and clock changes.
+    void setDateProvider(std::function<QDate()> provider);
+
     Q_INVOKABLE void refreshForToday();
     Q_INVOKABLE void submitAnswerAndReveal();
     Q_INVOKABLE void markTodayResult(bool known);
@@ -64,10 +69,12 @@ private:
     int computeEffectiveStreak(const models::DailyQuestionState& state, const QDate& today) const;
     models::FlashcardItem pickCardForDate(const QDate& date) const;
     bool isUk() const;
+    QDate today() const;
 
     std::shared_ptr<services::IQuestionTrainingService> m_trainingService;
     std::shared_ptr<services::LocalStore> m_store;
     std::shared_ptr<services::AchievementService> m_achievementService;
+    std::function<QDate()> m_dateProvider;
 
     QString m_uiLanguage{QStringLiteral("en")};
     QDate m_activeDate;

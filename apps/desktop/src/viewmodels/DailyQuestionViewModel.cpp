@@ -51,6 +51,15 @@ DailyQuestionViewModel::DailyQuestionViewModel(
     refreshForToday();
 }
 
+QDate DailyQuestionViewModel::today() const {
+    return m_dateProvider ? m_dateProvider() : QDate::currentDate();
+}
+
+void DailyQuestionViewModel::setDateProvider(std::function<QDate()> provider) {
+    m_dateProvider = std::move(provider);
+    refreshForToday();
+}
+
 bool DailyQuestionViewModel::isUk() const {
     return m_uiLanguage.trimmed().toLower() == QStringLiteral("uk");
 }
@@ -124,7 +133,7 @@ int DailyQuestionViewModel::computeEffectiveStreak(
 }
 
 void DailyQuestionViewModel::refreshForToday() {
-    const QDate today = QDate::currentDate();
+    const QDate today = this->today();
     const bool dateChanged = (m_activeDate != today);
     m_activeDate = today;
     m_todayDateText = today.toString(QStringLiteral("dd.MM.yyyy"));
@@ -173,7 +182,7 @@ void DailyQuestionViewModel::markTodayResult(bool known) {
         return;
     }
 
-    const QDate today = QDate::currentDate();
+    const QDate today = this->today();
     const QString todayIso = today.toString(Qt::ISODate);
     models::DailyQuestionState state = m_store->dailyState();
 
