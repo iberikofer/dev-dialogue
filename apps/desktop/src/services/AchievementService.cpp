@@ -20,6 +20,12 @@ AchievementService::AchievementService(
     : QObject(parent),
       m_store(std::move(store)),
       m_trainingService(std::move(trainingService)) {
+    if (m_store) {
+        connect(m_store.get(), &LocalStore::profileChanged, this, [this]() {
+            evaluateAll();
+            emit achievementsChanged();
+        });
+    }
     evaluateAll();
 }
 

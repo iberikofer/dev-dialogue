@@ -93,6 +93,20 @@ int main(int argc, char *argv[]) {
   auto micService = std::make_unique<services::MicrophoneService>();
   micService->setApiBaseUrl(QString::fromStdString(appConfig->apiBaseUrl()));
 
+  // Bind local offline learning storage to the active user account BEFORE
+  // AuthViewModel connects to userChanged, so QML reactions always see the
+  // switched profile.
+  auto localStore = std::make_shared<services::LocalStore>();
+  localStore->setProfileKey(
+      services::LocalStore::profileKeyForUser(authService->currentUser()));
+  QObject::connect(authService.get(), &services::AuthService::userChanged,
+                   localStore.get(), [auth = authService.get(), store = localStore.get()]() {
+                     if (auth && store) {
+                       store->setProfileKey(
+                           services::LocalStore::profileKeyForUser(auth->currentUser()));
+                     }
+                   });
+
   // View models exposed to QML
   auto navVM = std::make_unique<viewmodels::NavigationViewModel>();
   auto authVM = std::make_unique<viewmodels::AuthViewModel>(authService);
@@ -118,7 +132,6 @@ int main(int argc, char *argv[]) {
   auto preparationVM = std::make_unique<viewmodels::PreparationViewModel>(
       preparationService, navVM.get());
 
-  auto localStore = std::make_shared<services::LocalStore>();
   auto trainingService =
       std::make_shared<services::LocalQuestionTrainingService>();
   auto studyPlanService =

@@ -1,5 +1,6 @@
 #include "services/LocalStore.hpp"
 
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -11,12 +12,40 @@ namespace devdialogue::services {
 
 namespace {
 
-QString defaultStoragePath() {
+QString defaultBaseDirectory() {
     QString baseDir = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
     if (baseDir.isEmpty()) {
         baseDir = QDir::homePath() + QStringLiteral("/.devdialogue");
     }
-    return QDir(baseDir).filePath(QStringLiteral("local_learning_state.json"));
+    return baseDir;
+}
+
+QString sanitizeProfileFileStem(const QString& normalizedKey) {
+    if (normalizedKey.isEmpty() || normalizedKey == QStringLiteral("guest")) {
+        return QStringLiteral("guest");
+    }
+    QString safePrefix;
+    safePrefix.reserve(32);
+    for (const QChar ch : normalizedKey) {
+        if (safePrefix.size() >= 32) {
+            break;
+        }
+        if ((ch >= QLatin1Char('a') && ch <= QLatin1Char('z')) ||
+            (ch >= QLatin1Char('0') && ch <= QLatin1Char('9')) ||
+            ch == QLatin1Char('-') || ch == QLatin1Char('_')) {
+            safePrefix.append(ch);
+        } else if (safePrefix.isEmpty() || safePrefix.back() != QLatin1Char('_')) {
+            safePrefix.append(QLatin1Char('_'));
+        }
+    }
+    while (safePrefix.endsWith(QLatin1Char('_'))) {
+        safePrefix.chop(1);
+    }
+    if (safePrefix.isEmpty()) {
+        safePrefix = QStringLiteral("profile");
+    }
+    const QByteArray digest = QCryptographicHash::hash(normalizedKey.toUtf8(), QCryptographicHash::Sha256).toHex();
+    return safePrefix + QLatin1Char('_') + QString::fromLatin1(digest.left(12));
 }
 
 std::string toStd(const QString& value) {
@@ -52,11 +81,65 @@ bool readJsonBool(const nlohmann::json& obj, const char* key, bool fallback = fa
 } // namespace
 
 LocalStore::LocalStore(QObject* parent)
-    : LocalStore(defaultStoragePath(), parent) {}
+    : LocalStore(defaultBaseDirectory(), QStringLiteral("guest"), parent) {}
 
 LocalStore::LocalStore(const QString& storageFilePath, QObject* parent)
-    : QObject(parent), m_filePath(storageFilePath) {
+    : QObject(parent),
+      m_baseDir(QFileInfo(storageFilePath).absolutePath()),
+      m_filePath(storageFilePath) {
     load();
+}
+
+LocalStore::LocalStore(const QString& baseDir, const QString& profileKey, QObject* parent)
+    : QObject(parent),
+      m_baseDir(baseDir.trimmed().isEmpty() ? defaultBaseDirectory() : baseDir),
+      m_profileKey(profileKey.trimmed().isEmpty() ? QStringLiteral("guest") : profileKey.trimmed()),
+      m_filePath(storagePathForProfile(m_baseDir, m_profileKey)) {
+    load();
+}
+
+QString LocalStore::profileKeyForUser(const std::optional<models::UserProfile>& user) {
+    if (!user.has_value()) {
+        return QStringLiteral("guest");
+    }
+    if (user->id == "mock-user-123") {
+        return (user->role == models::UserRole::Admin)
+                   ? QStringLiteral("demo:admin")
+                   : QStringLiteral("demo:candidate");
+    }
+    const QString id = QString::fromStdString(user->id).trimmed();
+    if (!id.isEmpty()) {
+        return QStringLiteral("user:") + id;
+    }
+    const QString email = QString::fromStdString(user->email).trimmed().toLower();
+    if (!email.isEmpty()) {
+        return QStringLiteral("email:") + email;
+    }
+    return QStringLiteral("guest");
+}
+
+QString LocalStore::storagePathForProfile(const QString& baseDir, const QString& profileKey) {
+    const QString effectiveBase = baseDir.trimmed().isEmpty() ? defaultBaseDirectory() : baseDir;
+    const QString normalized = profileKey.trimmed().isEmpty()
+                                   ? QStringLiteral("guest")
+                                   : profileKey.trimmed().toLower();
+    const QString fileName = sanitizeProfileFileStem(normalized) + QStringLiteral(".json");
+    return QDir(effectiveBase).filePath(QStringLiteral("profiles/") + fileName);
+}
+
+void LocalStore::setProfileKey(const QString& profileKey) {
+    const QString normalized = profileKey.trimmed().isEmpty()
+                                   ? QStringLiteral("guest")
+                                   : profileKey.trimmed();
+    const QString nextPath = storagePathForProfile(m_baseDir, normalized);
+    if (m_profileKey == normalized && m_filePath == nextPath) {
+        return;
+    }
+    m_profileKey = normalized;
+    m_filePath = nextPath;
+    load();
+    emit profileChanged();
+    emit storeChanged();
 }
 
 void LocalStore::resetToDefaults() {

@@ -48,6 +48,17 @@ DailyQuestionViewModel::DailyQuestionViewModel(
       m_trainingService(std::move(trainingService)),
       m_store(std::move(store)),
       m_achievementService(std::move(achievementService)) {
+    if (m_store) {
+        connect(m_store.get(), &services::LocalStore::profileChanged, this, [this]() {
+            m_activeDate = QDate();
+            m_answerRevealed = false;
+            if (!m_userAnswerText.isEmpty()) {
+                m_userAnswerText.clear();
+                emit userAnswerTextChanged();
+            }
+            refreshForToday();
+        });
+    }
     refreshForToday();
 }
 
