@@ -314,6 +314,9 @@ if(GTest_FOUND)
         tests/unit/TestListModels.cpp
         tests/unit/TestViewModels.cpp
         tests/unit/TestPreparation.cpp
+        tests/unit/TestLocalStore.cpp
+        tests/unit/TestDailyQuestion.cpp
+        tests/unit/TestTrainingAndStudyPlan.cpp
 
         # Headers for AUTOMOC
         include/core/AppConfig.hpp

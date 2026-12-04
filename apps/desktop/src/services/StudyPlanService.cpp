@@ -39,7 +39,11 @@ QString normalizeHttpUrl(const QString& rawUrl, bool& ok) {
 } // namespace
 
 StudyPlanService::StudyPlanService(std::shared_ptr<LocalStore> store, QObject* parent)
-    : QObject(parent), m_store(std::move(store)) {}
+    : QObject(parent), m_store(std::move(store)) {
+    if (m_store) {
+        connect(m_store.get(), &LocalStore::profileChanged, this, &StudyPlanService::planChanged);
+    }
+}
 
 QVector<models::StudyPlanItem> StudyPlanService::items() const {
     return m_store ? m_store->studyPlanItems() : QVector<models::StudyPlanItem>{};

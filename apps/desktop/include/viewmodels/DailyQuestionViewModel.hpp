@@ -4,6 +4,7 @@
 #include <QObject>
 #include <QString>
 #include <QVariantMap>
+#include <functional>
 #include <memory>
 
 #include "models/TrainingModels.hpp"
@@ -27,6 +28,8 @@ class DailyQuestionViewModel : public QObject {
     Q_PROPERTY(QVariantMap card READ card NOTIFY stateChanged)
 
 public:
+    using DateProvider = std::function<QDate()>;
+
     DailyQuestionViewModel(
         std::shared_ptr<services::IQuestionTrainingService> trainingService,
         std::shared_ptr<services::LocalStore> store,
@@ -34,6 +37,8 @@ public:
         QObject* parent = nullptr
     );
     ~DailyQuestionViewModel() override = default;
+
+    void setDateProvider(DateProvider provider);
 
     QString uiLanguage() const { return m_uiLanguage; }
     void setUiLanguage(const QString& language);
@@ -61,6 +66,7 @@ signals:
     void stateChanged();
 
 private:
+    QDate currentDate() const;
     int computeEffectiveStreak(const models::DailyQuestionState& state, const QDate& today) const;
     models::FlashcardItem pickCardForDate(const QDate& date) const;
     bool isUk() const;
@@ -68,6 +74,7 @@ private:
     std::shared_ptr<services::IQuestionTrainingService> m_trainingService;
     std::shared_ptr<services::LocalStore> m_store;
     std::shared_ptr<services::AchievementService> m_achievementService;
+    DateProvider m_dateProvider;
 
     QString m_uiLanguage{QStringLiteral("en")};
     QDate m_activeDate;

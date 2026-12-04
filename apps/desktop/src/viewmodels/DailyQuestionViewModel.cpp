@@ -48,7 +48,27 @@ DailyQuestionViewModel::DailyQuestionViewModel(
       m_trainingService(std::move(trainingService)),
       m_store(std::move(store)),
       m_achievementService(std::move(achievementService)) {
+    if (m_store) {
+        connect(m_store.get(), &services::LocalStore::profileChanged, this, [this]() {
+            m_activeDate = QDate();
+            m_answerRevealed = false;
+            if (!m_userAnswerText.isEmpty()) {
+                m_userAnswerText.clear();
+                emit userAnswerTextChanged();
+            }
+            refreshForToday();
+        });
+    }
     refreshForToday();
+}
+
+void DailyQuestionViewModel::setDateProvider(DateProvider provider) {
+    m_dateProvider = std::move(provider);
+    refreshForToday();
+}
+
+QDate DailyQuestionViewModel::currentDate() const {
+    return m_dateProvider ? m_dateProvider() : QDate::currentDate();
 }
 
 bool DailyQuestionViewModel::isUk() const {
@@ -124,7 +144,7 @@ int DailyQuestionViewModel::computeEffectiveStreak(
 }
 
 void DailyQuestionViewModel::refreshForToday() {
-    const QDate today = QDate::currentDate();
+    const QDate today = currentDate();
     const bool dateChanged = (m_activeDate != today);
     m_activeDate = today;
     m_todayDateText = today.toString(QStringLiteral("dd.MM.yyyy"));
@@ -173,7 +193,7 @@ void DailyQuestionViewModel::markTodayResult(bool known) {
         return;
     }
 
-    const QDate today = QDate::currentDate();
+    const QDate today = currentDate();
     const QString todayIso = today.toString(Qt::ISODate);
     models::DailyQuestionState state = m_store->dailyState();
 

@@ -25,7 +25,11 @@ struct StudyMaterial {
 struct PreparationTopic {
     QString id;
     QString title;
+    QString titleEn;
+    QString titleUk;
     QString category;
+    QString categoryEn;
+    QString categoryUk;
     PreparationTopicStatus status{PreparationTopicStatus::NotMentioned};
     QString reason;
     TopicPriority priority{TopicPriority::Medium};

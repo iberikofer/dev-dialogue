@@ -41,6 +41,12 @@ TrainingViewModel::TrainingViewModel(
     if (!dirs.isEmpty()) {
         m_direction = dirs.first();
     }
+    if (m_store) {
+        connect(m_store.get(), &services::LocalStore::profileChanged, this, [this]() {
+            exitSession();
+            updateDeckStats();
+        });
+    }
     rebuildTopics();
     updateDeckStats();
 }

@@ -5,7 +5,9 @@
 #include <QSet>
 #include <QString>
 #include <QVector>
+#include <optional>
 
+#include "models/ApiContracts.hpp"
 #include "models/StudyPlanModels.hpp"
 
 namespace devdialogue::services {
@@ -20,7 +22,14 @@ public:
 
     explicit LocalStore(QObject* parent = nullptr);
     explicit LocalStore(const QString& storageFilePath, QObject* parent = nullptr);
+    LocalStore(const QString& baseDir, const QString& profileKey, QObject* parent = nullptr);
     ~LocalStore() override = default;
+
+    static QString profileKeyForUser(const std::optional<models::UserProfile>& user);
+    static QString storagePathForProfile(const QString& baseDir, const QString& profileKey);
+
+    QString profileKey() const { return m_profileKey; }
+    void setProfileKey(const QString& profileKey);
 
     QString storageFilePath() const { return m_filePath; }
 
@@ -53,6 +62,7 @@ public:
     void markAchievementUnlocked(const QString& id, const QString& dateIso);
 
 signals:
+    void profileChanged();
     void storeChanged();
 
 private:
@@ -60,6 +70,8 @@ private:
     void save();
     void resetToDefaults();
 
+    QString m_baseDir;
+    QString m_profileKey;
     QString m_filePath;
     QSet<QString> m_knownCardIds;
     int m_reviewedCardsCount{0};

@@ -145,7 +145,11 @@ void PreparationViewModel::onAnalysisCompleted(const models::PreparationPlanResu
         QVariantMap map;
         map[QStringLiteral("id")] = topic.id;
         map[QStringLiteral("title")] = topic.title;
+        map[QStringLiteral("titleEn")] = !topic.titleEn.isEmpty() ? topic.titleEn : topic.title;
+        map[QStringLiteral("titleUk")] = !topic.titleUk.isEmpty() ? topic.titleUk : topic.title;
         map[QStringLiteral("category")] = topic.category;
+        map[QStringLiteral("categoryEn")] = !topic.categoryEn.isEmpty() ? topic.categoryEn : topic.category;
+        map[QStringLiteral("categoryUk")] = !topic.categoryUk.isEmpty() ? topic.categoryUk : topic.category;
         map[QStringLiteral("reason")] = topic.reason;
 
         QString priorityStr;

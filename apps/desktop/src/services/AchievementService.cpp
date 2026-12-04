@@ -10,6 +10,19 @@ namespace {
 
 constexpr int RequiredWorkspaceTabsCount = 7;
 
+bool isMainWorkspaceTab(const QString& tabKey) {
+    static const QSet<QString> mainTabs = {
+        QStringLiteral("home"),
+        QStringLiteral("setup"),
+        QStringLiteral("preparation"),
+        QStringLiteral("training"),
+        QStringLiteral("study_plan"),
+        QStringLiteral("daily"),
+        QStringLiteral("achievements")
+    };
+    return mainTabs.contains(tabKey);
+}
+
 } // namespace
 
 AchievementService::AchievementService(
@@ -20,6 +33,12 @@ AchievementService::AchievementService(
     : QObject(parent),
       m_store(std::move(store)),
       m_trainingService(std::move(trainingService)) {
+    if (m_store) {
+        connect(m_store.get(), &LocalStore::profileChanged, this, [this]() {
+            evaluateAll();
+            emit achievementsChanged();
+        });
+    }
     evaluateAll();
 }
 
@@ -28,7 +47,7 @@ const QVector<models::AchievementDefinition>& AchievementService::catalog() {
         {
             QStringLiteral("explorer"),
             QStringLiteral("Workspace Explorer"), QStringLiteral("Дослідник застосунку"),
-            QStringLiteral("Open every main workspace tab at least once."),
+            QStringLiteral("Open all 7 main workspace tabs at least once."),
             QStringLiteral("Відкрити хоча б раз усі 7 основних вкладок панелі."),
             QStringLiteral("layout-dashboard"),
             RequiredWorkspaceTabsCount
@@ -115,7 +134,13 @@ int AchievementService::computeMetricForRule(const QString& id) const {
     }
 
     if (id == QStringLiteral("explorer")) {
-        return static_cast<int>(m_store->visitedTabs().size());
+        int count = 0;
+        for (const QString& tab : m_store->visitedTabs()) {
+            if (isMainWorkspaceTab(tab)) {
+                count++;
+            }
+        }
+        return count;
     }
     if (id == QStringLiteral("first_card") || id == QStringLiteral("ten_cards")) {
         return m_store->reviewedCardsCount();

@@ -140,7 +140,10 @@ bool StudyPlanViewModel::addFromPreparationTopic(const QVariantMap& topicMap, co
 
     const QString topicId = topicMap.value(QStringLiteral("id")).toString().trimmed();
     const QString title = topicMap.value(QStringLiteral("title")).toString().trimmed();
-    if (topicId.isEmpty() || title.isEmpty()) {
+    const QString titleEn = topicMap.value(QStringLiteral("titleEn")).toString().trimmed();
+    const QString titleUk = topicMap.value(QStringLiteral("titleUk")).toString().trimmed();
+    const QString fallbackTitle = !title.isEmpty() ? title : (!titleEn.isEmpty() ? titleEn : titleUk);
+    if (topicId.isEmpty() || fallbackTitle.isEmpty()) {
         return false;
     }
 
@@ -149,11 +152,14 @@ bool StudyPlanViewModel::addFromPreparationTopic(const QVariantMap& topicMap, co
     item.topicId = topicId;
     item.direction = direction.trimmed().toLower().isEmpty() ? QStringLiteral("frontend")
                                                              : direction.trimmed().toLower();
-    item.titleEn = title;
-    item.titleUk = title;
+    item.titleEn = !titleEn.isEmpty() ? titleEn : fallbackTitle;
+    item.titleUk = !titleUk.isEmpty() ? titleUk : fallbackTitle;
     const QString cat = topicMap.value(QStringLiteral("category")).toString().trimmed();
-    item.categoryEn = cat;
-    item.categoryUk = cat;
+    const QString catEn = topicMap.value(QStringLiteral("categoryEn")).toString().trimmed();
+    const QString catUk = topicMap.value(QStringLiteral("categoryUk")).toString().trimmed();
+    const QString fallbackCat = !cat.isEmpty() ? cat : (!catEn.isEmpty() ? catEn : catUk);
+    item.categoryEn = !catEn.isEmpty() ? catEn : fallbackCat;
+    item.categoryUk = !catUk.isEmpty() ? catUk : fallbackCat;
     item.priority = topicMap.value(QStringLiteral("priority"), QStringLiteral("medium")).toString();
     item.isManual = false;
     item.completed = false;
