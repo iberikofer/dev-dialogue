@@ -25,7 +25,8 @@ public:
     StudyPlan = 8,
     DailyQuestion = 9,
     Achievements = 10,
-    Analytics = 11
+    Analytics = 11,
+    Library = 12
   };
   Q_ENUM(ViewIndex)
 
@@ -48,6 +49,7 @@ public:
   Q_INVOKABLE void navigateToDailyQuestion();
   Q_INVOKABLE void navigateToAchievements();
   Q_INVOKABLE void navigateToAnalytics();
+  Q_INVOKABLE void navigateToLibrary();
   Q_INVOKABLE void copyToClipboard(const QString &text) const;
 
 signals:

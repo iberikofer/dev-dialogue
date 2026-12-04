@@ -67,6 +67,7 @@ void LocalStore::resetToDefaults() {
     m_studyPlanItems.clear();
     m_dailyState = models::DailyQuestionState{};
     m_unlockedAchievements.clear();
+    m_bookmarkedUrls.clear();
 }
 
 void LocalStore::load() {
@@ -187,6 +188,17 @@ void LocalStore::load() {
                 }
             }
         }
+
+        if (root.contains("bookmarkedUrls") && root["bookmarkedUrls"].is_array()) {
+            for (const auto& entry : root["bookmarkedUrls"]) {
+                if (entry.is_string()) {
+                    const QString url = toQt(entry.get<std::string>());
+                    if (!url.isEmpty()) {
+                        m_bookmarkedUrls.insert(url);
+                    }
+                }
+            }
+        }
     } catch (const nlohmann::json::exception&) {
         resetToDefaults();
     }
@@ -256,6 +268,12 @@ void LocalStore::save() {
         achObj[toStd(it.key())] = toStd(it.value());
     }
     root["achievements"] = achObj;
+
+    nlohmann::json bookmarksArr = nlohmann::json::array();
+    for (const QString& url : m_bookmarkedUrls) {
+        bookmarksArr.push_back(toStd(url));
+    }
+    root["bookmarkedUrls"] = bookmarksArr;
 
     QSaveFile file(m_filePath);
     if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
@@ -331,6 +349,23 @@ void LocalStore::setStudyPlanItems(const QVector<models::StudyPlanItem>& items) 
 
 void LocalStore::setDailyState(const models::DailyQuestionState& state) {
     m_dailyState = state;
+    save();
+    emit storeChanged();
+}
+
+void LocalStore::setBookmarked(const QString& url, bool bookmarked) {
+    if (url.isEmpty()) {
+        return;
+    }
+    const bool changed = bookmarked ? !m_bookmarkedUrls.contains(url) : m_bookmarkedUrls.contains(url);
+    if (!changed) {
+        return;
+    }
+    if (bookmarked) {
+        m_bookmarkedUrls.insert(url);
+    } else {
+        m_bookmarkedUrls.remove(url);
+    }
     save();
     emit storeChanged();
 }

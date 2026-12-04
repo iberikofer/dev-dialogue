@@ -63,6 +63,7 @@ Rectangle {
         case "daily": return dailyItem
         case "achievements": return achievementsItem
         case "progress": return progressItem
+        case "library": return libraryItem
         case "session": return sessionItem.visible ? sessionItem : null
         case "admin": return adminItem.visible ? adminItem : null
         case "account": return accountItem
@@ -205,6 +206,16 @@ Rectangle {
             shortcutHint: "Ctrl+8"
             active: sidebar.current === "progress"
             onClicked: sidebar.navigate("progress")
+        }
+        SidebarItem {
+            id: libraryItem
+            Layout.fillWidth: true
+            expanded: sidebar.expanded
+            text: qsTr("Library")
+            iconName: "library"
+            shortcutHint: "Ctrl+9"
+            active: sidebar.current === "library"
+            onClicked: sidebar.navigate("library")
         }
         SidebarItem {
             id: sessionItem

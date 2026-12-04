@@ -30,7 +30,8 @@ public:
     ) const;
 
     // Topic catalog of a direction: titles, keywords and study materials.
-    // Also read by the Progress screen to find topics in interview feedback.
+    // Also read by the Progress screen to find topics in interview feedback
+    // and by the Library, which lists the materials.
     struct TopicDefinition {
         QString id;
         QString titleEn;

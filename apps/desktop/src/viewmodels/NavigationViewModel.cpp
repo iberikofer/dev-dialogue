@@ -73,6 +73,10 @@ void NavigationViewModel::navigateToAnalytics() {
   setCurrentViewIndex(ViewIndex::Analytics);
 }
 
+void NavigationViewModel::navigateToLibrary() {
+  setCurrentViewIndex(ViewIndex::Library);
+}
+
 void NavigationViewModel::copyToClipboard(const QString &text) const {
   if (QClipboard *clipboard = QGuiApplication::clipboard()) {
     clipboard->setText(text);

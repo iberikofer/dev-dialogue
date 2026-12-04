@@ -5,6 +5,8 @@ import QtQuick.Layouts
 import DevDialogue.App
 
 // Clickable documentation link row with an integrated one-click copy URL button.
+// With `bookmarkable` it also shows a bookmark toggle; the owner keeps the
+// state in `bookmarked` and handles `bookmarkToggled`.
 Rectangle {
     id: root
 
@@ -12,12 +14,15 @@ Rectangle {
     property string url
     property int cardRadius: Theme.radiusSm
     property bool copied: false
+    property bool bookmarkable: false
+    property bool bookmarked: false
+    signal bookmarkToggled()
 
     implicitHeight: Math.max(44, linkCol.implicitHeight + 14)
     radius: cardRadius
     color: openBtn.hovered ? Theme.zinc900 : Theme.alpha(Theme.zinc950, 0.55)
     border.width: 1
-    border.color: openBtn.hovered || copyBtn.hovered
+    border.color: openBtn.hovered || copyBtn.hovered || bookmarkBtn.hovered
         ? Theme.alpha(Theme.blue500, 0.45)
         : Theme.borderFaint
 
@@ -75,6 +80,41 @@ Rectangle {
                         color: Theme.textMuted
                         elide: Text.ElideRight
                     }
+                }
+            }
+        }
+
+        AbstractButton {
+            id: bookmarkBtn
+            visible: root.bookmarkable && root.url !== ""
+            Layout.alignment: Qt.AlignVCenter
+            implicitWidth: 28
+            implicitHeight: 28
+            hoverEnabled: true
+            onClicked: root.bookmarkToggled()
+            HoverHandler { cursorShape: Qt.PointingHandCursor }
+            Accessible.name: root.bookmarked ? qsTr("Remove from saved") : qsTr("Save link")
+            AppToolTip {
+                visible: bookmarkBtn.hovered
+                text: root.bookmarked ? qsTr("Remove from saved") : qsTr("Save link")
+            }
+
+            background: Rectangle {
+                radius: Theme.radiusXs
+                color: root.bookmarked
+                    ? Theme.alpha(Theme.amber500, 0.14)
+                    : (bookmarkBtn.hovered ? Theme.zinc800 : Theme.alpha(Theme.zinc900, 0.85))
+                border.width: 1
+                border.color: root.bookmarked
+                    ? Theme.alpha(Theme.amber400, 0.45)
+                    : (bookmarkBtn.hovered ? Theme.borderHover : Theme.borderFaint)
+            }
+            contentItem: Item {
+                Icon {
+                    anchors.centerIn: parent
+                    name: "bookmark"
+                    size: 13
+                    color: root.bookmarked ? Theme.amber400 : (bookmarkBtn.hovered ? Theme.textPrimary : Theme.zinc400)
                 }
             }
         }
