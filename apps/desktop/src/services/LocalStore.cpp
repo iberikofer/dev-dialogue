@@ -68,6 +68,7 @@ void LocalStore::resetToDefaults() {
     m_dailyState = models::DailyQuestionState{};
     m_unlockedAchievements.clear();
     m_bookmarkedUrls.clear();
+    m_notes.clear();
 }
 
 void LocalStore::load() {
@@ -199,6 +200,18 @@ void LocalStore::load() {
                 }
             }
         }
+
+        if (root.contains("notes") && root["notes"].is_object()) {
+            for (auto it = root["notes"].begin(); it != root["notes"].end(); ++it) {
+                models::NoteEntry entry;
+                entry.text = readJsonString(it.value(), "text");
+                entry.updatedAtIso = readJsonString(it.value(), "updatedAt");
+                const QString key = toQt(it.key());
+                if (!key.isEmpty() && !entry.text.trimmed().isEmpty()) {
+                    m_notes.insert(key, entry);
+                }
+            }
+        }
     } catch (const nlohmann::json::exception&) {
         resetToDefaults();
     }
@@ -274,6 +287,12 @@ void LocalStore::save() {
         bookmarksArr.push_back(toStd(url));
     }
     root["bookmarkedUrls"] = bookmarksArr;
+
+    nlohmann::json notesObj = nlohmann::json::object();
+    for (auto it = m_notes.cbegin(); it != m_notes.cend(); ++it) {
+        notesObj[toStd(it.key())] = {{"text", toStd(it.value().text)}, {"updatedAt", toStd(it.value().updatedAtIso)}};
+    }
+    root["notes"] = notesObj;
 
     QSaveFile file(m_filePath);
     if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
@@ -368,6 +387,30 @@ void LocalStore::setBookmarked(const QString& url, bool bookmarked) {
     }
     save();
     emit storeChanged();
+}
+
+void LocalStore::setNote(const QString& key, const QString& text, const QString& updatedAtIso) {
+    if (key.isEmpty()) {
+        return;
+    }
+    if (text.trimmed().isEmpty()) {
+        removeNote(key);
+        return;
+    }
+    const auto existing = m_notes.constFind(key);
+    if (existing != m_notes.cend() && existing->text == text) {
+        return;
+    }
+    m_notes.insert(key, {text, updatedAtIso});
+    save();
+    emit storeChanged();
+}
+
+void LocalStore::removeNote(const QString& key) {
+    if (m_notes.remove(key) > 0) {
+        save();
+        emit storeChanged();
+    }
 }
 
 void LocalStore::markAchievementUnlocked(const QString& id, const QString& dateIso) {

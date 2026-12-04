@@ -200,6 +200,12 @@ AppPage {
                             }
                         }
 
+                        NoteEditor {
+                            Layout.fillWidth: true
+                            kind: "topic"
+                            itemId: sectionCard.modelData.topicId
+                        }
+
                         Repeater {
                             model: sectionCard.modelData.links
                             ResourceLinkRow {

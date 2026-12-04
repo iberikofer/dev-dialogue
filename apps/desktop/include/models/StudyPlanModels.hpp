@@ -45,6 +45,12 @@ struct AchievementDefinition {
     int targetCount{1};
 };
 
+// The user's own note to a topic or a question.
+struct NoteEntry {
+    QString text;
+    QString updatedAtIso;
+};
+
 struct AchievementState {
     QString id;
     bool unlocked{false};

@@ -12,7 +12,7 @@ namespace devdialogue::services {
 
 // Unified local JSON storage for non-sensitive learning state:
 // known flashcards, study plan items, daily question streak, achievements,
-// and bookmarked library links.
+// bookmarked library links, and notes.
 class LocalStore : public QObject {
     Q_OBJECT
 
@@ -58,6 +58,13 @@ public:
     bool isBookmarked(const QString& url) const { return m_bookmarkedUrls.contains(url); }
     void setBookmarked(const QString& url, bool bookmarked);
 
+    // Notes, keyed by "topic:<id>" or "question:<card id>"
+    const QHash<QString, models::NoteEntry>& notes() const { return m_notes; }
+    models::NoteEntry note(const QString& key) const { return m_notes.value(key); }
+    // Empty or blank text removes the note.
+    void setNote(const QString& key, const QString& text, const QString& updatedAtIso);
+    void removeNote(const QString& key);
+
 signals:
     void storeChanged();
 
@@ -75,6 +82,7 @@ private:
     models::DailyQuestionState m_dailyState;
     QHash<QString, QString> m_unlockedAchievements;
     QSet<QString> m_bookmarkedUrls;
+    QHash<QString, models::NoteEntry> m_notes;
 };
 
 } // namespace devdialogue::services

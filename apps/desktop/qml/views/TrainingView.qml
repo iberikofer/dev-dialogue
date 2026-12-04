@@ -509,6 +509,18 @@ AppPage {
                 }
             }
 
+            // The user's notes to this question and to its topic
+            NoteEditor {
+                Layout.fillWidth: true
+                kind: "question"
+                itemId: trainingVM.currentCard.id || ""
+            }
+            NoteEditor {
+                Layout.fillWidth: true
+                kind: "topic"
+                itemId: trainingVM.currentCard.topicId || ""
+            }
+
             Item { implicitHeight: 16 }
         }
     }

@@ -59,6 +59,7 @@ set(DESKTOP_UI_VIEWMODEL_SOURCES
     src/viewmodels/LibraryViewModel.cpp
     src/viewmodels/InterviewListModel.cpp
     src/viewmodels/MessageListModel.cpp
+    src/viewmodels/NotesViewModel.cpp
     src/viewmodels/PreparationViewModel.cpp
     src/viewmodels/QuestionListModel.cpp
     src/viewmodels/ReportViewModel.cpp
@@ -81,6 +82,7 @@ set(DESKTOP_UI_VIEWMODEL_HEADERS
     include/viewmodels/LibraryViewModel.hpp
     include/viewmodels/InterviewListModel.hpp
     include/viewmodels/MessageListModel.hpp
+    include/viewmodels/NotesViewModel.hpp
     include/viewmodels/PreparationViewModel.hpp
     include/viewmodels/QuestionListModel.hpp
     include/viewmodels/ReportViewModel.hpp
@@ -260,6 +262,7 @@ qt_add_qml_module(DevDialogue
         qml/components/LocalModelOverlay.qml
         qml/components/MessageBubble.qml
         qml/components/ModalOverlay.qml
+        qml/components/NoteEditor.qml
         qml/components/MonoText.qml
         qml/components/ProgressRing.qml
         qml/components/PulseDot.qml
@@ -326,6 +329,7 @@ if(GTest_FOUND)
         tests/unit/TestLearningState.cpp
         tests/unit/TestAnalytics.cpp
         tests/unit/TestLibrary.cpp
+        tests/unit/TestNotes.cpp
 
         # Headers for AUTOMOC
         include/core/AppConfig.hpp

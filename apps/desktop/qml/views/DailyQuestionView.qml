@@ -196,6 +196,14 @@ AppPage {
                     }
                 }
 
+                // The user's note to this question
+                NoteEditor {
+                    visible: (dailyVM.card.id || "") !== ""
+                    Layout.fillWidth: true
+                    kind: "question"
+                    itemId: dailyVM.card.id || ""
+                }
+
                 // Self-assessment buttons (once per day)
                 ColumnLayout {
                     visible: !dailyVM.hasAnsweredToday

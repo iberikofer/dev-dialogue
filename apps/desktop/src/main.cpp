@@ -36,6 +36,7 @@
 #include "viewmodels/FormValidator.hpp"
 #include "viewmodels/LibraryViewModel.hpp"
 #include "viewmodels/NavigationViewModel.hpp"
+#include "viewmodels/NotesViewModel.hpp"
 #include "viewmodels/PreparationViewModel.hpp"
 #include "viewmodels/ReportViewModel.hpp"
 #include "viewmodels/SettingsViewModel.hpp"
@@ -144,6 +145,7 @@ int main(int argc, char *argv[]) {
       interviewService, preparationService);
   auto libraryVM = std::make_unique<viewmodels::LibraryViewModel>(
       preparationService, localStore);
+  auto notesVM = std::make_unique<viewmodels::NotesViewModel>(localStore);
 
   auto systemMonitorVM =
       std::make_unique<viewmodels::SystemMonitorViewModel>();
@@ -243,6 +245,7 @@ int main(int argc, char *argv[]) {
   rootContext->setContextProperty("achievementsVM", achievementsVM.get());
   rootContext->setContextProperty("analyticsVM", analyticsVM.get());
   rootContext->setContextProperty("libraryVM", libraryVM.get());
+  rootContext->setContextProperty("notesVM", notesVM.get());
   rootContext->setContextProperty("systemMonitorVM", systemMonitorVM.get());
   rootContext->setContextProperty("apiClient", apiClient.get());
   rootContext->setContextProperty("avatarHost", avatarHost.get());
