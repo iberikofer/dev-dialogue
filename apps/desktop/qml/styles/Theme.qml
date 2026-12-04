@@ -69,22 +69,22 @@ QtObject {
     // ------------------------------------------------------------------
     readonly property color backgroundPrimary: zinc950
     readonly property color backgroundSecondary: zinc850
-    readonly property color backgroundCard: zinc900
+    readonly property color backgroundCard: "#1e1e22"
     readonly property color backgroundElevated: zinc800
 
-    // Translucent surfaces used all over the web UI (bg-zinc-900/40 etc.)
-    readonly property color surfaceCard: alpha(zinc900, 0.4)
-    readonly property color surfaceCardHover: alpha(zinc900, 0.7)
-    readonly property color surfaceInput: alpha(zinc900, 0.6)
-    readonly property color surfaceControl: alpha(zinc900, 0.8)
+    // Translucent surfaces used across the UI, elevated enough to separate cleanly from #09090b.
+    readonly property color surfaceCard: alpha(zinc800, 0.62)
+    readonly property color surfaceCardHover: alpha(zinc800, 0.84)
+    readonly property color surfaceInput: alpha(zinc800, 0.68)
+    readonly property color surfaceControl: alpha(zinc800, 0.88)
     readonly property color surfaceOverlay: Qt.rgba(0, 0, 0, 0.8)
 
     readonly property color borderSubtle: zinc800
     readonly property color borderHighlight: zinc700
-    readonly property color borderGlass: Qt.rgba(1, 1, 1, 0.08)
-    readonly property color borderFaint: Qt.rgba(1, 1, 1, 0.06)
-    readonly property color borderStrong: Qt.rgba(1, 1, 1, 0.12)
-    readonly property color borderHover: Qt.rgba(1, 1, 1, 0.22)
+    readonly property color borderGlass: Qt.rgba(1, 1, 1, 0.11)
+    readonly property color borderFaint: Qt.rgba(1, 1, 1, 0.08)
+    readonly property color borderStrong: Qt.rgba(1, 1, 1, 0.15)
+    readonly property color borderHover: Qt.rgba(1, 1, 1, 0.24)
 
     readonly property color textPrimary: zinc100
     readonly property color textBody: zinc300

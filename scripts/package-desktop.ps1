@@ -52,7 +52,28 @@ if (-not (Test-Path $webview2Header)) {
 # 1. Configure (only when there is no build folder yet).
 if (-not (Test-Path (Join-Path $buildDir 'CMakeCache.txt'))) {
     Write-Host '== Configuring (CMake) =='
-    cmake -B $buildDir -S (Join-Path $root 'apps\desktop') -DCMAKE_BUILD_TYPE=$Configuration
+    $cmakeArgs = @(
+        '-B', $buildDir,
+        '-S', (Join-Path $root 'apps\desktop'),
+        "-DCMAKE_BUILD_TYPE=$Configuration"
+    )
+    $candidates = @('C:\msys64\ucrt64')
+    $gppCmd = Get-Command 'g++' -ErrorAction SilentlyContinue
+    if ($gppCmd) {
+        $candidates = @((Split-Path (Split-Path $gppCmd.Source -Parent) -Parent)) + $candidates
+    }
+    $msysPrefix = $candidates |
+        Where-Object { $_ -and [System.IO.File]::Exists([System.IO.Path]::Combine($_, 'lib\cmake\Qt6\Qt6Config.cmake')) } |
+        Select-Object -First 1
+    if ($msysPrefix) {
+        $cmakeArgs += @(
+            '-G', 'Ninja',
+            "-DCMAKE_PREFIX_PATH=$msysPrefix",
+            "-DCMAKE_C_COMPILER=$(Join-Path $msysPrefix 'bin\gcc.exe')",
+            "-DCMAKE_CXX_COMPILER=$(Join-Path $msysPrefix 'bin\g++.exe')"
+        )
+    }
+    & cmake @cmakeArgs
     if ($LASTEXITCODE -ne 0) { throw 'CMake configure failed.' }
 }
 

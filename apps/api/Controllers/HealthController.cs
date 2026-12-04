@@ -142,6 +142,54 @@ public class HealthController : ControllerBase
         });
     }
 
+    public sealed record AiModeSwitchRequestDto(string? Provider = null, bool? BypassLocalModels = null);
+
+    [HttpGet]
+    [Route("/api/health/ai-mode")]
+    public IActionResult GetAiMode([FromServices] AiRuntimeModeState aiMode)
+    {
+        return Ok(new
+        {
+            provider = aiMode.Provider,
+            model = aiMode.ActiveModel,
+            baseUrl = aiMode.CloudBaseUrl,
+            hasApiKey = aiMode.HasCloudApiKey,
+            bypassLocalModels = aiMode.BypassLocalModels,
+            required = aiMode.IsLocalModelRequired,
+            ollamaUrl = aiMode.OllamaUrl
+        });
+    }
+
+    [HttpPost]
+    [Route("/api/health/ai-mode")]
+    public async Task<ActionResult<LocalModelStatusDto>> SwitchAiMode(
+        [FromBody] AiModeSwitchRequestDto? request,
+        [FromServices] AiRuntimeModeState aiMode,
+        [FromServices] LocalModelManager modelManager,
+        [FromServices] AvatarSpeechService avatarSpeech,
+        [FromServices] ParakeetSpeechToTextService sttService,
+        CancellationToken cancellationToken)
+    {
+        aiMode.Update(request?.Provider, request?.BypassLocalModels);
+
+        var avatarStatus = avatarSpeech.Get3DServersStatus();
+        var baseStatus = await modelManager.GetStatusAsync(
+            cancellationToken,
+            autoStartOllama: modelManager.IsLocalModelRequired);
+
+        return Ok(baseStatus with
+        {
+            AvatarServerReady = avatarStatus.Ready,
+            AvatarHttp8080Running = avatarStatus.Http8080Running,
+            AvatarTts8085Running = avatarStatus.Tts8085Running,
+            RhubarbAvailable = avatarStatus.RhubarbAvailable,
+            AvatarStatusText = avatarStatus.StatusText,
+            SttModelReady = sttService.IsModelAvailable,
+            SttModelInitialized = sttService.IsInitialized,
+            SttModelName = sttService.ModelName
+        });
+    }
+
     [HttpPost]
     [Route("/api/health/local-model/download")]
     public async Task<ActionResult<LocalModelStatusDto>> StartLocalModelDownload(

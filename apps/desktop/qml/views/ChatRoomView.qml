@@ -138,6 +138,9 @@ AppPage {
                 deviceSettings.open = true
             })
         }
+        if (active && !avatarHost.ready) {
+            avatarHost.reload()
+        }
         Qt.callLater(syncAvatarViewport)
     }
 
@@ -362,21 +365,38 @@ AppPage {
                     model: chatVM.messagesModel
                     ScrollBar.vertical: ThemedScrollBar {}
 
+                    property int animatedRow: -1
                     function scrollToEnd() {
                         Qt.callLater(transcript.positionViewAtEnd)
                     }
                     onCountChanged: scrollToEnd()
 
+                    Connections {
+                        target: chatVM.messagesModel
+                        function onModelReset() {
+                            transcript.animatedRow = -1
+                        }
+                        function onRowsInserted(parent, first, last) {
+                            transcript.animatedRow = last
+                        }
+                    }
+
                     header: Item { width: 1; height: 4 }
 
                     delegate: Item {
                         id: entry
+                        required property int index
                         required property string role
                         required property string content
                         required property string timeText
 
                         width: transcript.width - 8
                         height: bubble.implicitHeight
+                        onHeightChanged: {
+                            if (entry.index === transcript.count - 1) {
+                                transcript.scrollToEnd()
+                            }
+                        }
 
                         MessageBubble {
                             id: bubble
@@ -384,6 +404,12 @@ AppPage {
                             senderRole: entry.role
                             content: entry.content
                             timestamp: entry.timeText
+                            animateTyping: entry.role !== "user" && entry.index === transcript.animatedRow
+                            onIsTypingChanged: {
+                                if (!isTyping && transcript.animatedRow === entry.index) {
+                                    transcript.animatedRow = -1
+                                }
+                            }
                         }
                     }
 
@@ -403,7 +429,7 @@ AppPage {
                                 implicitWidth: 28
                                 implicitHeight: 28
                                 radius: Theme.radiusMd
-                                color: Theme.zinc900
+                                color: Theme.backgroundCard
                                 border.width: 1
                                 border.color: Theme.borderGlass
                                 Icon { anchors.centerIn: parent; name: "bot"; size: 14; color: Theme.sky300 }
@@ -412,7 +438,7 @@ AppPage {
                                 implicitWidth: dots.implicitWidth + 28
                                 implicitHeight: 34
                                 radius: Theme.radiusLg
-                                color: Theme.alpha(Theme.zinc900, 0.9)
+                                color: Theme.alpha(Theme.zinc800, 0.85)
                                 border.width: 1
                                 border.color: Theme.borderGlass
 
@@ -626,8 +652,8 @@ AppPage {
                             Layout.fillWidth: true
                             variant: "primary"
                             text: actionCard.ukSession
-                                ? "Наступне питання →"
-                                : qsTr("Next question →")
+                                ? qsTr("Наступне питання")
+                                : qsTr("Next question")
                             iconRight: "arrow-right"
                             iconSize: 14
                             fontSize: Typography.xs
@@ -713,9 +739,18 @@ AppPage {
                             onWidthChanged: Qt.callLater(page.syncAvatarViewport)
                             onHeightChanged: Qt.callLater(page.syncAvatarViewport)
 
+                            Image {
+                                anchors.fill: parent
+                                visible: avatarHost.snapshotUrl !== ""
+                                source: avatarHost.snapshotUrl
+                                fillMode: Image.PreserveAspectCrop
+                                smooth: true
+                                cache: false
+                            }
+
                             ColumnLayout {
                                 anchors.centerIn: parent
-                                visible: !avatarHost.ready
+                                visible: !avatarHost.ready && avatarHost.snapshotUrl === ""
                                 spacing: 10
 
                                 Spinner {
