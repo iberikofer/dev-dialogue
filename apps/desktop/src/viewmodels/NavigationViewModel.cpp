@@ -69,6 +69,10 @@ void NavigationViewModel::navigateToAchievements() {
   setCurrentViewIndex(ViewIndex::Achievements);
 }
 
+void NavigationViewModel::navigateToAnalytics() {
+  setCurrentViewIndex(ViewIndex::Analytics);
+}
+
 void NavigationViewModel::copyToClipboard(const QString &text) const {
   if (QClipboard *clipboard = QGuiApplication::clipboard()) {
     clipboard->setText(text);

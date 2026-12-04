@@ -62,6 +62,7 @@ Rectangle {
         case "study_plan": return studyPlanItem
         case "daily": return dailyItem
         case "achievements": return achievementsItem
+        case "progress": return progressItem
         case "session": return sessionItem.visible ? sessionItem : null
         case "admin": return adminItem.visible ? adminItem : null
         case "account": return accountItem
@@ -194,6 +195,16 @@ Rectangle {
             shortcutHint: "Ctrl+7"
             active: sidebar.current === "achievements"
             onClicked: sidebar.navigate("achievements")
+        }
+        SidebarItem {
+            id: progressItem
+            Layout.fillWidth: true
+            expanded: sidebar.expanded
+            text: qsTr("Progress")
+            iconName: "chart-line"
+            shortcutHint: "Ctrl+8"
+            active: sidebar.current === "progress"
+            onClicked: sidebar.navigate("progress")
         }
         SidebarItem {
             id: sessionItem

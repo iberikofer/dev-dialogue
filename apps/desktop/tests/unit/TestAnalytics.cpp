@@ -1,0 +1,256 @@
+#include <gtest/gtest.h>
+
+#include <QString>
+#include <QVariantMap>
+#include <memory>
+#include <ostream>
+#include <vector>
+
+#include "services/DemoPreparationService.hpp"
+#include "services/InterviewInsights.hpp"
+#include "viewmodels/AnalyticsViewModel.hpp"
+#include "viewmodels/DemoData.hpp"
+
+using namespace devdialogue;
+using namespace devdialogue::services;
+using namespace devdialogue::services::insights;
+using namespace devdialogue::viewmodels;
+
+namespace {
+
+inline void PrintTo(const QString& text, std::ostream* out) {
+    *out << '"' << text.toStdString() << '"';
+}
+
+FeedbackSample sample(const char* direction, std::vector<std::string> strengths,
+                      std::vector<std::string> weaknesses,
+                      std::vector<models::QuestionScoreItem> questions = {}) {
+    FeedbackSample result;
+    result.direction = QString::fromLatin1(direction);
+    result.report.strengths = std::move(strengths);
+    result.report.weaknesses = std::move(weaknesses);
+    result.report.questionScores = std::move(questions);
+    return result;
+}
+
+models::QuestionScoreItem question(const char* text, int score) {
+    models::QuestionScoreItem item;
+    item.question = text;
+    item.score = score;
+    return item;
+}
+
+const TopicTally* find(const QVector<TopicTally>& tallies, const QString& id) {
+    for (const TopicTally& tally : tallies) {
+        if (tally.topicId == id) {
+            return &tally;
+        }
+    }
+    return nullptr;
+}
+
+models::InterviewSummary interview(const char* id, models::InterviewDirection direction,
+                                   std::optional<int> score, const char* createdAt,
+                                   models::InterviewStatus status = models::InterviewStatus::Completed) {
+    models::InterviewSummary item;
+    item.id = id;
+    item.direction = direction;
+    item.status = status;
+    item.score = score;
+    item.createdAt = createdAt;
+    return item;
+}
+
+} // namespace
+
+// ---------------------------------------------------------------------------
+// Keyword matching
+// ---------------------------------------------------------------------------
+
+TEST(TestInterviewInsights, KeywordMustStartAWord) {
+    EXPECT_TRUE(mentionsKeyword(QStringLiteral("solid react hooks"), QStringLiteral("react")));
+    EXPECT_TRUE(mentionsKeyword(QStringLiteral("react."), QStringLiteral("react")));
+    EXPECT_FALSE(mentionsKeyword(QStringLiteral("preact signals"), QStringLiteral("react")));
+    EXPECT_TRUE(mentionsKeyword(QStringLiteral("c# basics"), QStringLiteral("c#")));
+}
+
+TEST(TestInterviewInsights, ShortKeywordMustEndTheWordButLongMayContinue) {
+    EXPECT_FALSE(mentionsKeyword(QStringLiteral("controlled components"), QStringLiteral("ts")));
+    EXPECT_TRUE(mentionsKeyword(QStringLiteral("ts and js types"), QStringLiteral("ts")));
+    EXPECT_FALSE(mentionsKeyword(QStringLiteral("json schema"), QStringLiteral("js")));
+    EXPECT_FALSE(mentionsKeyword(QStringLiteral("next.js routing"), QStringLiteral("js")));
+    EXPECT_TRUE(mentionsKeyword(QStringLiteral("hooks. js closures"), QStringLiteral("js")));
+    EXPECT_TRUE(mentionsKeyword(QStringLiteral("postgresql indexes"), QStringLiteral("postgres")));
+    EXPECT_TRUE(mentionsKeyword(QStringLiteral("react hooks and hooks rules"), QStringLiteral("hooks")));
+    EXPECT_TRUE(mentionsKeyword(QStringLiteral("typescript generics"), QStringLiteral("typescript")));
+    EXPECT_FALSE(mentionsKeyword(QStringLiteral("anything"), QString()));
+}
+
+// ---------------------------------------------------------------------------
+// Topic tally
+// ---------------------------------------------------------------------------
+
+TEST(TestInterviewInsights, StrengthsWeaknessesAndScoresCountPerTopic) {
+    DemoPreparationService catalog;
+    const auto tallies = tallyTopics(
+        {sample("frontend", {"Solid React hooks knowledge"}, {"TypeScript generics are shaky"},
+                {question("Explain CSS grid vs flexbox", 85), question("React reconciliation", 70),
+                 question("Next.js SSR and caching", 40)})},
+        catalog);
+
+    const TopicTally* react = find(tallies, QStringLiteral("fe-react-core"));
+    ASSERT_NE(react, nullptr);
+    EXPECT_EQ(react->good, 1);  // the 70-point question counts neither way
+    EXPECT_EQ(react->weak, 0);
+    EXPECT_EQ(react->titleUk, QStringLiteral("React: хуки, стан та життєвий цикл компонентів"));
+
+    const TopicTally* ts = find(tallies, QStringLiteral("fe-js-ts"));
+    ASSERT_NE(ts, nullptr);
+    EXPECT_EQ(ts->good, 0);
+    EXPECT_EQ(ts->weak, 1);
+
+    const TopicTally* css = find(tallies, QStringLiteral("fe-html-css"));
+    ASSERT_NE(css, nullptr);
+    EXPECT_EQ(css->good, 1);
+
+    const TopicTally* next = find(tallies, QStringLiteral("fe-nextjs"));
+    ASSERT_NE(next, nullptr);
+    EXPECT_EQ(next->weak, 1);
+}
+
+TEST(TestInterviewInsights, ScoreThresholdsAreInclusiveForGood) {
+    DemoPreparationService catalog;
+    const auto tallies = tallyTopics(
+        {sample("frontend", {}, {},
+                {question("React state", GoodQuestionScore), question("Redux store", WeakQuestionScore),
+                 question("TypeScript unions", WeakQuestionScore - 1)})},
+        catalog);
+    EXPECT_EQ(find(tallies, QStringLiteral("fe-react-core"))->good, 1);
+    EXPECT_EQ(find(tallies, QStringLiteral("fe-state-mgmt")), nullptr);
+    EXPECT_EQ(find(tallies, QStringLiteral("fe-js-ts"))->weak, 1);
+}
+
+TEST(TestInterviewInsights, OneItemCountsOncePerTopicAndAddsUpAcrossInterviews) {
+    DemoPreparationService catalog;
+    const auto tallies = tallyTopics(
+        {sample("frontend", {"TypeScript and JavaScript async/await"}, {}),
+         sample("frontend", {"Good TypeScript types"}, {"React batching"}),
+         sample("frontend", {}, {"React effects cleanup"})},
+        catalog);
+    const TopicTally* ts = find(tallies, QStringLiteral("fe-js-ts"));
+    ASSERT_NE(ts, nullptr);
+    EXPECT_EQ(ts->good, 2);
+    const TopicTally* react = find(tallies, QStringLiteral("fe-react-core"));
+    ASSERT_NE(react, nullptr);
+    EXPECT_EQ(react->weak, 2);
+}
+
+TEST(TestInterviewInsights, TopicsComeFromTheInterviewDirectionOnly) {
+    DemoPreparationService catalog;
+    const auto tallies = tallyTopics({sample("backend", {"Explains React hooks well"}, {})}, catalog);
+    EXPECT_EQ(find(tallies, QStringLiteral("fe-react-core")), nullptr);
+    EXPECT_TRUE(tallyTopics({sample("unknown", {"React"}, {"SQL"})}, catalog).isEmpty());
+}
+
+TEST(TestInterviewInsights, UkrainianFeedbackIsFound) {
+    DemoPreparationService catalog;
+    const auto tallies =
+        tallyTopics({sample("backend", {}, {"Вивчіть, як працюють B-tree індекси та чим вони обходяться"})}, catalog);
+    const TopicTally* sql = find(tallies, QStringLiteral("be-sql-db"));
+    ASSERT_NE(sql, nullptr);
+    EXPECT_EQ(sql->weak, 1);
+    EXPECT_EQ(sql->direction, QStringLiteral("backend"));
+}
+
+TEST(TestInterviewInsights, StrongAndWeakListsSplitSortAndLimit) {
+    const QVector<TopicTally> tallies = {
+        {QStringLiteral("a"), QStringLiteral("frontend"), {}, {}, 3, 1},
+        {QStringLiteral("b"), QStringLiteral("frontend"), {}, {}, 5, 0},
+        {QStringLiteral("tie"), QStringLiteral("frontend"), {}, {}, 2, 2},
+        {QStringLiteral("c"), QStringLiteral("frontend"), {}, {}, 0, 4},
+        {QStringLiteral("d"), QStringLiteral("frontend"), {}, {}, 1, 4},
+        {QStringLiteral("e"), QStringLiteral("frontend"), {}, {}, 3, 0},
+    };
+
+    const auto strong = strongTopics(tallies, 2);
+    ASSERT_EQ(strong.size(), 2);
+    EXPECT_EQ(strong[0].topicId, QStringLiteral("b"));
+    EXPECT_EQ(strong[1].topicId, QStringLiteral("e"));  // same good as "a", fewer weak
+
+    const auto weak = weakTopics(tallies, 10);
+    ASSERT_EQ(weak.size(), 3);
+    EXPECT_EQ(weak[0].topicId, QStringLiteral("c"));
+    EXPECT_EQ(weak[1].topicId, QStringLiteral("d"));
+    EXPECT_EQ(weak[2].topicId, QStringLiteral("tie"));  // a tie needs work
+}
+
+// ---------------------------------------------------------------------------
+// AnalyticsViewModel
+// ---------------------------------------------------------------------------
+
+TEST(TestAnalyticsViewModel, EmptyHistoryShowsNothing) {
+    AnalyticsViewModel vm(nullptr, std::make_shared<DemoPreparationService>());
+    vm.apply({}, {}, false);
+    EXPECT_FALSE(vm.loading());
+    EXPECT_EQ(vm.completedCount(), 0);
+    EXPECT_TRUE(vm.scorePoints().isEmpty());
+    EXPECT_TRUE(vm.averageScoreText().isEmpty());
+    EXPECT_TRUE(vm.strongTopics().isEmpty());
+    EXPECT_TRUE(vm.weakTopics().isEmpty());
+    EXPECT_EQ(vm.reportCount(), 0);
+}
+
+TEST(TestAnalyticsViewModel, ScoresAreOldestFirstAndOnlyFinishedCount) {
+    AnalyticsViewModel vm(nullptr, std::make_shared<DemoPreparationService>());
+    vm.apply({interview("new", models::InterviewDirection::Frontend, 90, "2026-12-03T10:00:00Z"),
+              interview("old", models::InterviewDirection::Backend, 70, "2026-12-01T10:00:00Z"),
+              interview("unscored", models::InterviewDirection::Qa, std::nullopt, "2026-12-02T10:00:00Z"),
+              interview("active", models::InterviewDirection::Pm, 50, "2026-12-04T10:00:00Z",
+                        models::InterviewStatus::Active)},
+             {}, false);
+
+    EXPECT_EQ(vm.completedCount(), 3);
+    ASSERT_EQ(vm.scorePoints().size(), 2);
+    EXPECT_EQ(vm.scorePoints()[0].toMap().value(QStringLiteral("score")).toInt(), 70);
+    EXPECT_EQ(vm.scorePoints()[0].toMap().value(QStringLiteral("directionTitle")).toString(), QStringLiteral("Backend"));
+    EXPECT_EQ(vm.scorePoints()[1].toMap().value(QStringLiteral("score")).toInt(), 90);
+    EXPECT_EQ(vm.averageScoreText(), QStringLiteral("80"));
+}
+
+TEST(TestAnalyticsViewModel, TopicTitlesFollowTheLanguage) {
+    AnalyticsViewModel vm(nullptr, std::make_shared<DemoPreparationService>());
+    vm.apply({interview("a", models::InterviewDirection::Frontend, 85, "2026-12-01T10:00:00Z")},
+             {sample("frontend", {"React hooks"}, {"TypeScript generics"})}, false);
+    ASSERT_EQ(vm.strongTopics().size(), 1);
+    EXPECT_EQ(vm.strongTopics()[0].toMap().value(QStringLiteral("title")).toString(),
+              QStringLiteral("React Framework, Hooks & Component Lifecycle"));
+    ASSERT_EQ(vm.weakTopics().size(), 1);
+    EXPECT_EQ(vm.weakTopics()[0].toMap().value(QStringLiteral("id")).toString(), QStringLiteral("fe-js-ts"));
+
+    vm.setUiLanguage(QStringLiteral("uk"));
+    EXPECT_EQ(vm.strongTopics()[0].toMap().value(QStringLiteral("title")).toString(),
+              QStringLiteral("React: хуки, стан та життєвий цикл компонентів"));
+}
+
+TEST(TestAnalyticsViewModel, WithoutServerUsesTheDemoHistory) {
+    demo::clearFinishedInterviews();
+    AnalyticsViewModel vm(nullptr, std::make_shared<DemoPreparationService>());
+    vm.refresh();
+    EXPECT_FALSE(vm.loading());
+    EXPECT_TRUE(vm.isDemoData());
+    EXPECT_EQ(vm.completedCount(), static_cast<int>(demo::interviews().size()));
+    EXPECT_EQ(vm.reportCount(), vm.completedCount());
+    ASSERT_EQ(vm.scorePoints().size(), 2);
+    EXPECT_EQ(vm.scorePoints()[0].toMap().value(QStringLiteral("score")).toInt(), 77);
+    EXPECT_EQ(vm.averageScoreText(), QStringLiteral("82.5"));
+    EXPECT_FALSE(vm.weakTopics().isEmpty());
+
+    // Demo reports follow the interface language; topics stay the same.
+    const QVariantList weakEn = vm.weakTopics();
+    vm.setUiLanguage(QStringLiteral("uk"));
+    ASSERT_EQ(vm.weakTopics().size(), weakEn.size());
+    for (qsizetype i = 0; i < weakEn.size(); ++i) {
+        EXPECT_EQ(vm.weakTopics()[i].toMap().value(QStringLiteral("id")),
+                  weakEn[i].toMap().value(QStringLiteral("id")));
+    }
+}

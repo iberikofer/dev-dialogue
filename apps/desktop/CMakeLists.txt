@@ -48,6 +48,7 @@ endif()
 # the test target.
 set(DESKTOP_UI_VIEWMODEL_SOURCES
     src/viewmodels/AchievementsViewModel.cpp
+    src/viewmodels/AnalyticsViewModel.cpp
     src/viewmodels/AdminViewModel.cpp
     src/viewmodels/BackendStatusViewModel.cpp
     src/viewmodels/ChatViewModel.cpp
@@ -68,6 +69,7 @@ set(DESKTOP_UI_VIEWMODEL_SOURCES
 )
 set(DESKTOP_UI_VIEWMODEL_HEADERS
     include/viewmodels/AchievementsViewModel.hpp
+    include/viewmodels/AnalyticsViewModel.hpp
     include/viewmodels/AdminViewModel.hpp
     include/viewmodels/BackendStatusViewModel.hpp
     include/viewmodels/ChatViewModel.hpp
@@ -125,6 +127,7 @@ add_executable(DevDialogue
     include/services/LocalQuestionTrainingService.hpp
     include/services/StudyPlanService.hpp
     include/services/AchievementService.hpp
+    include/services/InterviewInsights.hpp
     src/services/InMemorySecureStorage.cpp
     src/services/QtKeychainSecureStorage.cpp
     src/services/AuthService.cpp
@@ -139,6 +142,7 @@ add_executable(DevDialogue
     src/services/LocalQuestionTrainingService.cpp
     src/services/StudyPlanService.cpp
     src/services/AchievementService.cpp
+    src/services/InterviewInsights.cpp
     
     # ViewModels
     src/viewmodels/AuthViewModel.cpp
@@ -258,6 +262,7 @@ qt_add_qml_module(DevDialogue
         qml/components/ProgressRing.qml
         qml/components/PulseDot.qml
         qml/components/ResourceLinkRow.qml
+        qml/components/ScoreChart.qml
         qml/components/ScoreGauge.qml
         qml/components/SegmentedControl.qml
         qml/components/SelectBox.qml
@@ -284,6 +289,7 @@ qt_add_qml_module(DevDialogue
         qml/views/StudyPlanView.qml
         qml/views/DailyQuestionView.qml
         qml/views/AchievementsView.qml
+        qml/views/AnalyticsView.qml
         qml/views/ChatRoomView.qml
         qml/views/ReportView.qml
         qml/views/AdminView.qml
@@ -315,6 +321,7 @@ if(GTest_FOUND)
         tests/unit/TestViewModels.cpp
         tests/unit/TestPreparation.cpp
         tests/unit/TestLearningState.cpp
+        tests/unit/TestAnalytics.cpp
 
         # Headers for AUTOMOC
         include/core/AppConfig.hpp
@@ -339,6 +346,7 @@ if(GTest_FOUND)
         include/services/LocalQuestionTrainingService.hpp
         include/services/StudyPlanService.hpp
         include/services/AchievementService.hpp
+        include/services/InterviewInsights.hpp
         include/viewmodels/NavigationViewModel.hpp
         ${DESKTOP_UI_VIEWMODEL_HEADERS}
 
@@ -356,6 +364,7 @@ if(GTest_FOUND)
         src/services/LocalQuestionTrainingService.cpp
         src/services/StudyPlanService.cpp
         src/services/AchievementService.cpp
+        src/services/InterviewInsights.cpp
         src/viewmodels/NavigationViewModel.cpp
         ${DESKTOP_UI_VIEWMODEL_SOURCES}
     )

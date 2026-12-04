@@ -27,6 +27,7 @@
 #include "services/WebcamService.hpp"
 #include "viewmodels/AchievementsViewModel.hpp"
 #include "viewmodels/AdminViewModel.hpp"
+#include "viewmodels/AnalyticsViewModel.hpp"
 #include "viewmodels/AuthViewModel.hpp"
 #include "viewmodels/BackendStatusViewModel.hpp"
 #include "viewmodels/ChatViewModel.hpp"
@@ -138,6 +139,8 @@ int main(int argc, char *argv[]) {
       trainingService, localStore, achievementService);
   auto achievementsVM = std::make_unique<viewmodels::AchievementsViewModel>(
       achievementService);
+  auto analyticsVM = std::make_unique<viewmodels::AnalyticsViewModel>(
+      interviewService, preparationService);
 
   auto systemMonitorVM =
       std::make_unique<viewmodels::SystemMonitorViewModel>();
@@ -185,6 +188,7 @@ int main(int argc, char *argv[]) {
                      }
                    });
   reportVM->setBackendOnlineProbe(backendOnline);
+  analyticsVM->setBackendOnlineProbe(backendOnline);
   adminVM->setBackendOnlineProbe(backendOnline);
 
   // A session created on the setup screen opens in the chat room.
@@ -234,6 +238,7 @@ int main(int argc, char *argv[]) {
   rootContext->setContextProperty("studyPlanVM", studyPlanVM.get());
   rootContext->setContextProperty("dailyVM", dailyVM.get());
   rootContext->setContextProperty("achievementsVM", achievementsVM.get());
+  rootContext->setContextProperty("analyticsVM", analyticsVM.get());
   rootContext->setContextProperty("systemMonitorVM", systemMonitorVM.get());
   rootContext->setContextProperty("apiClient", apiClient.get());
   rootContext->setContextProperty("avatarHost", avatarHost.get());

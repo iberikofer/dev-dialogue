@@ -145,6 +145,7 @@ ApplicationWindow {
         case 8: return "study_plan"
         case 9: return "daily"
         case 10: return "achievements"
+        case 11: return "progress"
         default: return ""
         }
     }
@@ -159,6 +160,7 @@ ApplicationWindow {
         case "study_plan": navVM.navigateToStudyPlan(); break
         case "daily": navVM.navigateToDailyQuestion(); break
         case "achievements": navVM.navigateToAchievements(); break
+        case "progress": navVM.navigateToAnalytics(); break
         case "session":
             if (chatVM.hasActiveSession) {
                 backendVM.ensureAllServicesRunning()
@@ -267,6 +269,7 @@ ApplicationWindow {
     Binding { target: studyPlanVM; property: "uiLanguage"; value: I18n.language }
     Binding { target: dailyVM; property: "uiLanguage"; value: I18n.language }
     Binding { target: achievementsVM; property: "uiLanguage"; value: I18n.language }
+    Binding { target: analyticsVM; property: "uiLanguage"; value: I18n.language }
 
     Connections {
         target: achievementsVM
@@ -464,6 +467,11 @@ ApplicationWindow {
         onActivated: rootWindow.go("achievements")
     }
     Shortcut {
+        sequence: "Ctrl+8"
+        enabled: authVM.isAuthenticated
+        onActivated: rootWindow.go("progress")
+    }
+    Shortcut {
         sequence: "Ctrl+3"
         enabled: authVM.isAuthenticated && chatVM.hasActiveSession
         onActivated: rootWindow.go("session")
@@ -561,7 +569,8 @@ ApplicationWindow {
                     StudyPlanView {}       // 8
                     DailyQuestionView {}   // 9
                     AchievementsView {}    // 10
-                    AccountView {}         // 11: local page, see accountOpen
+                    AnalyticsView {}       // 11
+                    AccountView {}         // 12: local page, see accountOpen
                 }
             }
         }

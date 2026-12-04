@@ -29,7 +29,8 @@ public:
         const QString& language
     ) const;
 
-private:
+    // Topic catalog of a direction: titles, keywords and study materials.
+    // Also read by the Progress screen to find topics in interview feedback.
     struct TopicDefinition {
         QString id;
         QString titleEn;
@@ -45,6 +46,8 @@ private:
     };
 
     QVector<TopicDefinition> getDefinitionsForDirection(const QString& direction) const;
+
+private:
     models::PreparationTopicStatus evaluateStatus(
         const QString& descriptionLower,
         const QStringList& keywords,
