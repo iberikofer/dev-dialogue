@@ -146,6 +146,10 @@ void PreparationViewModel::onAnalysisCompleted(const models::PreparationPlanResu
         map[QStringLiteral("id")] = topic.id;
         map[QStringLiteral("title")] = topic.title;
         map[QStringLiteral("category")] = topic.category;
+        map[QStringLiteral("titleEn")] = topic.titleEn;
+        map[QStringLiteral("titleUk")] = topic.titleUk;
+        map[QStringLiteral("categoryEn")] = topic.categoryEn;
+        map[QStringLiteral("categoryUk")] = topic.categoryUk;
         map[QStringLiteral("reason")] = topic.reason;
 
         QString priorityStr;

@@ -1,20 +1,28 @@
 #include <gtest/gtest.h>
 
+#include <QCoreApplication>
 #include <QDate>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QTemporaryDir>
+#include <QThread>
+#include <QVariantMap>
+#include <functional>
 #include <memory>
 #include <ostream>
 
 #include "models/StudyPlanModels.hpp"
 #include "services/AchievementService.hpp"
+#include "services/DemoPreparationService.hpp"
 #include "services/LocalQuestionTrainingService.hpp"
 #include "services/LocalStore.hpp"
 #include "services/StudyPlanService.hpp"
 #include "viewmodels/DailyQuestionViewModel.hpp"
+#include "viewmodels/PreparationViewModel.hpp"
+#include "viewmodels/StudyPlanViewModel.hpp"
 
 using namespace devdialogue;
 using namespace devdialogue::models;
@@ -25,6 +33,19 @@ namespace {
 
 inline void PrintTo(const QString& text, std::ostream* out) {
     *out << '"' << text.toStdString() << '"';
+}
+
+bool waitUntil(const std::function<bool()>& condition, int timeoutMs = 4000) {
+    QElapsedTimer timer;
+    timer.start();
+    while (!condition()) {
+        if (timer.elapsed() > timeoutMs) {
+            return false;
+        }
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+        QThread::msleep(10);
+    }
+    return true;
 }
 
 // Every test gets its own store file in a fresh temporary folder.
@@ -580,4 +601,52 @@ TEST_F(LearningStateTest, PlanToggleSetsAndClearsCompletionDate) {
     plan.toggleCompleted(QStringLiteral("a"));
     EXPECT_FALSE(plan.items().first().completed);
     EXPECT_TRUE(plan.items().first().completedAtIso.isEmpty());
+}
+
+TEST_F(LearningStateTest, PreparationTopicInPlanFollowsLanguageSwitch) {
+    PreparationViewModel preparation(std::make_shared<DemoPreparationService>());
+    preparation.setDirection(QStringLiteral("frontend"));
+    preparation.setLevel(QStringLiteral("junior"));
+    preparation.setLanguage(QStringLiteral("uk"));
+    preparation.setUserDescription(QStringLiteral("Знаю HTML та CSS, трохи JavaScript, хочу вивчити React і Next.js."));
+    preparation.analyze();
+    ASSERT_TRUE(waitUntil([&]() { return preparation.hasResult(); }));
+
+    QVariantMap topic;
+    for (const QVariant& entry : preparation.recommendedTopics()) {
+        if (entry.toMap().value(QStringLiteral("id")) == QStringLiteral("fe-react-core")) {
+            topic = entry.toMap();
+        }
+    }
+    ASSERT_FALSE(topic.isEmpty());
+
+    auto store = openStore();
+    StudyPlanViewModel plan(std::make_shared<StudyPlanService>(store), nullptr);
+    plan.setUiLanguage(QStringLiteral("uk"));
+    ASSERT_TRUE(plan.addFromPreparationTopic(topic, QStringLiteral("frontend")));
+    auto first = [&plan]() { return plan.items().first().toMap(); };
+    EXPECT_EQ(first().value(QStringLiteral("title")).toString(),
+              QStringLiteral("React: хуки, стан та життєвий цикл компонентів"));
+    EXPECT_EQ(first().value(QStringLiteral("category")).toString(), QStringLiteral("Фреймворк"));
+
+    plan.setUiLanguage(QStringLiteral("en"));
+    EXPECT_EQ(first().value(QStringLiteral("title")).toString(),
+              QStringLiteral("React Framework, Hooks & Component Lifecycle"));
+    EXPECT_EQ(first().value(QStringLiteral("category")).toString(), QStringLiteral("Framework"));
+
+    // Both languages are kept on disk too.
+    const StudyPlanItem saved = openStore()->studyPlanItems().first();
+    EXPECT_EQ(saved.titleEn, QStringLiteral("React Framework, Hooks & Component Lifecycle"));
+    EXPECT_EQ(saved.titleUk, QStringLiteral("React: хуки, стан та життєвий цикл компонентів"));
+}
+
+TEST_F(LearningStateTest, TopicWithOneLanguageIsStoredAsIs) {
+    StudyPlanViewModel plan(std::make_shared<StudyPlanService>(openStore()), nullptr);
+    const QVariantMap topic{{QStringLiteral("id"), QStringLiteral("custom")},
+                            {QStringLiteral("title"), QStringLiteral("Kafka")},
+                            {QStringLiteral("category"), QStringLiteral("Messaging")}};
+    ASSERT_TRUE(plan.addFromPreparationTopic(topic, QStringLiteral("backend")));
+    plan.setUiLanguage(QStringLiteral("uk"));
+    EXPECT_EQ(plan.items().first().toMap().value(QStringLiteral("title")).toString(), QStringLiteral("Kafka"));
+    EXPECT_EQ(plan.items().first().toMap().value(QStringLiteral("category")).toString(), QStringLiteral("Messaging"));
 }

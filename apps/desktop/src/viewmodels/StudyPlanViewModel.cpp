@@ -149,11 +149,17 @@ bool StudyPlanViewModel::addFromPreparationTopic(const QVariantMap& topicMap, co
     item.topicId = topicId;
     item.direction = direction.trimmed().toLower().isEmpty() ? QStringLiteral("frontend")
                                                              : direction.trimmed().toLower();
-    item.titleEn = title;
-    item.titleUk = title;
+    // Keep both languages so the title follows a later language switch;
+    // a topic that comes in one language only is stored as it is.
+    const auto textOr = [&topicMap](const char* key, const QString& fallback) {
+        const QString value = topicMap.value(QLatin1String(key)).toString().trimmed();
+        return value.isEmpty() ? fallback : value;
+    };
     const QString cat = topicMap.value(QStringLiteral("category")).toString().trimmed();
-    item.categoryEn = cat;
-    item.categoryUk = cat;
+    item.titleEn = textOr("titleEn", title);
+    item.titleUk = textOr("titleUk", title);
+    item.categoryEn = textOr("categoryEn", cat);
+    item.categoryUk = textOr("categoryUk", cat);
     item.priority = topicMap.value(QStringLiteral("priority"), QStringLiteral("medium")).toString();
     item.isManual = false;
     item.completed = false;
