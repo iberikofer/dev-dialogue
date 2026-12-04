@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dev Dialogue — Спокійна підготовка до співбесід</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,500;9..144,600&display=swap"
+    rel="stylesheet"
+  />
+  <style>
+    :root {
+      --bg: #eff3ee;
+      --surface: #ffffff;
+      --pine: #163026;
+      --pine-soft: #214537;
+      --ink: #14241e;
+      --ink-muted: #4b5f56;
+      --border: #d2dcd3;
+      --accent: #1f5e45;
+      --accent-hover: #174935;
+      --mint: #b7e4c7;
+    }
+
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      html {
+        scroll-behavior: auto;
+      }
+      * {
+        transition: none !important;
+      }
+    }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: 'DM Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      font-size: 16px;
+      line-height: 1.7;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    h1,
+    h2 {
+      font-family: 'Fraunces', Georgia, serif;
+      font-weight: 500;
+    }
+
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    a:focus-visible,
+    summary:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 3px;
+      border-radius: 6px;
+    }
+
+    .container {
+      width: 100%;
+      max-width: 920px;
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    /* Top bar */
+    header {
+      padding: 24px 0;
+    }
+
+    .top-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+    }
+
+    .brand {
+      font-family: 'Fraunces', Georgia, serif;
+      font-size: 20px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+    }
+
+    nav {
+      display: flex;
+      gap: 22px;
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--ink-muted);
+    }
+
+    nav a:hover {
+      color: var(--ink);
+    }
+
+    /* Hero */
+    .hero {
+      padding: 56px 0 64px;
+    }
+
+    .hero h1 {
+      margin: 0;
+      max-width: 18ch;
+      font-size: clamp(2.4rem, 5.2vw, 3.7rem);
+      line-height: 1.08;
+      letter-spacing: -0.03em;
+    }
+
+    .hero-text {
+      margin: 24px 0 0;
+      max-width: 56ch;
+      font-size: 18px;
+      color: var(--ink-muted);
+    }
+
+    .hero-actions {
+      margin-top: 32px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      align-items: center;
+    }
+
+    .btn-pine {
+      display: inline-flex;
+      align-items: center;
+      padding: 14px 24px;
+      border-radius: 10px;
+      background: var(--accent);
+      color: #ffffff;
+      font-weight: 600;
+      font-size: 15px;
+      transition: background 0.15s ease;
+    }
+
+    .btn-pine:hover {
+      background: var(--accent-hover);
+    }
+
+    .btn-outline {
+      display: inline-flex;
+      align-items: center;
+      padding: 14px 22px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink);
+      font-weight: 600;
+      font-size: 15px;
+      transition: border-color 0.15s ease;
+    }
+
+    .btn-outline:hover {
+      border-color: var(--ink);
+    }
+
+    /* Editorial Summary Band */
+    .story {
+      padding: 48px 0 64px;
+      border-top: 1px solid var(--border);
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 40px;
+    }
+
+    .story h2 {
+      margin: 0 0 12px;
+      font-size: 26px;
+      line-height: 1.2;
+    }
+
+    .story p {
+      margin: 0;
+      color: var(--ink-muted);
+      font-size: 15px;
+    }
+
+    .tracks-inline {
+      margin-top: 18px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .tracks-inline span {
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      font-size: 13px;
+      font-weight: 500;
+    }
+
+    /* Deep Forest Download Showcase (One bold focal element) */
+    .download-band {
+      background: var(--pine);
+      color: #eef5f0;
+      border-radius: 20px;
+      padding: 44px;
+      margin: 12px 0 64px;
+    }
+
+    .download-band h2 {
+      margin: 0 0 12px;
+      font-size: clamp(1.7rem, 3vw, 2.3rem);
+      color: #ffffff;
+    }
+
+    .download-band .band-lead {
+      margin: 0 0 28px;
+      max-width: 56ch;
+      color: #c6d8cd;
+      font-size: 15px;
+    }
+
+    .band-grid {
+      display: grid;
+      grid-template-columns: 1.05fr 0.95fr;
+      gap: 36px;
+      align-items: start;
+    }
+
+    .btn-light {
+      display: inline-flex;
+      align-items: center;
+      padding: 14px 24px;
+      border-radius: 10px;
+      background: var(--mint);
+      color: #0e241b;
+      font-weight: 700;
+      font-size: 15px;
+    }
+
+    .btn-light:hover {
+      background: #d3f2de;
+    }
+
+    .band-links {
+      margin-top: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 13px;
+      color: #b2cabd;
+    }
+
+    .band-links a {
+      color: var(--mint);
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+
+    .band-steps {
+      margin: 0;
+      padding: 20px 22px;
+      list-style: none;
+      background: var(--pine-soft);
+      border-radius: 12px;
+      display: grid;
+      gap: 14px;
+      font-size: 14px;
+    }
+
+    .band-steps strong {
+      display: block;
+      color: #ffffff;
+      margin-bottom: 2px;
+    }
+
+    .band-steps span {
+      color: #c6d8cd;
+    }
+
+    /* FAQ + Contacts */
+    .two-col {
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 48px;
+      padding: 16px 0 72px;
+    }
+
+    .two-col h2 {
+      margin: 0 0 20px;
+      font-size: 26px;
+    }
+
+    details {
+      border-top: 1px solid var(--border);
+      padding: 16px 0;
+    }
+
+    details:last-of-type {
+      border-bottom: 1px solid var(--border);
+    }
+
+    summary {
+      cursor: pointer;
+      list-style: none;
+      font-weight: 600;
+      font-size: 15px;
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    summary::-webkit-details-marker {
+      display: none;
+    }
+
+    summary::after {
+      content: '+';
+      color: var(--accent);
+      font-size: 18px;
+    }
+
+    details[open] summary::after {
+      content: '−';
+    }
+
+    details p {
+      margin: 10px 0 0;
+      font-size: 14px;
+      color: var(--ink-muted);
+    }
+
+    .author-list {
+      display: grid;
+      gap: 14px;
+    }
+
+    .author {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px 18px;
+    }
+
+    .author strong {
+      display: block;
+      font-size: 15px;
+    }
+
+    .author small {
+      display: block;
+      font-size: 13px;
+      color: var(--ink-muted);
+    }
+
+    .author-links {
+      margin-top: 10px;
+      display: flex;
+      gap: 14px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--accent);
+    }
+
+    .author-links a:hover {
+      text-decoration: underline;
+    }
+
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 28px 0 40px;
+      font-size: 13px;
+      color: var(--ink-muted);
+    }
+
+    .footer-inner {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .footer-inner a {
+      color: var(--accent);
+      font-weight: 500;
+    }
+
+    @media (max-width: 780px) {
+      nav {
+        display: none;
+      }
+      .story,
+      .band-grid,
+      .two-col {
+        grid-template-columns: 1fr;
+      }
+      .download-band {
+        padding: 28px 22px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container top-bar">
+      <a href="#top" class="brand">Dev Dialogue</a>
+      <nav aria-label="Розділи сторінки">
+        <a href="#about">Про ідею</a>
+        <a href="#download">Встановлення</a>
+        <a href="#faq">Питання</a>
+        <a href="#authors">Автори</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top" class="container">
+    <section class="hero">
+      <h1>Домашній симулятор IT-співбесід, який знімає хвилювання</h1>
+      <p class="hero-text">
+        Тренуйтесь відповідати на технічні та поведінкові запитання перед реальним інтерв'ю.
+        Безкоштовна програма для Windows з відкритим кодом, підтримкою голосу й офлайн-роботою.
+      </p>
+
+      <div class="hero-actions">
+        <a
+          href="https://github.com/iberikofer/dev-dialogue/releases/latest/download/DevDialogue-Setup-x64.exe"
+          class="btn-pine"
+        >
+          Завантажити для Windows (.exe)
+        </a>
+        <a
+          href="https://github.com/iberikofer/dev-dialogue"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="btn-outline"
+        >
+          GitHub репозиторій
+        </a>
+      </div>
+    </section>
+
+    <section id="about" class="story">
+      <div>
+        <h2>Навіщо ми це створили</h2>
+        <p>
+          Більшість студентів знають теорію, але губляться на першій живій співбесіді. Dev Dialogue
+          відтворює спокійну розмову з інтерв'юером, фіксує слабкі місця та підказує, що підтягнути
+          до наступної спроби.
+        </p>
+      </div>
+      <div>
+        <h2>Для яких спеціальностей</h2>
+        <p>
+          Запитання адаптуються під рівень Trainee, Junior або Middle і підтримують українську та
+          англійську мови.
+        </p>
+        <div class="tracks-inline">
+          <span>Frontend</span>
+          <span>Backend</span>
+          <span>DevOps</span>
+          <span>QA</span>
+          <span>Project Management</span>
+        </div>
+      </div>
+    </section>
+
+    <section id="download" class="download-band">
+      <h2>Завантажити актуальний білд</h2>
+      <p class="band-lead">
+        Посилання завжди автоматично завантажує останню зібрану версію з GitHub Releases — вам не
+        потрібно шукати архіви чи встановлювати бібліотеки окремо.
+      </p>
+
+      <div class="band-grid">
+        <div>
+          <a
+            href="https://github.com/iberikofer/dev-dialogue/releases/latest/download/DevDialogue-Setup-x64.exe"
+            class="btn-light"
+          >
+            Завантажити DevDialogue-Setup-x64.exe
+          </a>
+          <div class="band-links">
+            <span>Windows 10 / 11 (64-bit), готовий автономний інсталятор.</span>
+            <a
+              href="https://github.com/iberikofer/dev-dialogue/releases/latest"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Сторінка релізу та онлайн-завантажувач (2 МБ)
+            </a>
+            <a
+              href="https://github.com/iberikofer/dev-dialogue"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Інструкція збірки з коду на GitHub
+            </a>
+          </div>
+        </div>
+
+        <ol class="band-steps">
+          <li>
+            <strong>1. Запустіть інсталятор</strong>
+            <span>Двічі натисніть .exe файл. Програма створить ярлик на робочому столі.</span>
+          </li>
+          <li>
+            <strong>2. Оберіть режим AI</strong>
+            <span>Працюйте одразу офлайн або додайте ключ Groq / OpenRouter у налаштуваннях.</span>
+          </li>
+          <li>
+            <strong>3. Пройдіть першу сесію</strong>
+            <span>Відповідайте голосом чи текстом і перегляньте детальний звіт наприкінці.</span>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="two-col">
+      <div id="faq">
+        <h2>Часті питання</h2>
+        <details open>
+          <summary>Чи працює програма без інтернету?</summary>
+          <p>
+            Так. Вбудований локальний рушій дозволяє тренуватись офлайн без реєстрації й API-ключів.
+          </p>
+        </details>
+        <details>
+          <summary>Що робити, якщо Windows SmartScreen блокує запуск?</summary>
+          <p>
+            Натисніть «Докладніше» та «Виконати в будь-якому разі». Інсталятор збирається прозоро у
+            відкритому GitHub Actions.
+          </p>
+        </details>
+        <details>
+          <summary>Хто має доступ до записів моїх відповідей?</summary>
+          <p>
+            Тільки ви. Локальна база даних шифрується через SQLCipher (AES-256) прямо на вашому ПК.
+          </p>
+        </details>
+      </div>
+
+      <div id="authors">
+        <h2>Творці проєкту</h2>
+        <div class="author-list">
+          <div class="author">
+            <strong>Учасник команди 1</strong>
+            <small>Десктопний клієнт (Qt 6, C++20)</small>
+            <div class="author-links">
+              <a href="https://github.com/iberikofer" target="_blank" rel="noopener noreferrer">GitHub</a>
+              <a href="https://t.me/username" target="_blank" rel="noopener noreferrer">Telegram</a>
+            </div>
+          </div>
+
+          <div class="author">
+            <strong>Учасник команди 2</strong>
+            <small>Сервер (.NET 9), AI та бази даних</small>
+            <div class="author-links">
+              <a href="https://github.com/iberikofer/dev-dialogue" target="_blank" rel="noopener noreferrer">GitHub</a>
+              <a href="mailto:team@example.com">Email</a>
+            </div>
+          </div>
+
+          <div class="author">
+            <strong>Учасник команди 3</strong>
+            <small>Інтерфейс, 3D-аватар та документація</small>
+            <div class="author-links">
+              <a href="https://github.com/iberikofer/dev-dialogue" target="_blank" rel="noopener noreferrer">GitHub</a>
+              <a href="https://t.me/username" target="_blank" rel="noopener noreferrer">Telegram</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-inner">
+      <span>Dev Dialogue — студентський проєкт ВНТУ (ІПЗ ФІТКІ), 2026</span>
+      <a href="https://github.com/iberikofer/dev-dialogue" target="_blank" rel="noopener noreferrer">
+        GitHub репозиторій
+      </a>
+    </div>
+  </footer>
+</body>
+</html>

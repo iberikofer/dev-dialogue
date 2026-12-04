@@ -1,0 +1,585 @@
+'use client';
+
+import React, { useEffect, useRef, useState, useCallback } from 'react';
+import { ArrowUpRight, Download, ChevronDown, CheckCircle2, Package } from 'lucide-react';
+import type { ReleaseAssetItem, ReleaseVersionItem } from '@/app/api/releases/route';
+import { STUDIO_INTENTS, StudioIntentId } from './types';
+import { mountApartmentStudio, StudioSceneController } from './apartmentScene';
+
+function formatReleaseDateUk(iso: string): string {
+  try {
+    return new Intl.DateTimeFormat('uk-UA', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    }).format(new Date(iso));
+  } catch {
+    return '';
+  }
+}
+
+export const StudioSceneCanvas: React.FC = () => {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const hoverPillRef = useRef<HTMLDivElement | null>(null);
+  const hoverPillLabelRef = useRef<HTMLSpanElement | null>(null);
+  const activeIntentRef = useRef<StudioIntentId>('overview');
+  const controllerRef = useRef<StudioSceneController | null>(null);
+  const programmaticScrollRef = useRef(false);
+  const scrollTimerRef = useRef<number | null>(null);
+
+  const [activeIntent, setActiveIntent] = useState<StudioIntentId>('overview');
+  const [openFaqIndex, setOpenFaqIndex] = useState(0);
+  const [loadProgress, setLoadProgress] = useState(14);
+  const [sceneReady, setSceneReady] = useState(false);
+  const [preloaderGone, setPreloaderGone] = useState(false);
+
+  // Live GitHub Releases & Version Picker state
+  const [releases, setReleases] = useState<ReleaseVersionItem[]>([]);
+  const [releasesLoading, setReleasesLoading] = useState(true);
+  const [selectedTag, setSelectedTag] = useState<string>('');
+  const [downloadedAsset, setDownloadedAsset] = useState<string | null>(null);
+
+  const syncScrollToIntent = useCallback((intentId: StudioIntentId) => {
+    const idx = STUDIO_INTENTS.findIndex((i) => i.id === intentId);
+    if (idx === -1) return;
+    const maxScroll = Math.max(document.documentElement.scrollHeight - window.innerHeight, 1);
+    const targetY = (idx / (STUDIO_INTENTS.length - 1)) * maxScroll;
+
+    programmaticScrollRef.current = true;
+    window.scrollTo({ top: targetY, behavior: 'instant' as ScrollBehavior });
+    if (scrollTimerRef.current) window.clearTimeout(scrollTimerRef.current);
+    scrollTimerRef.current = window.setTimeout(() => {
+      programmaticScrollRef.current = false;
+    }, 140);
+  }, []);
+
+  const handleSelectIntent = useCallback(
+    (intentId: StudioIntentId) => {
+      activeIntentRef.current = intentId;
+      setActiveIntent(intentId);
+      if (hoverPillRef.current) hoverPillRef.current.style.opacity = '0';
+      syncScrollToIntent(intentId);
+      controllerRef.current?.focusIntent(intentId);
+    },
+    [syncScrollToIntent]
+  );
+
+  const handleSelectFaq = useCallback((idx: number) => {
+    setOpenFaqIndex(idx);
+    controllerRef.current?.setFaqPage(idx);
+  }, []);
+
+  const handleSelectVersion = useCallback((tag: string) => {
+    setSelectedTag(tag);
+    setDownloadedAsset(null);
+    controllerRef.current?.setInstallVersion(tag);
+  }, []);
+
+  // Fetch live GitHub Releases from our server-cached /api/releases endpoint
+  useEffect(() => {
+    let active = true;
+    fetch('/api/releases')
+      .then((res) => res.json())
+      .then((data: { releases?: ReleaseVersionItem[] }) => {
+        if (!active) return;
+        const list = data.releases ?? [];
+        setReleases(list);
+        if (list.length > 0) {
+          setSelectedTag(list[0].tag);
+          controllerRef.current?.setInstallVersion(list[0].tag);
+        }
+      })
+      .catch(() => {
+        // Fallback handled server-side; keep clean state if offline
+      })
+      .finally(() => {
+        if (active) setReleasesLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    let revealTimer: number | null = null;
+    let unmountTimer: number | null = null;
+
+    const controller = mountApartmentStudio(canvas, {
+      onIntentChange: (intentId) => {
+        activeIntentRef.current = intentId;
+        setActiveIntent(intentId);
+      },
+      onHoverIntentChange: (intentId) => {
+        // Direct DOM mutation -> 0 React re-renders on 3D object hover!
+        const pill = hoverPillRef.current;
+        const lbl = hoverPillLabelRef.current;
+        const meta =
+          intentId && intentId !== activeIntentRef.current
+            ? STUDIO_INTENTS.find((i) => i.id === intentId) ?? null
+            : null;
+        if (pill) {
+          pill.style.opacity = meta ? '1' : '0';
+        }
+        if (lbl && meta) {
+          lbl.textContent = meta.hoverLabel;
+        }
+      },
+      onHoverPosition: (x, y) => {
+        const el = hoverPillRef.current;
+        if (el) {
+          el.style.transform = `translate3d(${x + 14}px, ${y - 16}px, 0)`;
+        }
+      },
+      onLoadProgress: (pct) => {
+        setLoadProgress((prev) => Math.max(prev, pct));
+      },
+      onReady: () => {
+        setLoadProgress(100);
+        revealTimer = window.setTimeout(() => {
+          setSceneReady(true);
+          unmountTimer = window.setTimeout(() => setPreloaderGone(true), 650);
+        }, 220);
+      },
+    });
+    controllerRef.current = controller;
+
+    const fallbackTimer = window.setTimeout(() => {
+      setLoadProgress(100);
+      setSceneReady(true);
+      unmountTimer = window.setTimeout(() => setPreloaderGone(true), 650);
+    }, 6000);
+
+    const handleScroll = () => {
+      if (programmaticScrollRef.current) return;
+      const maxScroll = Math.max(document.documentElement.scrollHeight - window.innerHeight, 1);
+      const progress = window.scrollY / maxScroll;
+      controller.setScrollProgress(progress);
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+      setActiveIntent((prev) => {
+        const cur = STUDIO_INTENTS.findIndex((i) => i.id === prev);
+        const nextIdx =
+          e.key === 'ArrowRight'
+            ? (cur + 1) % STUDIO_INTENTS.length
+            : (cur - 1 + STUDIO_INTENTS.length) % STUDIO_INTENTS.length;
+        const nextId = STUDIO_INTENTS[nextIdx].id;
+        syncScrollToIntent(nextId);
+        controller.focusIntent(nextId);
+        return nextId;
+      });
+    };
+
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    window.addEventListener('keydown', handleKeyDown);
+
+    return () => {
+      window.removeEventListener('scroll', handleScroll);
+      window.removeEventListener('keydown', handleKeyDown);
+      if (scrollTimerRef.current) window.clearTimeout(scrollTimerRef.current);
+      if (revealTimer) window.clearTimeout(revealTimer);
+      if (unmountTimer) window.clearTimeout(unmountTimer);
+      window.clearTimeout(fallbackTimer);
+      controller.dispose();
+      controllerRef.current = null;
+    };
+  }, [syncScrollToIntent]);
+
+  const currentMeta =
+    STUDIO_INTENTS.find((i) => i.id === activeIntent) ?? STUDIO_INTENTS[0];
+
+  const activeRelease =
+    releases.find((r) => r.tag === selectedTag) ?? releases[0] ?? null;
+  const primaryInstallerAsset =
+    activeRelease?.assets.find((a) => a.kind === 'setup') ??
+    activeRelease?.assets[0] ??
+    null;
+
+  const isOverview = activeIntent === 'overview';
+  const isInstall = activeIntent === 'install';
+
+  const triggerAssetDownload = (asset: ReleaseAssetItem) => {
+    setDownloadedAsset(asset.name);
+  };
+
+  return (
+    <div className="relative w-full bg-[#090d14]">
+      {/* Minimal Studio Preloader (clean visual pulse, no technical loading text) */}
+      {!preloaderGone && (
+        <div
+          aria-live="polite"
+          className={`fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#080b12] transition-all duration-700 ease-out ${
+            sceneReady ? 'pointer-events-none opacity-0 scale-[1.02]' : 'opacity-100 scale-100'
+          }`}
+        >
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute h-64 w-64 rounded-full opacity-35 blur-3xl"
+            style={{
+              background:
+                'radial-gradient(circle, rgba(242,180,88,0.42) 0%, rgba(56,189,248,0.14) 55%, transparent 100%)',
+            }}
+          />
+
+          <div className="relative flex flex-col items-center gap-5">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-amber-400/35 bg-amber-400/10 font-mono text-sm font-bold text-amber-300 shadow-[0_0_24px_rgba(242,180,88,0.22)]">
+                &gt;_
+              </div>
+              <span className="text-xl font-semibold tracking-tight text-zinc-100">
+                Dev Dialogue
+              </span>
+            </div>
+
+            <div className="h-[2px] w-48 overflow-hidden rounded-full bg-white/[0.08]">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-sky-400 via-amber-300 to-amber-400 transition-all duration-300 ease-out"
+                style={{ width: `${loadProgress}%` }}
+              />
+            </div>
+
+            <span className="text-xs text-zinc-400/80">Завантаження...</span>
+          </div>
+        </div>
+      )}
+
+      {/* Fullscreen Fixed Interactive 3D Apartment Viewport */}
+      <canvas
+        ref={canvasRef}
+        className="fixed inset-0 z-0 block h-full w-full touch-pan-y"
+        aria-label="Інтерактивна 3D-квартира Dev Dialogue"
+      />
+
+      {/* Responsive Scrim: Left-to-Right on Desktop/Laptop, Bottom-to-Top on Mobile */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 z-10 hidden md:block"
+        style={{
+          background: isOverview
+            ? 'linear-gradient(90deg, rgba(7,10,16,0.88) 0%, rgba(7,10,16,0.6) 34%, rgba(7,10,16,0.1) 58%, transparent 100%)'
+            : 'linear-gradient(90deg, rgba(7,10,16,0.88) 0%, rgba(7,10,16,0.58) 30%, rgba(7,10,16,0.06) 54%, transparent 100%)',
+        }}
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 z-10 md:hidden"
+        style={{
+          background:
+            'linear-gradient(0deg, rgba(7,10,16,0.97) 0%, rgba(7,10,16,0.86) 44%, rgba(7,10,16,0.14) 68%, transparent 100%)',
+        }}
+      />
+
+      {/* Scroll Runway for Continuous 3D Camera Tour (5 sections) */}
+      <div className="pointer-events-none relative z-0 h-[480vh]" aria-hidden="true" />
+
+      {/* Foreground Editorial Layer: Bottom on Mobile, Left ~42-52% on Laptop/Desktop */}
+      <section
+        aria-live="polite"
+        className={`pointer-events-none fixed inset-0 z-20 flex items-end md:items-center px-5 pb-7 pt-6 sm:px-8 md:px-10 lg:px-14 transition-all duration-500 ${
+          !sceneReady
+            ? 'opacity-0 translate-y-3 md:translate-y-0 md:-translate-x-4'
+            : 'opacity-100 translate-y-0 md:translate-x-0'
+        }`}
+      >
+        <div
+          key={activeIntent}
+          className={`pointer-events-auto max-h-[56vh] md:max-h-[calc(100vh-48px)] overflow-y-auto pr-1 animate-fade-in-up ${
+            isOverview
+              ? 'w-full md:w-[54%] lg:w-[50%] max-w-[620px]'
+              : 'w-full md:w-[46%] lg:w-[43%] max-w-[540px]'
+          }`}
+        >
+          {isOverview ? (
+            <h1 className="text-[1.75rem] sm:text-4xl md:text-[2.6rem] lg:text-[3.2rem] font-bold tracking-[-0.03em] leading-[1.06] text-zinc-50">
+              {currentMeta.title}
+            </h1>
+          ) : (
+            <h2 className="text-xl sm:text-3xl md:text-[2.1rem] lg:text-[2.45rem] font-bold tracking-[-0.028em] leading-[1.1] text-zinc-50">
+              {currentMeta.title}
+            </h2>
+          )}
+
+          <p className="mt-3 md:mt-4 text-[13.5px] sm:text-sm md:text-[15px] leading-relaxed text-zinc-300/90 max-w-[52ch]">
+            {currentMeta.description}
+          </p>
+
+          {/* Feature Bullets */}
+          {currentMeta.bullets && (
+            <ul className="mt-4 md:mt-5 space-y-2 border-t border-white/[0.1] pt-3.5 text-[13px] md:text-sm text-zinc-300">
+              {currentMeta.bullets.map((b) => (
+                <li key={b} className="flex items-start gap-2.5 leading-snug">
+                  <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-amber-400/80" />
+                  <span>{b}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {/* Interactive Version Selector & Direct Real .exe Downloads (Install Section) */}
+          {isInstall && (
+            <div className="mt-4 md:mt-5 space-y-4 border-t border-white/[0.1] pt-4">
+              {/* Release Version Selector */}
+              <div>
+                <div className="mb-2 flex items-center justify-between text-xs text-zinc-400">
+                  <span>Версія релізу</span>
+                  {activeRelease?.publishedAt && (
+                    <span className="font-mono text-[11px] text-zinc-500">
+                      {formatReleaseDateUk(activeRelease.publishedAt)}
+                    </span>
+                  )}
+                </div>
+
+                {releasesLoading ? (
+                  <div className="flex items-center gap-2 text-xs text-zinc-400 py-1.5">
+                    <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-400" />
+                    <span>Отримуємо список версій...</span>
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    {releases.map((rel) => {
+                      const active = rel.tag === activeRelease?.tag;
+                      return (
+                        <button
+                          key={rel.id}
+                          type="button"
+                          onClick={() => handleSelectVersion(rel.tag)}
+                          className={`inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium transition-all ${
+                            active
+                              ? 'border-amber-400/60 bg-amber-400/15 text-amber-200'
+                              : 'border-white/[0.12] bg-white/[0.03] text-zinc-300 hover:border-white/25 hover:text-white'
+                          }`}
+                        >
+                          <Package className="h-3.5 w-3.5" />
+                          <span className="font-mono">{rel.tag}</span>
+                          {rel.isLatest && (
+                            <span className="rounded bg-amber-400/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
+                              Остання
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Direct Downloadable Installer File for Selected Version */}
+              {primaryInstallerAsset && (
+                <div>
+                  <a
+                    href={primaryInstallerAsset.downloadUrl}
+                    download={primaryInstallerAsset.name}
+                    onClick={() => triggerAssetDownload(primaryInstallerAsset)}
+                    className="btn-tactile group flex w-full items-center justify-between gap-3 rounded-xl border border-amber-300/50 bg-amber-400 px-4 py-3 text-zinc-950 shadow-lg shadow-amber-500/15 transition-all hover:bg-amber-300"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 text-[13.5px] md:text-sm font-semibold">
+                        <Download className="h-4 w-4 shrink-0" />
+                        <span className="truncate">{primaryInstallerAsset.label}</span>
+                      </div>
+                      <div className="mt-0.5 truncate text-[11.5px] text-zinc-900/80">
+                        {primaryInstallerAsset.subtitle}
+                      </div>
+                    </div>
+                    <span className="shrink-0 rounded-md bg-zinc-950/12 px-2 py-1 font-mono text-[11px] font-semibold text-zinc-950">
+                      {primaryInstallerAsset.sizeLabel || '.exe'}
+                    </span>
+                  </a>
+                </div>
+              )}
+
+              {/* Subtle Download Confirmation */}
+              {downloadedAsset && (
+                <div className="flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200">
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+                  <span className="truncate">
+                    Завантаження <strong className="font-mono">{downloadedAsset}</strong> розпочато
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Team Contact Rows */}
+          {currentMeta.team && (
+            <div className="mt-4 md:mt-5 divide-y divide-white/[0.09] border-y border-white/[0.09]">
+              {currentMeta.team.map((member) => (
+                <div
+                  key={member.name}
+                  className="flex items-center justify-between gap-4 py-2.5 md:py-3"
+                >
+                  <div>
+                    <div className="text-[13.5px] md:text-sm font-semibold text-zinc-100">
+                      {member.name}
+                    </div>
+                    <div className="text-[11.5px] md:text-xs text-zinc-400">{member.role}</div>
+                  </div>
+                  <a
+                    href={member.contactHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-xs font-medium text-amber-300 hover:text-amber-200 hover:underline underline-offset-4"
+                  >
+                    <span>{member.contactLabel}</span>
+                    <ArrowUpRight className="h-3.5 w-3.5" />
+                  </a>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Interactive FAQ Accordion synchronized with 3D Notebook Page Turns */}
+          {currentMeta.faq && (
+            <div className="mt-4 md:mt-5 divide-y divide-white/[0.1] border-y border-white/[0.1]">
+              {currentMeta.faq.map((item, idx) => {
+                const isOpen = openFaqIndex === idx;
+                return (
+                  <div key={item.question} className="py-2.5 md:py-3">
+                    <button
+                      type="button"
+                      onClick={() => handleSelectFaq(idx)}
+                      aria-expanded={isOpen}
+                      className="flex w-full items-center justify-between gap-3 text-left text-[13.5px] md:text-sm font-medium text-zinc-100 transition-colors hover:text-amber-200 focus:outline-none"
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <span
+                          className={`font-mono text-[11px] transition-colors ${
+                            isOpen ? 'text-amber-400' : 'text-zinc-500'
+                          }`}
+                        >
+                          0{idx + 1}
+                        </span>
+                        <span>{item.question}</span>
+                      </span>
+                      <ChevronDown
+                        className={`h-4 w-4 shrink-0 text-amber-300/80 transition-transform duration-300 ${
+                          isOpen ? 'rotate-180' : ''
+                        }`}
+                      />
+                    </button>
+                    <div
+                      className={`grid transition-all duration-300 ease-out ${
+                        isOpen ? 'grid-rows-[1fr] opacity-100 mt-2' : 'grid-rows-[0fr] opacity-0'
+                      }`}
+                    >
+                      <p className="overflow-hidden pl-6 text-xs md:text-[13px] leading-relaxed text-zinc-300/90">
+                        {item.answer}
+                      </p>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Actions (for Overview / Authors) */}
+          {(currentMeta.primaryAction || currentMeta.secondaryAction) && (
+            <div className="mt-4 md:mt-6 flex flex-wrap items-center gap-2.5 md:gap-3">
+              {currentMeta.primaryAction &&
+                (currentMeta.primaryAction.navigateToIntent ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleSelectIntent(currentMeta.primaryAction!.navigateToIntent!)
+                    }
+                    className="btn-tactile inline-flex items-center gap-2 rounded-xl bg-amber-400 px-4 py-2 md:px-5 md:py-2.5 text-[13px] md:text-sm font-semibold text-zinc-950 shadow-lg shadow-amber-500/20 hover:bg-amber-300"
+                  >
+                    {currentMeta.primaryAction.isDownload ? (
+                      <Download className="h-4 w-4" />
+                    ) : (
+                      <ArrowUpRight className="h-4 w-4" />
+                    )}
+                    <span>{currentMeta.primaryAction.label}</span>
+                  </button>
+                ) : (
+                  <a
+                    href={currentMeta.primaryAction.href}
+                    target={currentMeta.primaryAction.external ? '_blank' : undefined}
+                    rel={currentMeta.primaryAction.external ? 'noopener noreferrer' : undefined}
+                    className="btn-tactile inline-flex items-center gap-2 rounded-xl bg-amber-400 px-4 py-2 md:px-5 md:py-2.5 text-[13px] md:text-sm font-semibold text-zinc-950 shadow-lg shadow-amber-500/20 hover:bg-amber-300"
+                  >
+                    {currentMeta.primaryAction.isDownload ? (
+                      <Download className="h-4 w-4" />
+                    ) : (
+                      <ArrowUpRight className="h-4 w-4" />
+                    )}
+                    <span>{currentMeta.primaryAction.label}</span>
+                  </a>
+                ))}
+
+              {currentMeta.secondaryAction && (
+                <a
+                  href={currentMeta.secondaryAction.href}
+                  target={currentMeta.secondaryAction.external ? '_blank' : undefined}
+                  rel={currentMeta.secondaryAction.external ? 'noopener noreferrer' : undefined}
+                  className="btn-tactile inline-flex items-center gap-1.5 rounded-xl border border-white/[0.16] bg-white/[0.05] px-3.5 py-2 md:px-4 md:py-2.5 text-[13px] md:text-sm font-medium text-zinc-100 backdrop-blur-sm hover:border-white/30 hover:bg-white/[0.1]"
+                >
+                  <span>{currentMeta.secondaryAction.label}</span>
+                  <ArrowUpRight className="h-3.5 w-3.5 text-zinc-400" />
+                </a>
+              )}
+            </div>
+          )}
+
+          {isOverview && (
+            <p className="mt-4 md:mt-6 hidden sm:block text-xs text-zinc-400/90">
+              Гортай вниз або натискай на предмети в кімнаті, щоб змінювати фокус
+            </p>
+          )}
+        </div>
+      </section>
+
+      {/* Minimalist Vertical Right-Side Dot Rail */}
+      <nav
+        aria-label="Навігація по 3D-кімнаті"
+        className="fixed right-3.5 sm:right-5 lg:right-7 top-[24%] md:top-1/2 z-30 -translate-y-1/2 flex flex-col items-end gap-3 md:gap-3.5"
+      >
+        {STUDIO_INTENTS.map((intent) => {
+          const isActive = intent.id === activeIntent;
+          return (
+            <button
+              key={intent.id}
+              type="button"
+              onClick={() => handleSelectIntent(intent.id)}
+              aria-current={isActive ? 'step' : undefined}
+              className="group flex items-center gap-2.5 md:gap-3 py-0.5 focus:outline-none"
+            >
+              <span
+                className={`rounded-full border px-2.5 py-0.5 md:px-3 md:py-1 text-[11px] md:text-xs font-medium transition-all duration-200 ${
+                  isActive
+                    ? 'translate-x-0 opacity-100 border-white/[0.14] bg-[#0b101a]/92 text-zinc-100 shadow-lg'
+                    : 'translate-x-2 opacity-0 pointer-events-none border-white/[0.1] bg-[#0b101a]/88 text-zinc-300 group-hover:translate-x-0 group-hover:opacity-100'
+                }`}
+              >
+                {intent.label}
+              </span>
+
+              <span
+                className={`h-2.5 w-2.5 rounded-full border transition-all duration-200 ${
+                  isActive
+                    ? 'scale-125 border-amber-400 bg-amber-400 shadow-[0_0_12px_rgba(242,180,88,0.8)]'
+                    : 'border-white/45 bg-transparent group-hover:border-white/85 group-hover:scale-110'
+                }`}
+              />
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* Zero-Lag, Zero-Re-Render Floating Cursor Micro-Cue (no backdrop-blur over WebGL) */}
+      <div
+        ref={hoverPillRef}
+        aria-hidden="true"
+        style={{ opacity: 0 }}
+        className="pointer-events-none fixed left-0 top-0 z-40 hidden md:flex items-center gap-1.5 rounded-full border border-white/[0.16] bg-[#0a0f18]/94 px-2.5 py-1 text-[11px] font-medium text-zinc-100 shadow-lg will-change-transform transition-opacity duration-150"
+      >
+        <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
+        <span ref={hoverPillLabelRef} />
+      </div>
+    </div>
+  );
+};
