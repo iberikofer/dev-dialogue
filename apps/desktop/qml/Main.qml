@@ -129,7 +129,7 @@ ApplicationWindow {
 
     // Stack index per NavigationViewModel::ViewIndex. Landing (0) has no
     // screen in the app and shows Home.
-    readonly property int pageIndex: accountOpen ? 7
+    readonly property int pageIndex: accountOpen ? (pages.count - 1)
         : (navVM.currentViewIndex === 0 ? 1 : navVM.currentViewIndex)
 
     readonly property string sidebarSection: {
@@ -141,6 +141,12 @@ ApplicationWindow {
         case 4: return "home"
         case 5: return "admin"
         case 6: return "preparation"
+        case 7: return "training"
+        case 8: return "study_plan"
+        case 9: return "daily"
+        case 10: return "achievements"
+        case 11: return "progress"
+        case 12: return "library"
         default: return ""
         }
     }
@@ -151,6 +157,12 @@ ApplicationWindow {
         case "home": navVM.navigateToDashboard(); break
         case "setup": navVM.navigateToSetup(); break
         case "preparation": navVM.navigateToPreparation(); break
+        case "training": navVM.navigateToTraining(); break
+        case "study_plan": navVM.navigateToStudyPlan(); break
+        case "daily": navVM.navigateToDailyQuestion(); break
+        case "achievements": navVM.navigateToAchievements(); break
+        case "progress": navVM.navigateToAnalytics(); break
+        case "library": navVM.navigateToLibrary(); break
         case "session":
             if (chatVM.hasActiveSession) {
                 backendVM.ensureAllServicesRunning()
@@ -168,7 +180,11 @@ ApplicationWindow {
 
     Connections {
         target: navVM
-        function onCurrentViewIndexChanged() { rootWindow.accountOpen = false }
+        function onCurrentViewIndexChanged() {
+            rootWindow.accountOpen = false
+            if (authVM.isAuthenticated && rootWindow.sidebarSection !== "")
+                achievementsVM.recordTabVisited(rootWindow.sidebarSection)
+        }
     }
 
     // Leaving the admin view (or losing the role) must not leave the
@@ -188,6 +204,8 @@ ApplicationWindow {
                 if (!authVM.isAdmin && navVM.currentViewIndex === 5)
                     navVM.navigateToDashboard()
                 backendVM.refreshLocalModelStatus()
+                if (rootWindow.sidebarSection !== "")
+                    achievementsVM.recordTabVisited(rootWindow.sidebarSection)
             }
         }
         function onErrorOccurred(error) {
@@ -249,6 +267,20 @@ ApplicationWindow {
     Binding { target: reportVM; property: "uiLanguage"; value: I18n.language }
     Binding { target: adminVM; property: "uiLanguage"; value: I18n.language }
     Binding { target: preparationVM; property: "uiLanguage"; value: I18n.language }
+    Binding { target: trainingVM; property: "uiLanguage"; value: I18n.language }
+    Binding { target: studyPlanVM; property: "uiLanguage"; value: I18n.language }
+    Binding { target: dailyVM; property: "uiLanguage"; value: I18n.language }
+    Binding { target: achievementsVM; property: "uiLanguage"; value: I18n.language }
+    Binding { target: analyticsVM; property: "uiLanguage"; value: I18n.language }
+    Binding { target: libraryVM; property: "uiLanguage"; value: I18n.language }
+
+    Connections {
+        target: achievementsVM
+        function onAchievementUnlockedToast(message) {
+            if (authVM.isAuthenticated && message !== "")
+                toast.show(message, "success")
+        }
+    }
 
     Component.onCompleted: {
         restoreDevAvatarSettings()
@@ -418,6 +450,36 @@ ApplicationWindow {
         onActivated: rootWindow.go("preparation")
     }
     Shortcut {
+        sequence: "Ctrl+4"
+        enabled: authVM.isAuthenticated
+        onActivated: rootWindow.go("training")
+    }
+    Shortcut {
+        sequence: "Ctrl+5"
+        enabled: authVM.isAuthenticated
+        onActivated: rootWindow.go("study_plan")
+    }
+    Shortcut {
+        sequence: "Ctrl+6"
+        enabled: authVM.isAuthenticated
+        onActivated: rootWindow.go("daily")
+    }
+    Shortcut {
+        sequence: "Ctrl+7"
+        enabled: authVM.isAuthenticated
+        onActivated: rootWindow.go("achievements")
+    }
+    Shortcut {
+        sequence: "Ctrl+8"
+        enabled: authVM.isAuthenticated
+        onActivated: rootWindow.go("progress")
+    }
+    Shortcut {
+        sequence: "Ctrl+9"
+        enabled: authVM.isAuthenticated
+        onActivated: rootWindow.go("library")
+    }
+    Shortcut {
         sequence: "Ctrl+3"
         enabled: authVM.isAuthenticated && chatVM.hasActiveSession
         onActivated: rootWindow.go("session")
@@ -510,8 +572,14 @@ ApplicationWindow {
                     }      // 3
                     ReportView {}        // 4
                     AdminView {}         // 5
-                    PreparationView {}   // 6
-                    AccountView {}       // 7: local page, see accountOpen
+                    PreparationView {}     // 6
+                    TrainingView {}        // 7
+                    StudyPlanView {}       // 8
+                    DailyQuestionView {}   // 9
+                    AchievementsView {}    // 10
+                    AnalyticsView {}       // 11
+                    LibraryView {}         // 12
+                    AccountView {}         // 13: local page, see accountOpen
                 }
             }
         }

@@ -568,6 +568,10 @@ models::PreparationPlanResult DemoPreparationService::evaluateSynchronously(
         topic.id = def.id;
         topic.title = isUk ? def.titleUk : def.titleEn;
         topic.category = isUk ? def.categoryUk : def.categoryEn;
+        topic.titleEn = def.titleEn;
+        topic.titleUk = def.titleUk;
+        topic.categoryEn = def.categoryEn;
+        topic.categoryUk = def.categoryUk;
         topic.materials = isUk ? def.materialsUk : def.materialsEn;
         topic.priority = adjustPriority(def.basePriority, def.isFundamental, def.isAdvanced, level);
 

@@ -13,26 +13,37 @@
 #include "core/AppConfig.hpp"
 #include "core/Constants.hpp"
 #include "network/ApiClient.hpp"
+#include "services/AchievementService.hpp"
 #include "services/AdminService.hpp"
 #include "services/AuthService.hpp"
 #include "services/AvatarWebViewHost.hpp"
 #include "services/DemoPreparationService.hpp"
 #include "services/InterviewService.hpp"
+#include "services/LocalQuestionTrainingService.hpp"
+#include "services/LocalStore.hpp"
 #include "services/MicrophoneService.hpp"
 #include "services/QtKeychainSecureStorage.hpp"
+#include "services/StudyPlanService.hpp"
 #include "services/WebcamService.hpp"
+#include "viewmodels/AchievementsViewModel.hpp"
 #include "viewmodels/AdminViewModel.hpp"
+#include "viewmodels/AnalyticsViewModel.hpp"
 #include "viewmodels/AuthViewModel.hpp"
 #include "viewmodels/BackendStatusViewModel.hpp"
 #include "viewmodels/ChatViewModel.hpp"
+#include "viewmodels/DailyQuestionViewModel.hpp"
 #include "viewmodels/DashboardViewModel.hpp"
 #include "viewmodels/FormValidator.hpp"
+#include "viewmodels/LibraryViewModel.hpp"
 #include "viewmodels/NavigationViewModel.hpp"
+#include "viewmodels/NotesViewModel.hpp"
 #include "viewmodels/PreparationViewModel.hpp"
 #include "viewmodels/ReportViewModel.hpp"
 #include "viewmodels/SettingsViewModel.hpp"
 #include "viewmodels/SetupViewModel.hpp"
+#include "viewmodels/StudyPlanViewModel.hpp"
 #include "viewmodels/SystemMonitorViewModel.hpp"
+#include "viewmodels/TrainingViewModel.hpp"
 
 int main(int argc, char *argv[]) {
   using namespace devdialogue;
@@ -82,6 +93,20 @@ int main(int argc, char *argv[]) {
   auto micService = std::make_unique<services::MicrophoneService>();
   micService->setApiBaseUrl(QString::fromStdString(appConfig->apiBaseUrl()));
 
+  // Bind local offline learning storage to the active user account BEFORE
+  // AuthViewModel connects to userChanged, so QML reactions always see the
+  // switched profile.
+  auto localStore = std::make_shared<services::LocalStore>();
+  localStore->setProfileKey(
+      services::LocalStore::profileKeyForUser(authService->currentUser()));
+  QObject::connect(authService.get(), &services::AuthService::userChanged,
+                   localStore.get(), [auth = authService.get(), store = localStore.get()]() {
+                     if (auth && store) {
+                       store->setProfileKey(
+                           services::LocalStore::profileKeyForUser(auth->currentUser()));
+                     }
+                   });
+
   // View models exposed to QML
   auto navVM = std::make_unique<viewmodels::NavigationViewModel>();
   auto authVM = std::make_unique<viewmodels::AuthViewModel>(authService);
@@ -106,6 +131,35 @@ int main(int argc, char *argv[]) {
       std::make_shared<services::DemoPreparationService>();
   auto preparationVM = std::make_unique<viewmodels::PreparationViewModel>(
       preparationService, navVM.get());
+
+  auto trainingService =
+      std::make_shared<services::LocalQuestionTrainingService>();
+  auto studyPlanService =
+      std::make_shared<services::StudyPlanService>(localStore);
+  auto achievementService = std::make_shared<services::AchievementService>(
+      localStore, trainingService);
+
+  preparationVM->setOnAnalysisCompletedCallback(
+      [ach = achievementService.get()]() {
+        if (ach) {
+          ach->recordEvent(QStringLiteral("preparation_analyzed"));
+        }
+      });
+
+  auto trainingVM = std::make_unique<viewmodels::TrainingViewModel>(
+      trainingService, localStore, achievementService);
+  auto studyPlanVM = std::make_unique<viewmodels::StudyPlanViewModel>(
+      studyPlanService, achievementService);
+  auto dailyVM = std::make_unique<viewmodels::DailyQuestionViewModel>(
+      trainingService, localStore, achievementService);
+  auto achievementsVM = std::make_unique<viewmodels::AchievementsViewModel>(
+      achievementService);
+  auto analyticsVM = std::make_unique<viewmodels::AnalyticsViewModel>(
+      interviewService, preparationService);
+  auto libraryVM = std::make_unique<viewmodels::LibraryViewModel>(
+      preparationService, localStore);
+  auto notesVM = std::make_unique<viewmodels::NotesViewModel>(localStore);
+
   auto systemMonitorVM =
       std::make_unique<viewmodels::SystemMonitorViewModel>();
   QObject::connect(settingsVM.get(),
@@ -152,6 +206,7 @@ int main(int argc, char *argv[]) {
                      }
                    });
   reportVM->setBackendOnlineProbe(backendOnline);
+  analyticsVM->setBackendOnlineProbe(backendOnline);
   adminVM->setBackendOnlineProbe(backendOnline);
 
   // A session created on the setup screen opens in the chat room.
@@ -197,6 +252,13 @@ int main(int argc, char *argv[]) {
   rootContext->setContextProperty("reportVM", reportVM.get());
   rootContext->setContextProperty("adminVM", adminVM.get());
   rootContext->setContextProperty("preparationVM", preparationVM.get());
+  rootContext->setContextProperty("trainingVM", trainingVM.get());
+  rootContext->setContextProperty("studyPlanVM", studyPlanVM.get());
+  rootContext->setContextProperty("dailyVM", dailyVM.get());
+  rootContext->setContextProperty("achievementsVM", achievementsVM.get());
+  rootContext->setContextProperty("analyticsVM", analyticsVM.get());
+  rootContext->setContextProperty("libraryVM", libraryVM.get());
+  rootContext->setContextProperty("notesVM", notesVM.get());
   rootContext->setContextProperty("systemMonitorVM", systemMonitorVM.get());
   rootContext->setContextProperty("apiClient", apiClient.get());
   rootContext->setContextProperty("avatarHost", avatarHost.get());
