@@ -383,6 +383,15 @@ TEST_F(AchievementRulesTest, NothingIsUnlockedAtStart) {
 }
 
 TEST_F(AchievementRulesTest, ExplorerNeedsSevenDifferentSections) {
+    // The description names the same number the rule checks.
+    for (const auto& entry : m_service->entries()) {
+        if (entry.def.id == QStringLiteral("explorer")) {
+            EXPECT_EQ(entry.def.targetCount, 7);
+            EXPECT_TRUE(entry.def.descriptionEn.contains(QStringLiteral("7 different sections")));
+            EXPECT_TRUE(entry.def.descriptionUk.contains(QStringLiteral("7 різних розділів")));
+        }
+    }
+
     const QStringList tabs = {"home", "setup", "preparation", "training", "study_plan", "daily"};
     for (const QString& tab : tabs) {
         m_service->recordEvent(QStringLiteral("tab_visited"), {{QStringLiteral("tab"), tab}});

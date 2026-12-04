@@ -28,8 +28,8 @@ const QVector<models::AchievementDefinition>& AchievementService::catalog() {
         {
             QStringLiteral("explorer"),
             QStringLiteral("Workspace Explorer"), QStringLiteral("Дослідник застосунку"),
-            QStringLiteral("Open every main workspace tab at least once."),
-            QStringLiteral("Відкрити хоча б раз усі 7 основних вкладок панелі."),
+            QStringLiteral("Open 7 different sections of the app."),
+            QStringLiteral("Відкрити 7 різних розділів застосунку."),
             QStringLiteral("layout-dashboard"),
             RequiredWorkspaceTabsCount
         },
