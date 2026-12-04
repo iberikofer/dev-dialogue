@@ -1,6 +1,5 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import DevDialogue.App
 
@@ -643,54 +642,13 @@ AppPage {
 
                 Repeater {
                     model: reportVM.recommendations
-                    AbstractButton {
+                    ResourceLinkRow {
                         id: resource
                         required property var modelData
                         Layout.fillWidth: true
-                        implicitHeight: 50
-                        hoverEnabled: true
-                        onClicked: Qt.openUrlExternally(resource.modelData.resource)
-                        HoverHandler { cursorShape: Qt.PointingHandCursor }
-                        AppToolTip {
-                            visible: resource.hovered
-                            text: qsTr("Open in browser")
-                        }
-
-                        background: Rectangle {
-                            radius: Theme.radiusMd
-                            color: resource.hovered ? Theme.zinc900 : Theme.alpha(Theme.zinc950, 0.5)
-                            border.width: 1
-                            border.color: resource.hovered ? Theme.alpha(Theme.blue500, 0.35) : Theme.borderGlass
-                        }
-                        contentItem: RowLayout {
-                            spacing: 10
-                            Item { implicitWidth: 6 }
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                spacing: 1
-                                AppText {
-                                    Layout.fillWidth: true
-                                    text: resource.modelData.topic
-                                    color: resource.hovered ? Theme.blue300 : Theme.zinc200
-                                    font.pixelSize: Typography.sm
-                                    font.weight: Typography.semibold
-                                    elide: Text.ElideRight
-                                }
-                                AppText {
-                                    Layout.fillWidth: true
-                                    text: resource.modelData.resource
-                                    color: Theme.textMuted
-                                    font.pixelSize: Typography.tiny
-                                    elide: Text.ElideRight
-                                }
-                            }
-                            Icon {
-                                name: "external-link"
-                                size: 14
-                                color: resource.hovered ? Theme.blue400 : Theme.textMuted
-                            }
-                            Item { implicitWidth: 6 }
-                        }
+                        cardRadius: Theme.radiusMd
+                        title: resource.modelData.topic
+                        url: resource.modelData.resource
                     }
                 }
             }

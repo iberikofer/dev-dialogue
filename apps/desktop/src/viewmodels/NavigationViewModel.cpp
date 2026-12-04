@@ -1,5 +1,8 @@
 #include "viewmodels/NavigationViewModel.hpp"
 
+#include <QClipboard>
+#include <QGuiApplication>
+
 namespace devdialogue::viewmodels {
 
 NavigationViewModel::NavigationViewModel(QObject *parent)
@@ -48,6 +51,28 @@ void NavigationViewModel::navigateToAdmin() {
 
 void NavigationViewModel::navigateToPreparation() {
   setCurrentViewIndex(ViewIndex::Preparation);
+}
+
+void NavigationViewModel::navigateToTraining() {
+  setCurrentViewIndex(ViewIndex::Training);
+}
+
+void NavigationViewModel::navigateToStudyPlan() {
+  setCurrentViewIndex(ViewIndex::StudyPlan);
+}
+
+void NavigationViewModel::navigateToDailyQuestion() {
+  setCurrentViewIndex(ViewIndex::DailyQuestion);
+}
+
+void NavigationViewModel::navigateToAchievements() {
+  setCurrentViewIndex(ViewIndex::Achievements);
+}
+
+void NavigationViewModel::copyToClipboard(const QString &text) const {
+  if (QClipboard *clipboard = QGuiApplication::clipboard()) {
+    clipboard->setText(text);
+  }
 }
 
 } // namespace devdialogue::viewmodels

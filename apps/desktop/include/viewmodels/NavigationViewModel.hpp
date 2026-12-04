@@ -20,7 +20,11 @@ public:
     ChatRoom = 3,
     Report = 4,
     Admin = 5,
-    Preparation = 6
+    Preparation = 6,
+    Training = 7,
+    StudyPlan = 8,
+    DailyQuestion = 9,
+    Achievements = 10
   };
   Q_ENUM(ViewIndex)
 
@@ -38,6 +42,11 @@ public:
   Q_INVOKABLE void navigateToReport(const QString &interviewId);
   Q_INVOKABLE void navigateToAdmin();
   Q_INVOKABLE void navigateToPreparation();
+  Q_INVOKABLE void navigateToTraining();
+  Q_INVOKABLE void navigateToStudyPlan();
+  Q_INVOKABLE void navigateToDailyQuestion();
+  Q_INVOKABLE void navigateToAchievements();
+  Q_INVOKABLE void copyToClipboard(const QString &text) const;
 
 signals:
   void currentViewIndexChanged(int newIndex);

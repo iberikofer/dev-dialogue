@@ -1,0 +1,73 @@
+#pragma once
+
+#include <QHash>
+#include <QObject>
+#include <QSet>
+#include <QString>
+#include <QVector>
+
+#include "models/StudyPlanModels.hpp"
+
+namespace devdialogue::services {
+
+// Unified local JSON storage for non-sensitive learning state:
+// known flashcards, study plan items, daily question streak, and achievements.
+class LocalStore : public QObject {
+    Q_OBJECT
+
+public:
+    static constexpr int CurrentSchemaVersion = 1;
+
+    explicit LocalStore(QObject* parent = nullptr);
+    explicit LocalStore(const QString& storageFilePath, QObject* parent = nullptr);
+    ~LocalStore() override = default;
+
+    QString storageFilePath() const { return m_filePath; }
+
+    // Flashcard deck state
+    const QSet<QString>& knownCardIds() const { return m_knownCardIds; }
+    void setCardKnown(const QString& cardId, bool known);
+    void resetKnownCards(const QSet<QString>& cardIds);
+
+    int reviewedCardsCount() const { return m_reviewedCardsCount; }
+    void incrementReviewedCardsCount(int delta = 1);
+
+    int preparationAnalyzedCount() const { return m_preparationAnalyzedCount; }
+    void incrementPreparationAnalyzedCount();
+
+    const QSet<QString>& visitedTabs() const { return m_visitedTabs; }
+    bool markTabVisited(const QString& tabKey);
+
+    // Study plan state
+    const QVector<models::StudyPlanItem>& studyPlanItems() const { return m_studyPlanItems; }
+    void setStudyPlanItems(const QVector<models::StudyPlanItem>& items);
+
+    // Daily question state
+    const models::DailyQuestionState& dailyState() const { return m_dailyState; }
+    void setDailyState(const models::DailyQuestionState& state);
+
+    // Achievements unlocked state (achievement id -> unlocked yyyy-MM-dd)
+    const QHash<QString, QString>& unlockedAchievements() const { return m_unlockedAchievements; }
+    bool isAchievementUnlocked(const QString& id) const { return m_unlockedAchievements.contains(id); }
+    QString achievementUnlockedDate(const QString& id) const { return m_unlockedAchievements.value(id); }
+    void markAchievementUnlocked(const QString& id, const QString& dateIso);
+
+signals:
+    void storeChanged();
+
+private:
+    void load();
+    void save();
+    void resetToDefaults();
+
+    QString m_filePath;
+    QSet<QString> m_knownCardIds;
+    int m_reviewedCardsCount{0};
+    int m_preparationAnalyzedCount{0};
+    QSet<QString> m_visitedTabs;
+    QVector<models::StudyPlanItem> m_studyPlanItems;
+    models::DailyQuestionState m_dailyState;
+    QHash<QString, QString> m_unlockedAchievements;
+};
+
+} // namespace devdialogue::services

@@ -58,6 +58,10 @@ Rectangle {
         case "home": return homeItem
         case "setup": return setupItem
         case "preparation": return preparationItem
+        case "training": return trainingItem
+        case "study_plan": return studyPlanItem
+        case "daily": return dailyItem
+        case "achievements": return achievementsItem
         case "session": return sessionItem.visible ? sessionItem : null
         case "admin": return adminItem.visible ? adminItem : null
         case "account": return accountItem
@@ -148,6 +152,48 @@ Rectangle {
             shortcutHint: "Ctrl+P"
             active: sidebar.current === "preparation"
             onClicked: sidebar.navigate("preparation")
+        }
+        SidebarItem {
+            id: trainingItem
+            Layout.fillWidth: true
+            expanded: sidebar.expanded
+            text: qsTr("Practice")
+            iconName: "refresh-cw"
+            shortcutHint: "Ctrl+4"
+            active: sidebar.current === "training"
+            onClicked: sidebar.navigate("training")
+        }
+        SidebarItem {
+            id: studyPlanItem
+            Layout.fillWidth: true
+            expanded: sidebar.expanded
+            text: qsTr("Study plan")
+            iconName: "circle-check-big"
+            shortcutHint: "Ctrl+5"
+            badgeCount: studyPlanVM.totalCount - studyPlanVM.completedCount
+            active: sidebar.current === "study_plan"
+            onClicked: sidebar.navigate("study_plan")
+        }
+        SidebarItem {
+            id: dailyItem
+            Layout.fillWidth: true
+            expanded: sidebar.expanded
+            text: qsTr("Daily question")
+            iconName: "trending-up"
+            shortcutHint: "Ctrl+6"
+            live: !dailyVM.hasAnsweredToday
+            active: sidebar.current === "daily"
+            onClicked: sidebar.navigate("daily")
+        }
+        SidebarItem {
+            id: achievementsItem
+            Layout.fillWidth: true
+            expanded: sidebar.expanded
+            text: qsTr("Achievements")
+            iconName: "trophy"
+            shortcutHint: "Ctrl+7"
+            active: sidebar.current === "achievements"
+            onClicked: sidebar.navigate("achievements")
         }
         SidebarItem {
             id: sessionItem

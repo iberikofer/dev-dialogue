@@ -3,6 +3,7 @@
 #include <QObject>
 #include <QString>
 #include <QVariantList>
+#include <functional>
 #include <memory>
 #include "services/IPreparationService.hpp"
 #include "viewmodels/NavigationViewModel.hpp"
@@ -77,6 +78,10 @@ public:
     Q_INVOKABLE void reset();
     Q_INVOKABLE void refineDescription();
 
+    void setOnAnalysisCompletedCallback(std::function<void()> callback) {
+        m_onAnalysisCompletedCallback = std::move(callback);
+    }
+
 signals:
     void directionChanged();
     void levelChanged();
@@ -115,6 +120,7 @@ private:
     QVariantList m_recommendedTopics;
     QVariantList m_coveredTopics;
 
+    std::function<void()> m_onAnalysisCompletedCallback;
     uint64_t m_currentRequestId{0};
 };
 

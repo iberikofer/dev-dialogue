@@ -47,9 +47,11 @@ endif()
 # Screen view models and list models of the UI layer. Shared by the app and
 # the test target.
 set(DESKTOP_UI_VIEWMODEL_SOURCES
+    src/viewmodels/AchievementsViewModel.cpp
     src/viewmodels/AdminViewModel.cpp
     src/viewmodels/BackendStatusViewModel.cpp
     src/viewmodels/ChatViewModel.cpp
+    src/viewmodels/DailyQuestionViewModel.cpp
     src/viewmodels/DashboardViewModel.cpp
     src/viewmodels/DemoData.cpp
     src/viewmodels/FormValidator.cpp
@@ -60,12 +62,16 @@ set(DESKTOP_UI_VIEWMODEL_SOURCES
     src/viewmodels/ReportViewModel.cpp
     src/viewmodels/SettingsViewModel.cpp
     src/viewmodels/SetupViewModel.cpp
+    src/viewmodels/StudyPlanViewModel.cpp
     src/viewmodels/SystemMonitorViewModel.cpp
+    src/viewmodels/TrainingViewModel.cpp
 )
 set(DESKTOP_UI_VIEWMODEL_HEADERS
+    include/viewmodels/AchievementsViewModel.hpp
     include/viewmodels/AdminViewModel.hpp
     include/viewmodels/BackendStatusViewModel.hpp
     include/viewmodels/ChatViewModel.hpp
+    include/viewmodels/DailyQuestionViewModel.hpp
     include/viewmodels/DashboardViewModel.hpp
     include/viewmodels/DemoData.hpp
     include/viewmodels/FormValidator.hpp
@@ -76,7 +82,9 @@ set(DESKTOP_UI_VIEWMODEL_HEADERS
     include/viewmodels/ReportViewModel.hpp
     include/viewmodels/SettingsViewModel.hpp
     include/viewmodels/SetupViewModel.hpp
+    include/viewmodels/StudyPlanViewModel.hpp
     include/viewmodels/SystemMonitorViewModel.hpp
+    include/viewmodels/TrainingViewModel.hpp
     include/viewmodels/ViewModelSupport.hpp
 )
 
@@ -91,6 +99,8 @@ add_executable(DevDialogue
     # Models & Contracts
     include/models/ApiContracts.hpp
     include/models/PreparationModels.hpp
+    include/models/StudyPlanModels.hpp
+    include/models/TrainingModels.hpp
 
     # Network
     src/network/ApiClient.cpp
@@ -109,6 +119,12 @@ add_executable(DevDialogue
     include/services/WebcamService.hpp
     include/services/IPreparationService.hpp
     include/services/DemoPreparationService.hpp
+    include/services/LocalStore.hpp
+    include/services/IQuestionTrainingService.hpp
+    include/services/TrainingQuestionBank.hpp
+    include/services/LocalQuestionTrainingService.hpp
+    include/services/StudyPlanService.hpp
+    include/services/AchievementService.hpp
     src/services/InMemorySecureStorage.cpp
     src/services/QtKeychainSecureStorage.cpp
     src/services/AuthService.cpp
@@ -118,6 +134,11 @@ add_executable(DevDialogue
     src/services/MicrophoneService.cpp
     src/services/WebcamService.cpp
     src/services/DemoPreparationService.cpp
+    src/services/LocalStore.cpp
+    src/services/TrainingQuestionBank.cpp
+    src/services/LocalQuestionTrainingService.cpp
+    src/services/StudyPlanService.cpp
+    src/services/AchievementService.cpp
     
     # ViewModels
     src/viewmodels/AuthViewModel.cpp
@@ -236,6 +257,7 @@ qt_add_qml_module(DevDialogue
         qml/components/MonoText.qml
         qml/components/ProgressRing.qml
         qml/components/PulseDot.qml
+        qml/components/ResourceLinkRow.qml
         qml/components/ScoreGauge.qml
         qml/components/SegmentedControl.qml
         qml/components/SelectBox.qml
@@ -258,6 +280,10 @@ qt_add_qml_module(DevDialogue
         qml/views/DashboardView.qml
         qml/views/SetupView.qml
         qml/views/PreparationView.qml
+        qml/views/TrainingView.qml
+        qml/views/StudyPlanView.qml
+        qml/views/DailyQuestionView.qml
+        qml/views/AchievementsView.qml
         qml/views/ChatRoomView.qml
         qml/views/ReportView.qml
         qml/views/AdminView.qml
@@ -294,6 +320,8 @@ if(GTest_FOUND)
         include/core/Constants.hpp
         include/models/ApiContracts.hpp
         include/models/PreparationModels.hpp
+        include/models/StudyPlanModels.hpp
+        include/models/TrainingModels.hpp
         include/network/ApiClient.hpp
         include/network/NetworkEndpoints.hpp
         include/services/ISecureStorage.hpp
@@ -304,6 +332,12 @@ if(GTest_FOUND)
         include/services/AdminService.hpp
         include/services/IPreparationService.hpp
         include/services/DemoPreparationService.hpp
+        include/services/LocalStore.hpp
+        include/services/IQuestionTrainingService.hpp
+        include/services/TrainingQuestionBank.hpp
+        include/services/LocalQuestionTrainingService.hpp
+        include/services/StudyPlanService.hpp
+        include/services/AchievementService.hpp
         include/viewmodels/NavigationViewModel.hpp
         ${DESKTOP_UI_VIEWMODEL_HEADERS}
 
@@ -316,6 +350,11 @@ if(GTest_FOUND)
         src/services/InterviewService.cpp
         src/services/AdminService.cpp
         src/services/DemoPreparationService.cpp
+        src/services/LocalStore.cpp
+        src/services/TrainingQuestionBank.cpp
+        src/services/LocalQuestionTrainingService.cpp
+        src/services/StudyPlanService.cpp
+        src/services/AchievementService.cpp
         src/viewmodels/NavigationViewModel.cpp
         ${DESKTOP_UI_VIEWMODEL_SOURCES}
     )

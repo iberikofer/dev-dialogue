@@ -478,6 +478,21 @@ AppPage {
                                     text: topicBox.modelData.statusText
                                     fontSize: Typography.tiny
                                 }
+                                TactileButton {
+                                    readonly property bool addedToPlan: {
+                                        void(studyPlanVM.totalCount)
+                                        return studyPlanVM.containsTopic(topicBox.modelData.id)
+                                    }
+                                    variant: addedToPlan ? "ghost" : "soft"
+                                    iconLeft: addedToPlan ? "circle-check" : "plus"
+                                    text: addedToPlan ? qsTr("In plan") : qsTr("Add to plan")
+                                    fontSize: Typography.tiny
+                                    implicitHeight: 28
+                                    leftPadding: 10
+                                    rightPadding: 10
+                                    enabled: !addedToPlan
+                                    onClicked: studyPlanVM.addFromPreparationTopic(topicBox.modelData, preparationVM.direction)
+                                }
                             }
 
                             AppText {
@@ -491,47 +506,12 @@ AppPage {
                             // Materials list
                             Repeater {
                                 model: topicBox.modelData.materials
-                                AbstractButton {
+                                ResourceLinkRow {
                                     id: matLink
                                     required property var modelData
                                     Layout.fillWidth: true
-                                    implicitHeight: 44
-                                    hoverEnabled: true
-                                    onClicked: Qt.openUrlExternally(matLink.modelData.url)
-                                    HoverHandler { cursorShape: Qt.PointingHandCursor }
-
-                                    background: Rectangle {
-                                        radius: Theme.radiusSm
-                                        color: matLink.hovered ? Theme.zinc900 : Theme.alpha(Theme.zinc900, 0.4)
-                                        border.width: 1
-                                        border.color: matLink.hovered ? Theme.alpha(Theme.blue500, 0.4) : Theme.borderFaint
-                                    }
-
-                                    contentItem: RowLayout {
-                                        spacing: 10
-                                        Item { implicitWidth: 4 }
-                                        Icon { name: "external-link"; size: 14; color: matLink.hovered ? Theme.blue400 : Theme.zinc500 }
-                                        ColumnLayout {
-                                            Layout.fillWidth: true
-                                            spacing: 1
-                                            AppText {
-                                                Layout.fillWidth: true
-                                                text: matLink.modelData.title
-                                                font.pixelSize: Typography.xs
-                                                font.weight: Typography.medium
-                                                color: matLink.hovered ? Theme.blue300 : Theme.zinc200
-                                                elide: Text.ElideRight
-                                            }
-                                            AppText {
-                                                Layout.fillWidth: true
-                                                text: matLink.modelData.url
-                                                font.pixelSize: Typography.tiny
-                                                color: Theme.textMuted
-                                                elide: Text.ElideRight
-                                            }
-                                        }
-                                        Item { implicitWidth: 4 }
-                                    }
+                                    title: matLink.modelData.title
+                                    url: matLink.modelData.url
                                 }
                             }
                         }

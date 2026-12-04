@@ -207,6 +207,9 @@ void PreparationViewModel::onAnalysisCompleted(const models::PreparationPlanResu
     m_hasResult = true;
 
     emit resultChanged();
+    if (m_onAnalysisCompletedCallback) {
+        m_onAnalysisCompletedCallback();
+    }
 }
 
 void PreparationViewModel::refineDescription() {

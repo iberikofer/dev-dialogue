@@ -13,18 +13,24 @@
 #include "core/AppConfig.hpp"
 #include "core/Constants.hpp"
 #include "network/ApiClient.hpp"
+#include "services/AchievementService.hpp"
 #include "services/AdminService.hpp"
 #include "services/AuthService.hpp"
 #include "services/AvatarWebViewHost.hpp"
 #include "services/DemoPreparationService.hpp"
 #include "services/InterviewService.hpp"
+#include "services/LocalQuestionTrainingService.hpp"
+#include "services/LocalStore.hpp"
 #include "services/MicrophoneService.hpp"
 #include "services/QtKeychainSecureStorage.hpp"
+#include "services/StudyPlanService.hpp"
 #include "services/WebcamService.hpp"
+#include "viewmodels/AchievementsViewModel.hpp"
 #include "viewmodels/AdminViewModel.hpp"
 #include "viewmodels/AuthViewModel.hpp"
 #include "viewmodels/BackendStatusViewModel.hpp"
 #include "viewmodels/ChatViewModel.hpp"
+#include "viewmodels/DailyQuestionViewModel.hpp"
 #include "viewmodels/DashboardViewModel.hpp"
 #include "viewmodels/FormValidator.hpp"
 #include "viewmodels/NavigationViewModel.hpp"
@@ -32,7 +38,9 @@
 #include "viewmodels/ReportViewModel.hpp"
 #include "viewmodels/SettingsViewModel.hpp"
 #include "viewmodels/SetupViewModel.hpp"
+#include "viewmodels/StudyPlanViewModel.hpp"
 #include "viewmodels/SystemMonitorViewModel.hpp"
+#include "viewmodels/TrainingViewModel.hpp"
 
 int main(int argc, char *argv[]) {
   using namespace devdialogue;
@@ -106,6 +114,31 @@ int main(int argc, char *argv[]) {
       std::make_shared<services::DemoPreparationService>();
   auto preparationVM = std::make_unique<viewmodels::PreparationViewModel>(
       preparationService, navVM.get());
+
+  auto localStore = std::make_shared<services::LocalStore>();
+  auto trainingService =
+      std::make_shared<services::LocalQuestionTrainingService>();
+  auto studyPlanService =
+      std::make_shared<services::StudyPlanService>(localStore);
+  auto achievementService = std::make_shared<services::AchievementService>(
+      localStore, trainingService);
+
+  preparationVM->setOnAnalysisCompletedCallback(
+      [ach = achievementService.get()]() {
+        if (ach) {
+          ach->recordEvent(QStringLiteral("preparation_analyzed"));
+        }
+      });
+
+  auto trainingVM = std::make_unique<viewmodels::TrainingViewModel>(
+      trainingService, localStore, achievementService);
+  auto studyPlanVM = std::make_unique<viewmodels::StudyPlanViewModel>(
+      studyPlanService, achievementService);
+  auto dailyVM = std::make_unique<viewmodels::DailyQuestionViewModel>(
+      trainingService, localStore, achievementService);
+  auto achievementsVM = std::make_unique<viewmodels::AchievementsViewModel>(
+      achievementService);
+
   auto systemMonitorVM =
       std::make_unique<viewmodels::SystemMonitorViewModel>();
   QObject::connect(settingsVM.get(),
@@ -197,6 +230,10 @@ int main(int argc, char *argv[]) {
   rootContext->setContextProperty("reportVM", reportVM.get());
   rootContext->setContextProperty("adminVM", adminVM.get());
   rootContext->setContextProperty("preparationVM", preparationVM.get());
+  rootContext->setContextProperty("trainingVM", trainingVM.get());
+  rootContext->setContextProperty("studyPlanVM", studyPlanVM.get());
+  rootContext->setContextProperty("dailyVM", dailyVM.get());
+  rootContext->setContextProperty("achievementsVM", achievementsVM.get());
   rootContext->setContextProperty("systemMonitorVM", systemMonitorVM.get());
   rootContext->setContextProperty("apiClient", apiClient.get());
   rootContext->setContextProperty("avatarHost", avatarHost.get());
