@@ -305,6 +305,27 @@ public class InterviewHarnessTests
         Assert.Contains(expected, InterviewHarness.FindInformalUk(text));
     }
 
+    [Theory]
+    [InlineData("Ви згадали, що useEffect синхронізує компонент із зовнішніми системами; уточніть, як масив залежностей впливає на ефект.", "уточніть")]
+    [InlineData("Ви згадали cleanup. А як саме він працює при оновленні.", "А як")]
+    [InlineData("Ви згадали cleanup. Що буде з масивом залежностей?", "?")]
+    [InlineData("Поясніть, навіщо тут масив залежностей.", "Поясніть")]
+    [InlineData("Чи можете навести приклад з масивом залежностей.", "Чи можете")]
+    [InlineData("You mentioned cleanup. Could you say more about the dependency array.", "Could you")]
+    [InlineData("Did you consider the dependency array?", "?")]
+    [InlineData("You mentioned cleanup. Explain how the dependency array works.", "Explain")]
+    public void FindQuestion_CatchesQuestionsAndRequests(string text, string expected)
+        => Assert.Contains(expected, InterviewHarness.FindQuestion(text));
+
+    [Theory]
+    [InlineData("Про масив залежностей не сказано, а від нього залежить, коли спрацює ефект.")]
+    [InlineData("Ви не пояснили масив залежностей, а від нього залежить повторний запуск.")]
+    [InlineData("Так. Cleanup прибирає підписки перед наступним запуском.")]
+    [InlineData("The dependency array wasn't mentioned, and it decides when the effect runs.")]
+    [InlineData("Right. You didn't explain how the cleanup runs.")]
+    public void FindQuestion_IgnoresStatements(string text)
+        => Assert.Empty(InterviewHarness.FindQuestion(text));
+
     [Fact]
     public void FindQuestionIndexBefore_SkipsRetries()
     {

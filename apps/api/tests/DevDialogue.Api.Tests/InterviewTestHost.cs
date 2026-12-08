@@ -26,6 +26,8 @@ public sealed class FakeOllamaHandler : HttpMessageHandler
     public string Reply { get; set; } = "Так, по суті правильно. Але я ще чекав почути про очищення ефекту.";
     /// <summary>Reply to the second request after a reply slipped into «ти»; null means the same <see cref="Reply"/>.</summary>
     public string? ReplyWhenAskedForVy { get; set; }
+    /// <summary>Reply to the second request after a reaction asked the candidate something; null means the same <see cref="Reply"/>.</summary>
+    public string? ReplyWhenAskedNoQuestion { get; set; }
     /// <summary>The first long reply (reference, explanation) comes back cut off, as invalid JSON.</summary>
     public bool BreakFirstLongReply { get; set; }
     /// <summary>How long a long reply (reference, explanation) takes; the request may be cancelled meanwhile.</summary>
@@ -47,7 +49,7 @@ public sealed class FakeOllamaHandler : HttpMessageHandler
         Requests.Add((system, doc.RootElement.GetProperty("messages")[1].GetProperty("content").GetString() ?? string.Empty));
 
         string content;
-        if (system.Contains("verdict", StringComparison.Ordinal))
+        if (system.Contains("{\"verdict\"", StringComparison.Ordinal))
         {
             var s = EvaluationScore;
             content = JsonSerializer.Serialize(new { verdict = EvaluationVerdict, accuracy = s, completeness = s, terminology = s, clarity = s });
@@ -65,6 +67,11 @@ public sealed class FakeOllamaHandler : HttpMessageHandler
         {
             BreakFirstLongReply = false;
             content = "{\"reply\":\"Ви згадали cleanup. Але коли ви кажете про масив";
+        }
+        else if (ReplyWhenAskedNoQuestion != null && (system.Contains("Напиши заново без жодного питання", StringComparison.Ordinal)
+                                                      || system.Contains("Write it again with no question", StringComparison.Ordinal)))
+        {
+            content = JsonSerializer.Serialize(new { reply = ReplyWhenAskedNoQuestion, emotion = "thinking" });
         }
         else if (ReplyWhenAskedForVy != null && system.Contains("Напиши заново тільки на «ви»", StringComparison.Ordinal))
         {

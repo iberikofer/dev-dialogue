@@ -122,11 +122,16 @@ public class PromptSnapshot(ITestOutputHelper output)
 
         host.Ollama.EvaluationVerdict = "vague";
         host.Ollama.EvaluationScore = 30;
+        // The reaction asks a question, so it is asked for again without one.
+        var reply = host.Ollama.Reply;
+        host.Ollama.Reply = uk ? "А що робить масив залежностей?" : "What does the dependency array do?";
+        host.Ollama.ReplyWhenAskedNoQuestion = reply;
         await host.Call<DevDialogue.Api.Models.Dtos.SendMessageResponseDto>(c => c.SendMessage(id,
             new DevDialogue.Api.Models.Dtos.SendMessageDto(uk
                 ? "Ну, це щось про стан компонента, якось так воно працює."
                 : "Well, it's something about component state, it kind of works like that.",
                 null, camera)));
+        host.Ollama.Reply = reply;
         await host.Act(id, "explain_answer");
         host.Ollama.BreakFirstLongReply = true;
         await host.Act(id, "explain_reference");

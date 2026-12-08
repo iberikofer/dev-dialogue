@@ -853,6 +853,22 @@ public class OllamaAiService : IAiService
 
         var (reply, _) = await GenerateReplyAsync(systemPrompt, userPrompt, isUk, cancellationToken, numPredict: 250, temperature: 0.3);
 
+        // After the reaction the candidate can't answer it, so a question leaves them stuck: ask once more, then a template.
+        var asked = InterviewHarness.FindQuestion(reply);
+        if (asked.Count > 0)
+        {
+            InterviewHarness.ReactionQuestionStats.CountRetried();
+            DebugTraceLog.Add("AI Reaction", $"question ({string.Join(", ", asked)}) -> asking the model again");
+            var stricter = systemPrompt + "\n" + _prompts.Text("corrections", $"{lang} no question", ("words", string.Join(", ", asked.Distinct())));
+            (reply, _) = await GenerateReplyAsync(stricter, userPrompt, isUk, cancellationToken, numPredict: 250, temperature: 0.3);
+            if (InterviewHarness.FindQuestion(reply).Count > 0)
+            {
+                InterviewHarness.ReactionQuestionStats.CountFellBack();
+                DebugTraceLog.Add("AI Reaction", "question again -> template");
+                reply = string.Empty;
+            }
+        }
+
         var echoedUser = !string.IsNullOrWhiteSpace(reply)
             && !string.IsNullOrWhiteSpace(userAnswer)
             && (reply.Trim().Equals(userAnswer.Trim(), StringComparison.OrdinalIgnoreCase)

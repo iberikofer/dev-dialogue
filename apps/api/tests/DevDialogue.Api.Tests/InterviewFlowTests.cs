@@ -167,6 +167,41 @@ public class InterviewFlowTests
     }
 
     [Fact]
+    public async Task ReactionWithAQuestion_IsAskedForAgainWithoutOne()
+    {
+        using var host = new InterviewTestHost();
+        host.Ollama.EvaluationScore = 74;
+        host.Ollama.Reply = "Ви згадали синхронізацію із зовнішніми системами. Уточніть, як масив залежностей впливає на ефект.";
+        host.Ollama.ReplyWhenAskedNoQuestion = "Про масив залежностей не сказано, а від нього залежить, коли спрацює ефект.";
+        var start = await host.Start();
+        await host.Answer(start.InterviewId, Intro);
+        var retriedBefore = InterviewHarness.ReactionQuestionStats.Retried;
+
+        var reply = await host.Answer(start.InterviewId,
+            "useEffect синхронізує компонент із зовнішніми системами, наприклад підписується на події.");
+
+        Assert.Equal("Про масив залежностей не сказано, а від нього залежить, коли спрацює ефект.", reply.Message);
+        Assert.True(InterviewHarness.ReactionQuestionStats.Retried > retriedBefore);
+    }
+
+    [Fact]
+    public async Task ReactionWithAQuestionTwice_FallsBackToATemplateWithoutOne()
+    {
+        using var host = new InterviewTestHost();
+        host.Ollama.EvaluationScore = 74;
+        host.Ollama.Reply = "Ви згадали синхронізацію із зовнішніми системами. А як масив залежностей впливає на ефект?";
+        var start = await host.Start();
+        await host.Answer(start.InterviewId, Intro);
+        var fellBackBefore = InterviewHarness.ReactionQuestionStats.FellBack;
+
+        var reply = await host.Answer(start.InterviewId,
+            "useEffect синхронізує компонент із зовнішніми системами, наприклад підписується на події.");
+
+        Assert.Empty(InterviewHarness.FindQuestion(reply.Message));
+        Assert.True(InterviewHarness.ReactionQuestionStats.FellBack > fellBackBefore);
+    }
+
+    [Fact]
     public async Task ExplainAnswer_ExplainsTheGivenScore()
     {
         using var host = new InterviewTestHost();

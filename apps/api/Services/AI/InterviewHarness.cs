@@ -154,6 +154,52 @@ public static class InterviewHarness
         public static void CountFellBack() => Interlocked.Increment(ref _fellBack);
     }
 
+    // After the reaction to a scored answer the candidate can only ask for an explanation or go on,
+    // so a question there leaves them stuck. FindQuestion catches one and the reaction is asked for again.
+    private static readonly HashSet<string> RequestWordsUk = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "уточніть", "поясніть", "розкажіть", "опишіть", "додайте", "доповніть", "наведіть",
+        "розкрийте", "назвіть", "скажіть", "покажіть"
+    };
+
+    private static readonly Regex RequestPhrase = new(
+        @"(?:^|[.!…]\s+)а\s+(?:як|що|чому|чи|де|коли)(?!\p{L})"
+        + @"|(?<!\p{L})чи\s+(?:могли|можете|можна)(?!\p{L})"
+        + @"|\b(?:could|can|would|will)\s+you\b"
+        + @"|\b(?:did|have)\s+you\s+(?:consider|considered|think|thought|try|tried)\b"
+        + @"|\b(?:what|how)\s+about\b"
+        + @"|(?:^|[.!…]\s+)(?:explain|clarify|elaborate|describe|tell\s+me|walk\s+me\s+through|expand|add|name)\b",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+    /// <summary>A question or a request to clarify, add or explain in a reply (the words found); empty when there is none.</summary>
+    public static List<string> FindQuestion(string? text)
+    {
+        var found = new List<string>();
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return found;
+        }
+        if (text.Contains('?'))
+        {
+            found.Add("?");
+        }
+        found.AddRange(Word.Matches(text).Select(m => m.Value).Where(RequestWordsUk.Contains));
+        found.AddRange(RequestPhrase.Matches(text).Select(m => m.Value.TrimStart('.', '!', '…', ' ')));
+        return found;
+    }
+
+    /// <summary>How often reactions to a scored answer asked the candidate something: asked for again, then replaced by a template.</summary>
+    public static class ReactionQuestionStats
+    {
+        private static int _retried, _fellBack;
+
+        public static int Retried => Volatile.Read(ref _retried);
+        public static int FellBack => Volatile.Read(ref _fellBack);
+
+        public static void CountRetried() => Interlocked.Increment(ref _retried);
+        public static void CountFellBack() => Interlocked.Increment(ref _fellBack);
+    }
+
     /// <summary>Reply when an answer that misses the question is scored instead of retried.</summary>
     public static string NotCountedReply(bool isUk)
         => isUk

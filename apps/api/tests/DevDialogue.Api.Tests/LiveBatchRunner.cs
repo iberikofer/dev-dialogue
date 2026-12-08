@@ -134,7 +134,9 @@ public class LiveBatchRunner(ITestOutputHelper output)
         // How often a Ukrainian reply slipped into «ти»: asked again, then replaced by a template.
         var formal = $"# «ви» check\n\n- Ukrainian model replies checked: {DevDialogue.Api.Services.AI.InterviewHarness.FormalAddressStats.Checked}\n" +
                      $"- slipped into «ти», asked again: {DevDialogue.Api.Services.AI.InterviewHarness.FormalAddressStats.Retried}\n" +
-                     $"- slipped again, template used: {DevDialogue.Api.Services.AI.InterviewHarness.FormalAddressStats.FellBack}\n";
+                     $"- slipped again, template used: {DevDialogue.Api.Services.AI.InterviewHarness.FormalAddressStats.FellBack}\n" +
+                     $"\n# Questions in reactions\n\n- reaction asked something, asked again: {DevDialogue.Api.Services.AI.InterviewHarness.ReactionQuestionStats.Retried}\n" +
+                     $"- asked again, template used: {DevDialogue.Api.Services.AI.InterviewHarness.ReactionQuestionStats.FellBack}\n";
         await File.WriteAllTextAsync(Path.Combine(outDir, "_formal-address.md"), formal, Encoding.UTF8);
         output.WriteLine(formal);
     }
@@ -647,6 +649,8 @@ public class LiveBatchRunner(ITestOutputHelper output)
                     if (t.Label == "explanation" && t.Score >= 90 && SplitSentences(speech).FirstOrDefault() is { } first
                         && Verdicts.Concat(["дуже", "чітко", "very well", "very good", "clearly", "correctly"]).Any(p => first.ToLowerInvariant().Contains(p)))
                         Flag("praise at the start of a 90+ explanation");
+                    if (t.Label == "evaluation" && DevDialogue.Api.Services.AI.InterviewHarness.FindQuestion(speech) is { Count: > 0 } asked)
+                        Flag($"question in reaction ({string.Join(", ", asked.Distinct())})");
                     if (t.Label == "evaluation" && Verdicts.Any(p => Regex.IsMatch(low, $@"(?<!\p{{L}}){Regex.Escape(p)}"))) Flag("verdict in reaction");
                     if (Farewells.Any(low.Contains)) Flag("farewell");
                     if (Bureaucratese.Any(low.Contains)) Flag("bureaucratese");
