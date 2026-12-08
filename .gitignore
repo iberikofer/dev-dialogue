@@ -86,3 +86,5 @@ apps/desktop/third_party/
 *.local
 
 *IDEAS*.md
+# Live interview runs (LiveBatchRunner output)
+live-runs/
