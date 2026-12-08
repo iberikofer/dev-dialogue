@@ -181,7 +181,26 @@ public class InterviewFlowTests
         var request = host.Ollama.Requests.Last();
         Assert.Contains($"Бал: {scored.LastScore} зі 100", request.User);
         Assert.Contains("Найнижче оцінено", request.User);
-        Assert.Contains(scored.LastScore switch { >= 80 => "Бал високий", >= 50 => "Бал середній", _ => "Бал низький" }, request.System);
+        Assert.Contains(scored.LastScore switch { >= 90 => "Бал дуже високий", >= 80 => "Бал високий", >= 50 => "Бал середній", _ => "Бал низький" }, request.System);
+    }
+
+    [Fact]
+    public async Task ExplainAnswer_ToATopScore_NamesNoWeakestCriterion()
+    {
+        using var host = new InterviewTestHost();
+        host.Ollama.EvaluationScore = 95;
+        var start = await host.Start();
+        var afterIntro = await host.Answer(start.InterviewId, Intro);
+        var scored = await host.Answer(start.InterviewId, await host.ReferenceFor(afterIntro.Message.Split("\n\n").Last()));
+
+        await host.Act(start.InterviewId, "explain_answer");
+
+        // A lowest mark of 80 or more is not a flaw: naming it made the model invent one.
+        var request = host.Ollama.Requests.Last();
+        Assert.True(scored.LastScore >= 90, $"score {scored.LastScore}");
+        Assert.DoesNotContain("Найнижче оцінено", request.User);
+        Assert.Contains("Бал дуже високий", request.System);
+        Assert.Contains("Не вигадуй недоліків", request.System);
     }
 
     [Fact]

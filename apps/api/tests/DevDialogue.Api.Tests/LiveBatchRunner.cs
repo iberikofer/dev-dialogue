@@ -583,6 +583,14 @@ public class LiveBatchRunner(ITestOutputHelper output)
             "добре", "чудов", "відмінн", "молодець", "правильно", "влучно", "точно", "сильн", "гарн", "класн",
             "good", "great", "excellent", "nice", "well done", "correct", "exactly", "spot on", "solid"
         ];
+        // A reaction to an answer confirms or corrects it, it doesn't grade it in words like a teacher.
+        private static readonly string[] Verdicts =
+        [
+            "чітко опис", "чітко поясн", "добре опис", "добре поясн", "це достатньо", "цього достатньо",
+            "правильно зрозумі", "чудово", "відмінно",
+            "clearly described", "clearly explained", "well explained", "explained well", "described well",
+            "that's enough", "that is enough", "understood correctly", "understood it correctly", "great", "excellent"
+        ];
         private static readonly string[] Farewells =
         [
             "до побачення", "дякую за співбесіду", "дякую за час", "успіхів", "бувай", "до зустрічі", "на цьому все",
@@ -590,7 +598,7 @@ public class LiveBatchRunner(ITestOutputHelper output)
         ];
         private static readonly string[] Bureaucratese =
         [
-            "в рамках", "з метою", "здійснення", "здійснити", "у контексті", "надає можливість", "є важливим", "слід зазначити",
+            "в рамках", "з метою", "здійснення", "здійснити", "у контексті", "в контексті", "надає можливість", "є важливим", "слід зазначити",
             "варто зазначити", "даний", "дана відповідь", "з точки зору", "in terms of", "it is important to note", "it's worth noting"
         ];
 
@@ -632,6 +640,7 @@ public class LiveBatchRunner(ITestOutputHelper output)
                     if (hasCode && minSentences == 0) Flag("code in a short reply");
 
                     if (StockPhrases.Any(p => Regex.IsMatch(low, $@"(?<!\p{{L}}){Regex.Escape(p)}(?!\p{{L}})"))) Flag("stock phrase");
+                    if (t.Label == "evaluation" && Verdicts.Any(p => Regex.IsMatch(low, $@"(?<!\p{{L}}){Regex.Escape(p)}"))) Flag("verdict in reaction");
                     if (Farewells.Any(low.Contains)) Flag("farewell");
                     if (Bureaucratese.Any(low.Contains)) Flag("bureaucratese");
                     if (Regex.IsMatch(speech, @"\*\*|__|`|^\s*[-•*]\s|^\s*\d+[.)]\s|^\s*#", RegexOptions.Multiline)) Flag("markdown/list");

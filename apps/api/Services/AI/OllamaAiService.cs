@@ -481,7 +481,7 @@ public class OllamaAiService : IAiService
         {
             // What to say depends on the score itself.
             var lang = Lang(isUk);
-            var task = _prompts.Text("explanation", $"{lang} task {(total >= 80 ? "high" : total >= 50 ? "middle" : "low")}");
+            var task = _prompts.Text("explanation", $"{lang} task {(total >= 90 ? "top" : total >= 80 ? "high" : total >= 50 ? "middle" : "low")}");
             var systemPrompt = _prompts.Text("explanation", $"{lang} system", ("task", task)) + Style(isUk, longForm: true);
             var userPrompt = _prompts.Text("explanation", $"{lang} user",
                 ("question", questionText), ("reference", expected), ("answer", userAnswer),
@@ -551,7 +551,10 @@ public class OllamaAiService : IAiService
     private string Style(bool isUk, bool longForm = false)
         => "\n" + _prompts.Text("style", $"{Lang(isUk)} {(longForm ? "long" : "short")}");
 
-    /// <summary>The criteria marks for the explanation prompt; the weakest one is named so the model knows where the score went.</summary>
+    /// <summary>
+    /// The criteria marks for the explanation prompt. The weakest one is named so the model knows where the score went,
+    /// but only when it is below 80: a high lowest mark is not a flaw, and naming it made the model invent one.
+    /// </summary>
     private static string DescribeCriteria(Dictionary<string, int>? criteria, bool isUk)
     {
         if (criteria is not { Count: > 0 })
@@ -565,6 +568,10 @@ public class OllamaAiService : IAiService
         var marks = names.Select(n => (Name: n.Item2, Mark: criteria.GetValueOrDefault(n.Item1))).ToList();
         var weakest = marks.MinBy(m => m.Mark);
         var list = string.Join(", ", marks.Select(m => $"{m.Name} {m.Mark}"));
+        if (weakest.Mark >= 80)
+        {
+            return isUk ? $"Критерії: {list}." : $"Criteria: {list}.";
+        }
         return isUk
             ? $"Критерії: {list}. Найнижче оцінено: {weakest.Name}."
             : $"Criteria: {list}. Lowest mark: {weakest.Name}.";
