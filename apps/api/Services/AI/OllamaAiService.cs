@@ -50,8 +50,17 @@ public class OllamaAiService : IAiService
                         ?? Environment.GetEnvironmentVariable("OLLAMA_URL")
                         ?? "http://127.0.0.1:11434";
         _httpClient.BaseAddress = new Uri(ollamaUrl.TrimEnd('/') + "/");
-        _httpClient.Timeout = TimeSpan.FromSeconds(60);
+
+        // Each model call has its own limit: short replies 60 s; the reference answer and the explanation
+        // of the score may run to ~900 tokens, which a weak PC with a Lite model can't write in a minute.
+        _replyLimit = TimeSpan.FromSeconds(_config.GetValue("AI:ReplyTimeoutSeconds", 60.0));
+        _longReplyLimit = TimeSpan.FromSeconds(_config.GetValue("AI:LongReplyTimeoutSeconds", 180.0));
+        // Only a safety net above both limits.
+        _httpClient.Timeout = _longReplyLimit + TimeSpan.FromSeconds(30);
     }
+
+    private readonly TimeSpan _replyLimit;
+    private readonly TimeSpan _longReplyLimit;
 
     public async Task<string> GenerateFirstQuestionAsync(
         CreateInterviewDto dto,
@@ -416,8 +425,12 @@ public class OllamaAiService : IAiService
             ? $"Питання: {questionText}\nЕталон: {expected}"
             : $"Question: {questionText}\nReference: {expected}";
 
-        var (explanation, _) = await GenerateReplyAsync(systemPrompt, userPrompt, isUk, cancellationToken,
-            numPredict: 900, temperature: 0.3, maxSentences: 10, longForm: true);
+        var (explanation, timedOut) = await GenerateLongReplyAsync(systemPrompt, userPrompt, isUk, cancellationToken,
+            numPredict: 900, temperature: 0.3, maxSentences: 10);
+        if (timedOut)
+        {
+            return SlowModelOutcome(progress, totalQuestions, isUk);
+        }
 
         if (string.IsNullOrWhiteSpace(explanation))
         {
@@ -505,8 +518,13 @@ public class OllamaAiService : IAiService
                 : $"Question: {questionText}\nReference: {expected}\nCandidate answer: {userAnswer}\n" +
                   $"Score: {total} out of 100. {DescribeCriteria(criteria, false)}";
 
-            (comment, _) = await GenerateReplyAsync(systemPrompt, userPrompt, isUk, cancellationToken,
-                numPredict: 450, temperature: 0.3, maxSentences: 6, longForm: true);
+            bool timedOut;
+            (comment, timedOut) = await GenerateLongReplyAsync(systemPrompt, userPrompt, isUk, cancellationToken,
+                numPredict: 450, temperature: 0.3, maxSentences: 6);
+            if (timedOut)
+            {
+                return SlowModelOutcome(progress, totalQuestions, isUk);
+            }
 
             if (string.IsNullOrWhiteSpace(comment))
             {
@@ -543,6 +561,20 @@ public class OllamaAiService : IAiService
         >= 35 => isUk ? "частково правильно" : "partly right",
         _ => isUk ? "слабко" : "weak"
     };
+
+    /// <summary>
+    /// The model gave no long reply in time. A template would pass for a real explanation, so the candidate
+    /// is told the model is slow, and the button stays to ask again.
+    /// </summary>
+    private static AiTurnOutcome SlowModelOutcome(InterviewHarness.Progress progress, int totalQuestions, bool isUk)
+        => new(
+            Message: InterviewHarness.SlowModelReply(isUk),
+            AwaitingNextAction: true,
+            SuggestedActions: InterviewHarness.FollowUpActions(progress, totalQuestions),
+            AdvancesQuestion: false,
+            Emotion: "thinking",
+            ActionsSequence: ["Thinking"],
+            Kind: InterviewHarness.Kinds.Notice);
 
     /// <summary>What an explanation of the score has to say, by the score itself.</summary>
     private static string ExplainScoreTask(int total, bool isUk) => total switch
@@ -1373,34 +1405,76 @@ public class OllamaAiService : IAiService
         int numPredict,
         double temperature,
         int maxSentences = 3,
-        string field = "reply",
-        bool longForm = false)
+        string field = "reply")
+    {
+        var (reply, json, _) = await GenerateReplyCoreAsync(
+            systemPrompt, userPrompt, isUk, cancellationToken, numPredict, temperature, maxSentences, field, longForm: false);
+        return (reply, json);
+    }
+
+    /// <summary>
+    /// A long reply (reference answer, explanation of the score): paragraphs and code are kept, and the model
+    /// gets more time (<see cref="_longReplyLimit"/>). TimedOut says the model gave no reply in that time.
+    /// </summary>
+    private async Task<(string Reply, bool TimedOut)> GenerateLongReplyAsync(
+        string systemPrompt,
+        string userPrompt,
+        bool isUk,
+        CancellationToken cancellationToken,
+        int numPredict,
+        double temperature,
+        int maxSentences)
+    {
+        var (reply, _, timedOut) = await GenerateReplyCoreAsync(
+            systemPrompt, userPrompt, isUk, cancellationToken, numPredict, temperature, maxSentences, "reply", longForm: true);
+        return (reply, timedOut);
+    }
+
+    private async Task<(string Reply, JsonElement? Json, bool TimedOut)> GenerateReplyCoreAsync(
+        string systemPrompt,
+        string userPrompt,
+        bool isUk,
+        CancellationToken cancellationToken,
+        int numPredict,
+        double temperature,
+        int maxSentences,
+        string field,
+        bool longForm)
     {
         string Clean(JsonElement? reply) => longForm
             ? InterviewHarness.HumanizeLong(ExtractJsonString(reply, field), maxSentences)
             : InterviewHarness.Humanize(TrimIncompleteTrailingSentence(ExtractJsonString(reply, field)), maxSentences);
+        var limit = longForm ? _longReplyLimit : _replyLimit;
 
-        var json = await TryCallOllamaJsonAsync(systemPrompt, userPrompt, cancellationToken, numPredict, temperature);
+        var (json, timedOut) = await CallModelAsync(systemPrompt, userPrompt, cancellationToken, numPredict, temperature, limit);
+        if (timedOut)
+        {
+            return (string.Empty, null, true);
+        }
         var reply = Clean(json);
         if (longForm && reply.Length == 0)
         {
             // A long reply that came back empty (cut off, a failed call): one more try.
             DebugTraceLog.Add("AI Reply", "empty long reply -> asking the model again");
-            json = await TryCallOllamaJsonAsync(systemPrompt + (isUk
+            (json, timedOut) = await CallModelAsync(systemPrompt + (isUk
                 ? "\nЦитати бери тільки в лапки «», ніколи не в прямі лапки."
-                : "\nQuote only in single quotes, never in double quotes."), userPrompt, cancellationToken, numPredict, temperature);
+                : "\nQuote only in single quotes, never in double quotes."), userPrompt, cancellationToken, numPredict, temperature, limit);
+            if (timedOut)
+            {
+                return (string.Empty, null, true);
+            }
             reply = Clean(json);
         }
         if (!isUk || reply.Length == 0)
         {
-            return (reply, json);
+            return (reply, json, false);
         }
 
         InterviewHarness.FormalAddressStats.CountChecked();
         var informal = InterviewHarness.FindInformalUk(reply);
         if (informal.Count == 0)
         {
-            return (reply, json);
+            return (reply, json, false);
         }
 
         InterviewHarness.FormalAddressStats.CountRetried();
@@ -1408,16 +1482,20 @@ public class OllamaAiService : IAiService
         var stricter = systemPrompt +
             $"\nУ попередній спробі ти звернувся до кандидата на «ти» ({string.Join(", ", informal)}). Це помилка. " +
             "Напиши заново тільки на «ви»: ви, вас, вам, ваш, «розкажіть», «поясніть», «спробуйте».";
-        json = await TryCallOllamaJsonAsync(stricter, userPrompt, cancellationToken, numPredict, temperature);
+        (json, timedOut) = await CallModelAsync(stricter, userPrompt, cancellationToken, numPredict, temperature, limit);
+        if (timedOut)
+        {
+            return (string.Empty, null, true);
+        }
         reply = Clean(json);
         if (reply.Length > 0 && InterviewHarness.FindInformalUk(reply).Count == 0)
         {
-            return (reply, json);
+            return (reply, json, false);
         }
 
         InterviewHarness.FormalAddressStats.CountFellBack();
         DebugTraceLog.Add("AI Formal", "«ти» again -> template");
-        return (string.Empty, json);
+        return (string.Empty, json, false);
     }
 
     private async Task<JsonElement?> TryCallOllamaJsonAsync(
@@ -1426,6 +1504,44 @@ public class OllamaAiService : IAiService
         CancellationToken cancellationToken,
         int numPredict = 200,
         double temperature = 0.2)
+        => (await CallModelAsync(systemPrompt, userPrompt, cancellationToken, numPredict, temperature, _replyLimit)).Json;
+
+    /// <summary>One call to the model with its own time limit; TimedOut says the limit ran out.</summary>
+    private async Task<(JsonElement? Json, bool TimedOut)> CallModelAsync(
+        string systemPrompt,
+        string userPrompt,
+        CancellationToken cancellationToken,
+        int numPredict,
+        double temperature,
+        TimeSpan limit)
+    {
+        using var timer = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timer.CancelAfter(limit);
+        JsonElement? json = null;
+        try
+        {
+            json = await CallModelOnceAsync(systemPrompt, userPrompt, timer.Token, numPredict, temperature);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            // The time limit ran out; reported below.
+        }
+
+        if (timer.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogWarning("The model gave no reply in {Seconds} s.", limit.TotalSeconds);
+            DebugTraceLog.Add("AI Timeout", $"no reply in {limit.TotalSeconds:0} s");
+            return (null, true);
+        }
+        return (json, false);
+    }
+
+    private async Task<JsonElement?> CallModelOnceAsync(
+        string systemPrompt,
+        string userPrompt,
+        CancellationToken cancellationToken,
+        int numPredict,
+        double temperature)
     {
         if (_aiMode is { IsCloud: true })
         {

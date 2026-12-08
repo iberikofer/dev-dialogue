@@ -23,7 +23,14 @@ public static class InterviewHarness
         public const string Retry = "retry";                  // answer not accepted, asks again
         public const string Reference = "reference";          // reference answer in plain words
         public const string Explanation = "explanation";      // why the answer got its score
+        public const string Notice = "notice";                // a note that changes nothing, e.g. the model was too slow
     }
+
+    /// <summary>Shown when the model gave no reply in time; the button stays, so the candidate can ask again.</summary>
+    public static string SlowModelReply(bool isUk)
+        => isUk
+            ? "Модель відповідає довго. Спробуйте ще раз."
+            : "The model is taking too long to reply. Please try again.";
 
     public static class Actions
     {

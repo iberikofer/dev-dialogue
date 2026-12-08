@@ -202,6 +202,43 @@ public class InterviewFlowTests
     }
 
     [Fact]
+    public async Task SlowLongReply_SaysTheModelIsSlow_AndKeepsTheButton()
+    {
+        using var host = new InterviewTestHost(longReplyTimeoutSeconds: 0.3);
+        var start = await host.Start();
+        await host.Answer(start.InterviewId, Intro);
+        await host.Answer(start.InterviewId,
+            "useEffect запускається після рендеру, а функція cleanup прибирає підписки перед наступним запуском.");
+        host.Ollama.LongReplyDelay = TimeSpan.FromSeconds(5);
+
+        var slow = await host.Act(start.InterviewId, "explain_reference");
+
+        Assert.Equal(InterviewHarness.SlowModelReply(true), slow.Message);
+        Assert.Contains("explain_reference", slow.SuggestedActions!);
+
+        host.Ollama.LongReplyDelay = TimeSpan.Zero;
+        var reference = await host.Act(start.InterviewId, "explain_reference");
+
+        Assert.Equal(host.Ollama.Reply, reference.Message);
+        Assert.DoesNotContain("explain_reference", reference.SuggestedActions!);
+    }
+
+    [Fact]
+    public async Task LongReply_GetsMoreTimeThanAShortOne()
+    {
+        using var host = new InterviewTestHost(longReplyTimeoutSeconds: 5, replyTimeoutSeconds: 0.3);
+        var start = await host.Start();
+        await host.Answer(start.InterviewId, Intro);
+        await host.Answer(start.InterviewId,
+            "useEffect запускається після рендеру, а функція cleanup прибирає підписки перед наступним запуском.");
+        host.Ollama.LongReplyDelay = TimeSpan.FromSeconds(1);
+
+        var explanation = await host.Act(start.InterviewId, "explain_answer");
+
+        Assert.Equal(host.Ollama.Reply, explanation.Message);
+    }
+
+    [Fact]
     public async Task Gibberish_AsksAgain_WithoutCountingAnAnswer()
     {
         using var host = new InterviewTestHost();

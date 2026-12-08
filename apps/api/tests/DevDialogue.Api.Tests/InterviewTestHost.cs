@@ -28,6 +28,8 @@ public sealed class FakeOllamaHandler : HttpMessageHandler
     public string? ReplyWhenAskedForVy { get; set; }
     /// <summary>The first long reply (reference, explanation) comes back cut off, as invalid JSON.</summary>
     public bool BreakFirstLongReply { get; set; }
+    /// <summary>How long a long reply (reference, explanation) takes; the request may be cancelled meanwhile.</summary>
+    public TimeSpan LongReplyDelay { get; set; } = TimeSpan.Zero;
     public List<string> SystemPrompts { get; } = new();
     /// <summary>Every request sent to the model: system prompt and user prompt.</summary>
     public List<(string System, string User)> Requests { get; } = new();
@@ -37,6 +39,10 @@ public sealed class FakeOllamaHandler : HttpMessageHandler
         var body = await request.Content!.ReadAsStringAsync(cancellationToken);
         using var doc = JsonDocument.Parse(body);
         var system = doc.RootElement.GetProperty("messages")[0].GetProperty("content").GetString() ?? string.Empty;
+        if (LongReplyDelay > TimeSpan.Zero && system.Contains("Абзаци розділяй", StringComparison.Ordinal))
+        {
+            await Task.Delay(LongReplyDelay, cancellationToken);
+        }
         SystemPrompts.Add(system);
         Requests.Add((system, doc.RootElement.GetProperty("messages")[1].GetProperty("content").GetString() ?? string.Empty));
 
@@ -90,7 +96,9 @@ public sealed class InterviewTestHost : IDisposable
 
     /// <param name="liveOllamaUrl">Talk to a real Ollama at this address instead of the fake one.</param>
     /// <param name="liveClient">A new HttpClient for the real Ollama (for example with a time limit per request); the service sets its address, so it cannot be shared.</param>
-    public InterviewTestHost(int technicalQuestions = 5, string? liveOllamaUrl = null, HttpClient? liveClient = null)
+    /// <param name="longReplyTimeoutSeconds">Time limit for a long reply (the service's default is 180 s).</param>
+    public InterviewTestHost(int technicalQuestions = 5, string? liveOllamaUrl = null, HttpClient? liveClient = null,
+        double? longReplyTimeoutSeconds = null, double? replyTimeoutSeconds = null)
     {
         _config = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
@@ -98,7 +106,9 @@ public sealed class InterviewTestHost : IDisposable
                 ["AI:Provider"] = "Ollama",
                 ["AI:OllamaUrl"] = liveOllamaUrl ?? "http://fake-ollama",
                 ["AI:OllamaModel"] = liveOllamaUrl == null ? "fake" : "gemma4:e4b",
-                ["Interview:TechnicalQuestions"] = technicalQuestions.ToString()
+                ["Interview:TechnicalQuestions"] = technicalQuestions.ToString(),
+                ["AI:LongReplyTimeoutSeconds"] = longReplyTimeoutSeconds?.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["AI:ReplyTimeoutSeconds"] = replyTimeoutSeconds?.ToString(System.Globalization.CultureInfo.InvariantCulture)
             })
             .Build();
 
