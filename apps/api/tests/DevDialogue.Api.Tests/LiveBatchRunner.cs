@@ -19,6 +19,52 @@ public class LiveBatchRunner(ITestOutputHelper output)
     private static readonly string[] Directions = ["frontend", "backend", "devops", "qa", "pm"];
     private static readonly string[] Levels = ["junior", "middle", "senior"];
     private static readonly string[] Personas = ["strong", "medium", "weak", "offtopic", "oneword", "idk", "garbage"];
+    private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(
+        int.TryParse(Environment.GetEnvironmentVariable("DD_LIVE_BATCH_TIMEOUT"), out var t) ? t : 120);
+    private const int RequestAttempts = 2;
+
+    private string? _progressFile;
+    private readonly object _logLock = new();
+
+    private DateTime _lastUnload = DateTime.MinValue;
+
+    /// <summary>
+    /// A hung Ollama runner hangs the retry too. Unloading the model (like 'ollama stop') makes Ollama
+    /// start a fresh runner on the next request. At most once a minute: requests running in parallel time out together.
+    /// </summary>
+    private async Task UnloadModel()
+    {
+        lock (_logLock)
+        {
+            if (DateTime.Now - _lastUnload < TimeSpan.FromMinutes(1)) return;
+            _lastUnload = DateTime.Now;
+        }
+        Log("unloading the model so Ollama starts a fresh runner");
+        try
+        {
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+            using var response = await http.PostAsJsonAsync(OllamaUrl + "/api/generate", new { model = "gemma4:e4b", keep_alive = 0 });
+            Log($"model unloaded: {(int)response.StatusCode}");
+        }
+        catch (Exception ex)
+        {
+            Log($"model unload failed: {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    /// <summary>Writes a line with the time to the test output and, during a run, at once to _progress.log.</summary>
+    private void Log(string line)
+    {
+        line = $"{DateTime.Now:HH:mm:ss} {line}";
+        lock (_logLock)
+        {
+            output.WriteLine(line);
+            if (_progressFile != null)
+            {
+                File.AppendAllText(_progressFile, line + Environment.NewLine);
+            }
+        }
+    }
 
     [Fact]
     public async Task RunBatch()
@@ -36,30 +82,49 @@ public class LiveBatchRunner(ITestOutputHelper output)
         Directory.CreateDirectory(outDir);
 
         var parallel = int.TryParse(Environment.GetEnvironmentVariable("DD_LIVE_BATCH_PARALLEL"), out var pl) ? pl : 3;
-        using var candidateHttp = new HttpClient { BaseAddress = new Uri(OllamaUrl + "/"), Timeout = TimeSpan.FromMinutes(5) };
+        var keepExisting = Environment.GetEnvironmentVariable("DD_LIVE_BATCH_KEEP_EXISTING") == "1";
+        // DD_LIVE_BATCH_ONLY=4,5,6 runs only these interviews of the batch (1-based), to recheck a few cases.
+        var only = (Environment.GetEnvironmentVariable("DD_LIVE_BATCH_ONLY") ?? "")
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(int.Parse).ToHashSet();
+        _progressFile = Path.Combine(outDir, "_progress.log");
+        Log($"run: {count} interviews, {parallel} at a time, model request limit {RequestTimeout.TotalSeconds:0} s x {RequestAttempts}");
+        // Every request to the model (interviewer, candidate) gets a time limit and one more try.
+        using var candidateHttp = TimeoutRetryHandler.CreateClient(RequestTimeout, RequestAttempts, Log, new Uri(OllamaUrl + "/"), UnloadModel);
         var results = new System.Collections.Concurrent.ConcurrentBag<InterviewRun>();
 
-        await Parallel.ForEachAsync(Enumerable.Range(0, count), new ParallelOptions { MaxDegreeOfParallelism = parallel }, async (i, _) =>
+        await Parallel.ForEachAsync(Enumerable.Range(0, count).Where(i => only.Count == 0 || only.Contains(i + 1)), new ParallelOptions { MaxDegreeOfParallelism = parallel }, async (i, _) =>
         {
             var scenario = new Scenario(
                 Index: i + 1,
                 Direction: Directions[i % Directions.Length],
-                Level: Levels[(i / 2 + i) % Levels.Length],
+                // Shifts by one level every 7 interviews, so each persona meets two levels and both languages.
+                Level: Levels[(i / Personas.Length + i) % Levels.Length],
                 Language: i % 2 == 0 ? "uk" : "en",
                 Adaptive: (i / 2) % 2 == 1,
                 Persona: Personas[i % Personas.Length]);
             var candidate = new Candidate(candidateHttp, scenario, new Random(seed * 1000 + i));
-            output.WriteLine($"{scenario.Index:00} {scenario.Name}: started {DateTime.Now:HH:mm:ss}");
+            var done = Path.Combine(outDir, new InterviewRun(scenario).FileName);
+            if (keepExisting && File.Exists(done))
+            {
+                // Finished in an earlier, stopped run: reuse it.
+                results.Add(InterviewRun.Parse(done));
+                Log($"{scenario.Index:00} {scenario.Name}: kept from an earlier run");
+                return;
+            }
+            Log($"{scenario.Index:00} {scenario.Name}: started");
             try
             {
-                var run = await RunInterview(scenario, candidate);
+                // A client of its own for each interview: the interviewer service sets its address.
+                using var modelHttp = TimeoutRetryHandler.CreateClient(RequestTimeout, RequestAttempts, Log, beforeRetry: UnloadModel);
+                var run = await RunInterview(scenario, candidate, modelHttp);
                 results.Add(run);
                 await File.WriteAllTextAsync(Path.Combine(outDir, run.FileName), run.ToMarkdown(), Encoding.UTF8);
-                output.WriteLine($"{scenario.Index:00} {scenario.Name}: final {run.FinalScore?.ToString() ?? "-"}");
+                Log($"{scenario.Index:00} {scenario.Name}: final {run.FinalScore?.ToString() ?? "-"}");
             }
             catch (Exception ex)
             {
-                output.WriteLine($"{scenario.Index:00} {scenario.Name}: FAILED {ex.GetType().Name}: {ex.Message}");
+                Log($"{scenario.Index:00} {scenario.Name}: FAILED {ex.GetType().Name}: {ex.Message}");
             }
         });
 
@@ -99,9 +164,13 @@ public class LiveBatchRunner(ITestOutputHelper output)
     /// </summary>
     private async Task WriteJudgeReport(List<InterviewRun> runs, string outDir)
     {
-        using var http = new HttpClient { BaseAddress = new Uri(OllamaUrl + "/"), Timeout = TimeSpan.FromMinutes(5) };
+        using var http = TimeoutRetryHandler.CreateClient(RequestTimeout, RequestAttempts, Log, new Uri(OllamaUrl + "/"), UnloadModel);
+        Log("judge: started");
         var rows = new List<(string File, string Label, int? Score, JsonElement Verdict, string Text)>();
-        foreach (var run in runs)
+        // DD_LIVE_BATCH_JUDGE_EVERY=2 judges every second interview (01, 03, ...) to save time.
+        var every = int.TryParse(Environment.GetEnvironmentVariable("DD_LIVE_BATCH_JUDGE_EVERY"), out var e) && e > 1 ? e : 1;
+        var judged = runs.Where(r => (r.Scenario.Index - 1) % every == 0).ToList();
+        foreach (var run in judged)
         {
             for (var i = 0; i < run.Turns.Count; i++)
             {
@@ -123,7 +192,8 @@ public class LiveBatchRunner(ITestOutputHelper output)
         static string Reason(JsonElement v) => v.TryGetProperty("reason", out var r) ? r.ToString() : "";
         var refs = rows.Where(r => r.Label == "reference").ToList();
         var exps = rows.Where(r => r.Label == "explanation").ToList();
-        var sb = new StringBuilder("# Judge (same local model, so read the flagged replies yourself)\n\n");
+        var sb = new StringBuilder("# Judge (same local model, so read the flagged replies yourself)\n\n" +
+                                   $"Interviews judged: {string.Join(", ", judged.Select(r => r.Scenario.Index.ToString("00")))}\n\n");
         sb.AppendLine($"## Reference answers: {refs.Count}\n");
         foreach (var key in new[] { "what", "how", "when", "mistake", "complete" })
         {
@@ -207,9 +277,9 @@ public class LiveBatchRunner(ITestOutputHelper output)
         output.WriteLine(report.Split("\n## ")[0]);
     }
 
-    private static async Task<InterviewRun> RunInterview(Scenario sc, Candidate candidate)
+    private static async Task<InterviewRun> RunInterview(Scenario sc, Candidate candidate, HttpClient modelHttp)
     {
-        using var host = new InterviewTestHost(technicalQuestions: 5, liveOllamaUrl: OllamaUrl);
+        using var host = new InterviewTestHost(technicalQuestions: 5, liveOllamaUrl: OllamaUrl, liveClient: modelHttp);
         if (sc.Adaptive)
         {
             var (known, unknown) = ProfileSkills(sc.Direction);
@@ -558,7 +628,7 @@ public class LiveBatchRunner(ITestOutputHelper output)
                     var hasCode = t.Text.Contains("```");
                     var speech = CodeBlock.Replace(t.Text, " ");
                     var low = speech.ToLowerInvariant();
-                    var (minSentences, maxSentences) = SentenceRange(t.Label);
+                    var (minSentences, maxSentences) = SentenceRange(t.Label, t.Score);
                     if (hasCode && minSentences == 0) Flag("code in a short reply");
 
                     if (StockPhrases.Any(p => Regex.IsMatch(low, $@"(?<!\p{{L}}){Regex.Escape(p)}(?!\p{{L}})"))) Flag("stock phrase");
@@ -575,7 +645,7 @@ public class LiveBatchRunner(ITestOutputHelper output)
                     // An explanation of a low score may name what was right; that is not praise.
                     if (t.Score is < 50 && t.Label != "explanation" && Praise.Any(p => Regex.IsMatch(low, $@"(?<!\p{{L}}){Regex.Escape(p)}"))) Flag($"praise on weak answer ({t.Score})");
                     if (t.Label == "retry" && Regex.IsMatch(low, "знову|again and again|once again")) Flag("retry says 'again'");
-                    if (t.Score.HasValue && Regex.IsMatch(low, @"спробуйте ще|спробуйте написати|напишіть ще|try again|write .* again|answer again"))
+                    if (t.Score.HasValue && Regex.IsMatch(low, @"спробуйте ще|спробуйте написати|спробуйте пояснити|спробуйте розкрити|напишіть ще|try again|another shot|another go|write .* again|answer again"))
                         Flag("asks to retry after scoring");
                     if (WordCount(t.Text) < 3 || Regex.IsMatch(t.Text.Trim(), @"[,:;—–-]$")) Flag("fragment");
                     if (t.Label == "retry" && Regex.Matches(low, @"спробуйте|розкажіть|поясніть|напишіть|try|explain|write|tell me").Count >= 3)
@@ -609,8 +679,10 @@ public class LiveBatchRunner(ITestOutputHelper output)
         private static readonly Regex CodeBlock = new(@"```[\s\S]*?(```|$)");
 
         /// <summary>How many sentences a reply of this kind may have: the reference answer and the score explanation are longer.</summary>
-        private static (int Min, int Max) SentenceRange(string label) => label switch
+        /// <remarks>An answer scored next to nothing (nonsense, "I don't know") has little to explain: 2-3 sentences.</remarks>
+        private static (int Min, int Max) SentenceRange(string label, int? score) => label switch
         {
+            "explanation" when score <= 15 => (2, 3),
             "reference" => (5, 10),
             "explanation" => (3, 6),
             "report summary" => (0, 4),

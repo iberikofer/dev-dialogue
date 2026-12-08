@@ -89,7 +89,8 @@ public sealed class InterviewTestHost : IDisposable
     private readonly OllamaAiService _ai;
 
     /// <param name="liveOllamaUrl">Talk to a real Ollama at this address instead of the fake one.</param>
-    public InterviewTestHost(int technicalQuestions = 5, string? liveOllamaUrl = null)
+    /// <param name="liveClient">A new HttpClient for the real Ollama (for example with a time limit per request); the service sets its address, so it cannot be shared.</param>
+    public InterviewTestHost(int technicalQuestions = 5, string? liveOllamaUrl = null, HttpClient? liveClient = null)
     {
         _config = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
@@ -117,12 +118,17 @@ public sealed class InterviewTestHost : IDisposable
         _profilePath = Path.Combine(Path.GetTempPath(), $"dd-profile-{Guid.NewGuid()}.json");
         Profile = new UserProfileService(mode, _config, NullLogger<UserProfileService>.Instance, _profilePath);
         _ai = new OllamaAiService(
-            liveOllamaUrl == null ? new HttpClient(Ollama) : new HttpClient(),
+            liveOllamaUrl == null ? new HttpClient(Ollama) : liveClient ?? new HttpClient(),
             _config,
             Services.GetRequiredService<IServiceScopeFactory>(),
             NullLogger<OllamaAiService>.Instance,
             mode,
             Profile);
+        if (liveClient != null)
+        {
+            // The service sets a 60 s limit on its client; the given client has its own limit per request and a retry.
+            liveClient.Timeout = Timeout.InfiniteTimeSpan;
+        }
     }
 
     public void EnableAdaptiveProfile(List<string> known, List<string> unknown, string level = "junior")
