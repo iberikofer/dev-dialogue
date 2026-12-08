@@ -222,17 +222,21 @@ AppPage {
                     chatVM.sendAnswer(text)
                 } else {
                     const low = text.toLowerCase()
-                    if (low.indexOf("наступн") >= 0 || low.indexOf("next") >= 0 ||
-                            low.indexOf("далі") >= 0 || low.indexOf("продовж") >= 0) {
+                    if (chatVM.hasSuggestedAction("finish") && (low.indexOf("заверш") >= 0 ||
+                            low.indexOf("finish") >= 0 || low.indexOf("кінець") >= 0)) {
+                        chatVM.triggerFollowUpAction("finish")
+                    } else if (chatVM.hasSuggestedAction("next_question") && (low.indexOf("наступн") >= 0 ||
+                            low.indexOf("next") >= 0 || low.indexOf("далі") >= 0 || low.indexOf("продовж") >= 0)) {
                         chatVM.triggerFollowUpAction("next_question")
-                    } else if (low.indexOf("еталон") >= 0 || low.indexOf("reference") >= 0) {
+                    } else if (chatVM.hasSuggestedAction("explain_reference") && (low.indexOf("еталон") >= 0 || low.indexOf("reference") >= 0)) {
                         chatVM.triggerFollowUpAction("explain_reference")
-                    } else if (low.indexOf("бал") >= 0 || low.indexOf("відповід") >= 0 || low.indexOf("explain") >= 0) {
+                    } else if (chatVM.hasSuggestedAction("explain_answer") && (low.indexOf("бал") >= 0 || low.indexOf("відповід") >= 0 || low.indexOf("explain") >= 0)) {
                         chatVM.triggerFollowUpAction("explain_answer")
-                    } else {
+                    } else if (chatVM.hasSuggestedAction("next_question")) {
                         // Also move to next question or let user inspect what was recognized
                         chatVM.triggerFollowUpAction("next_question")
                     }
+                    // After the last answer anything else waits for the Finish button.
                 }
             } else {
                 input.text = text
@@ -343,11 +347,17 @@ AppPage {
                     }
 
                     MonoText {
+                        // The server reports the question number; a demo session counts answers itself.
+                        readonly property int number: chatVM.questionNumber >= 0
+                            ? chatVM.questionNumber
+                            : Math.min(chatVM.totalQuestions, chatVM.candidateAnswersCount + (chatVM.awaitingNextAction ? 0 : 1))
                         Layout.fillWidth: true
                         caps: true
-                        text: chatVM.sessionLanguage === "uk"
-                            ? "Чат · Питання %1/5".arg(Math.min(5, chatVM.candidateAnswersCount + (chatVM.awaitingNextAction ? 0 : 1)))
-                            : qsTr("Chat · Q %1/5").arg(Math.min(5, chatVM.candidateAnswersCount + (chatVM.awaitingNextAction ? 0 : 1)))
+                        text: number === 0
+                            ? (chatVM.sessionLanguage === "uk" ? "Чат · Знайомство" : qsTr("Chat · Intro"))
+                            : (chatVM.sessionLanguage === "uk"
+                                ? "Чат · Питання %1/%2".arg(number).arg(chatVM.totalQuestions)
+                                : qsTr("Chat · Q %1/%2").arg(number).arg(chatVM.totalQuestions))
                         color: Theme.zinc200
                         font.pixelSize: Typography.xs
                         font.weight: Typography.semibold
@@ -603,6 +613,83 @@ AppPage {
                     }
                 }
 
+                // Score of the last answer: numbers live here, not in the interviewer's words.
+                Rectangle {
+                    id: scoreCard
+                    visible: chatVM.awaitingNextAction && chatVM.lastScore >= 0
+                    Layout.fillWidth: true
+                    implicitHeight: scoreCol.implicitHeight + 20
+                    Layout.preferredHeight: scoreCol.implicitHeight + 20
+                    radius: Theme.radiusMd
+                    color: Theme.surfaceCard
+                    border.width: 1
+                    border.color: Theme.borderGlass
+
+                    function toneColor(value) {
+                        return value >= 75 ? Theme.emerald400 : (value >= 50 ? Theme.amber400 : Theme.rose400)
+                    }
+
+                    ColumnLayout {
+                        id: scoreCol
+                        anchors.fill: parent
+                        anchors.margins: 10
+                        spacing: 6
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            MonoText {
+                                Layout.fillWidth: true
+                                caps: true
+                                text: chatVM.sessionLanguage === "uk" ? "Оцінка відповіді" : qsTr("Answer score")
+                                color: Theme.zinc400
+                                font.pixelSize: Typography.tiny
+                            }
+                            MonoText {
+                                text: chatVM.lastScore + "/100"
+                                color: scoreCard.toneColor(chatVM.lastScore)
+                                font.pixelSize: Typography.sm
+                                font.weight: Typography.semibold
+                            }
+                        }
+
+                        Repeater {
+                            model: chatVM.lastCriteria
+                            RowLayout {
+                                id: criterionRow
+                                required property var modelData
+                                Layout.fillWidth: true
+                                spacing: 8
+                                Text {
+                                    Layout.preferredWidth: 96
+                                    text: criterionRow.modelData.name
+                                    color: Theme.zinc300
+                                    font.pixelSize: Typography.tiny
+                                    elide: Text.ElideRight
+                                }
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    implicitHeight: 4
+                                    radius: 2
+                                    color: Theme.alpha(Theme.zinc700, 0.6)
+                                    Rectangle {
+                                        width: parent.width * Math.max(0, Math.min(100, criterionRow.modelData.score)) / 100
+                                        height: parent.height
+                                        radius: 2
+                                        color: scoreCard.toneColor(criterionRow.modelData.score)
+                                    }
+                                }
+                                MonoText {
+                                    Layout.preferredWidth: 26
+                                    horizontalAlignment: Text.AlignRight
+                                    text: criterionRow.modelData.score
+                                    color: Theme.zinc300
+                                    font.pixelSize: Typography.tiny
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // Post-Answer AI Reactions & Next Question
                 Rectangle {
                     id: actionCard
@@ -676,6 +763,23 @@ AppPage {
                             implicitHeight: 38
                             enabled: !chatVM.isBusy && !chatVM.isCompleting
                             onClicked: chatVM.triggerFollowUpAction("next_question")
+                        }
+
+                        // After the last answer: just finish, the interviewer does not say goodbye.
+                        TactileButton {
+                            visible: chatVM.suggestedActions.indexOf("finish") >= 0
+                            Layout.fillWidth: true
+                            variant: "success"
+                            text: chatVM.isCompleting
+                                ? (actionCard.ukSession ? "Формуємо звіт..." : qsTr("Generating..."))
+                                : (actionCard.ukSession ? "Завершити" : qsTr("Finish"))
+                            iconLeft: chatVM.isCompleting ? "" : "circle-check-big"
+                            busy: chatVM.isCompleting
+                            iconSize: 14
+                            fontSize: Typography.xs
+                            implicitHeight: 38
+                            enabled: !chatVM.isBusy && !chatVM.isCompleting
+                            onClicked: chatVM.triggerFollowUpAction("finish")
                         }
                     }
                 }

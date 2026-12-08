@@ -595,6 +595,182 @@ TEST_F(ViewModelTest, ChatANewSessionDiscardsThePreviousTranscript) {
     EXPECT_EQ(chat.interviewId().toStdString(), "session-b");
 }
 
+TEST_F(ViewModelTest, ChatFollowsTheServerQuestionFlow) {
+    serve([](const Request& request) {
+        const nlohmann::json body = nlohmann::json::parse(request.body.toStdString());
+        const std::string action = body.contains("action") ? body.at("action").get<std::string>() : "";
+        const std::string content = body.value("content", "");
+        models::SendMessageResponse resp;
+        resp.totalQuestions = 5;
+        if (action == "next_question") {
+            resp.message = "Second question?";
+            resp.questionNumber = 2;
+            resp.answeredQuestions = 1;
+        } else if (content == "I am a frontend developer.") {
+            // Intro: a short reaction and the first question, no score.
+            resp.message = "Got it.\n\nFirst question?";
+            resp.questionNumber = 1;
+            resp.answeredQuestions = 0;
+        } else {
+            resp.message = "Partly right.";
+            resp.awaitingNextAction = true;
+            resp.lastScore = 64;
+            resp.criteriaBreakdown = {{"Accuracy", 70, 0.45}, {"Completeness", 60, 0.25},
+                                      {"Terminology", 65, 0.15}, {"Clarity", 55, 0.15}};
+            resp.suggestedActions = {"explain_reference", "explain_answer", "next_question"};
+            resp.questionNumber = 1;
+            resp.answeredQuestions = 1;
+        }
+        return jsonResponse(200, resp);
+    });
+
+    NavigationViewModel navigation;
+    ChatViewModel chat(interviewService, &navigation);
+    chat.beginSession("interview-5", "frontend", "junior", "en", "Hi, tell me about yourself?", false, 5);
+    EXPECT_EQ(chat.questionNumber(), 0);
+    EXPECT_EQ(chat.totalQuestions(), 5);
+
+    QString lastEmotion;
+    QObject::connect(&chat, &ChatViewModel::avatarReactRequested, &chat,
+                     [&](const QString& emotion, const QStringList&, const QJsonArray&) { lastEmotion = emotion; });
+
+    chat.sendAnswer("I am a frontend developer.");
+    // The interviewer thinks while the server answers.
+    EXPECT_EQ(lastEmotion, QString("thinking"));
+    ASSERT_TRUE(waitUntil([&]() { return !chat.isBusy(); }));
+    EXPECT_EQ(chat.questionNumber(), 1);
+    EXPECT_EQ(chat.candidateAnswersCount(), 0); // the intro is not an answer
+    EXPECT_EQ(chat.lastScore(), -1);
+
+    chat.sendAnswer("A closure keeps its scope.");
+    ASSERT_TRUE(waitUntil([&]() { return !chat.isBusy(); }));
+    EXPECT_EQ(chat.candidateAnswersCount(), 1);
+    EXPECT_EQ(chat.lastScore(), 64);
+    ASSERT_EQ(chat.lastCriteria().size(), 4);
+    EXPECT_EQ(chat.lastCriteria().at(0).toMap().value("name").toString(), QString("Accuracy"));
+    EXPECT_EQ(chat.lastCriteria().at(3).toMap().value("score").toInt(), 55);
+
+    chat.triggerFollowUpAction("next_question");
+    ASSERT_TRUE(waitUntil([&]() { return !chat.isBusy(); }));
+    EXPECT_EQ(chat.questionNumber(), 2);
+    EXPECT_EQ(chat.lastScore(), -1);
+    EXPECT_TRUE(chat.lastCriteria().isEmpty());
+}
+
+TEST_F(ViewModelTest, ChatFinishActionCompletesWithoutAClosingSpeech) {
+    serve([](const Request& request) {
+        if (request.path.endsWith("/complete")) {
+            models::CompleteInterviewResponse done;
+            done.score = 72;
+            return jsonResponse(200, done);
+        }
+        models::SendMessageResponse resp;
+        resp.message = "Right.";
+        resp.awaitingNextAction = true;
+        resp.lastScore = 80;
+        resp.suggestedActions = {"explain_answer", "finish"};
+        resp.questionNumber = 5;
+        resp.totalQuestions = 5;
+        resp.answeredQuestions = 5;
+        return jsonResponse(200, resp);
+    });
+
+    NavigationViewModel navigation;
+    ChatViewModel chat(interviewService, &navigation);
+    chat.beginSession("interview-8", "frontend", "junior", "en", "Last question?", false, 5);
+    chat.sendAnswer("Final answer.");
+    ASSERT_TRUE(waitUntil([&]() { return !chat.isBusy(); }));
+    ASSERT_TRUE(chat.hasSuggestedAction("finish"));
+
+    int score = -100;
+    QObject::connect(&chat, &ChatViewModel::interviewCompletedWithScore, &chat,
+                     [&](const QString&, const QString&, const QString&, int s) { score = s; });
+    const int rowsBefore = chat.messagesModel()->rowCount();
+
+    chat.triggerFollowUpAction("finish");
+    ASSERT_TRUE(waitUntil([&]() { return score != -100; }));
+
+    EXPECT_EQ(score, 72);
+    EXPECT_EQ(chat.messagesModel()->rowCount(), rowsBefore); // nothing said, nothing asked
+    EXPECT_EQ(navigation.currentViewIndex(), NavigationViewModel::Report);
+    EXPECT_EQ(requests.last().toStdString(), "POST /api/interviews/interview-8/complete");
+}
+
+TEST_F(ViewModelTest, ChatStaysInTheRoomWhenSavingTheResultFails) {
+    serve([](const Request&) { return jsonResponse(500, {{"message", "database is locked"}}); });
+
+    NavigationViewModel navigation;
+    ChatViewModel chat(interviewService, &navigation);
+    chat.beginSession("interview-9", "frontend", "junior", "uk", "Питання?", false, 5);
+
+    bool completed = false;
+    QObject::connect(&chat, &ChatViewModel::interviewCompleted, &chat, [&]() { completed = true; });
+
+    chat.completeInterview();
+    ASSERT_TRUE(waitUntil([&]() { return !chat.isCompleting(); }));
+
+    EXPECT_FALSE(completed);
+    EXPECT_TRUE(chat.hasActiveSession());
+    EXPECT_NE(navigation.currentViewIndex(), NavigationViewModel::Report);
+    EXPECT_TRUE(chat.errorMessage().contains("database is locked"));
+}
+
+TEST_F(ViewModelTest, ChatResumesServerProgressAndButtons) {
+    serve([](const Request&) {
+        models::InterviewDetail detail;
+        detail.id = "interview-3";
+        detail.language = models::InterviewLanguage::Uk;
+        detail.transcript = {
+            {"assistant", "Hi, tell me about yourself?", "2026-12-01T10:00:00Z"},
+            {"user", "I am a developer.", "2026-12-01T10:00:10Z"},
+            {"assistant", "Got it.", "2026-12-01T10:00:12Z"},
+            {"assistant", "First question?", "2026-12-01T10:00:12Z"},
+            {"user", "My answer.", "2026-12-01T10:01:00Z"},
+            {"assistant", "Partly right.", "2026-12-01T10:01:05Z"},
+        };
+        detail.questionNumber = 1;
+        detail.totalQuestions = 5;
+        detail.answeredQuestions = 1;
+        detail.awaitingNextAction = true;
+        detail.suggestedActions = {"explain_reference", "explain_answer", "next_question"};
+        return jsonResponse(200, detail);
+    });
+
+    NavigationViewModel navigation;
+    ChatViewModel chat(interviewService, &navigation);
+    chat.openSession("interview-3");
+    ASSERT_TRUE(waitUntil([&]() { return chat.messagesModel()->rowCount() == 6; }));
+
+    // Two user messages, but only one of them answered a question.
+    EXPECT_EQ(chat.candidateAnswersCount(), 1);
+    EXPECT_EQ(chat.questionNumber(), 1);
+    EXPECT_EQ(chat.totalQuestions(), 5);
+    EXPECT_TRUE(chat.awaitingNextAction());
+    EXPECT_EQ(chat.suggestedActions().size(), 3);
+}
+
+TEST_F(ViewModelTest, ChatWithoutServerProgressKeepsCountingItself) {
+    // The demo API sends no progress: the chat counts answers as before.
+    serve([](const Request&) {
+        models::SendMessageResponse resp;
+        resp.message = "Next question?";
+        resp.questionCount = 2;
+        return jsonResponse(200, resp);
+    });
+
+    NavigationViewModel navigation;
+    ChatViewModel chat(interviewService, &navigation);
+    chat.beginSession("interview-4", "frontend", "junior", "en", "First question?", false);
+    EXPECT_EQ(chat.questionNumber(), -1);
+
+    chat.sendAnswer("An answer.");
+    ASSERT_TRUE(waitUntil([&]() { return !chat.isBusy(); }));
+
+    EXPECT_EQ(chat.questionNumber(), -1);
+    EXPECT_EQ(chat.totalQuestions(), 5);
+    EXPECT_EQ(chat.candidateAnswersCount(), 0); // not scored, so the old rule takes it back
+}
+
 // ===========================================================================
 // ReportViewModel
 // ===========================================================================

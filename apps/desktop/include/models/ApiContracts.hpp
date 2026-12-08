@@ -155,11 +155,18 @@ struct InterviewSummary {
     int questionCount{0};
     std::string createdAt;
     std::string updatedAt;
+    bool adaptiveMode{false};
 };
 
 struct InterviewDetail : public InterviewSummary {
     std::vector<InterviewMessage> transcript;
     std::optional<InterviewFeedbackReport> feedback;
+    // Progress of a server-run session; empty when the server does not track it.
+    std::optional<int> questionNumber;
+    std::optional<int> totalQuestions;
+    std::optional<int> answeredQuestions;
+    bool awaitingNextAction{false};
+    std::vector<std::string> suggestedActions;
 };
 
 struct CreateInterviewRequest {
@@ -179,12 +186,20 @@ struct CreateInterviewResponse {
     std::string emotion{"smile"};
     std::vector<std::string> actionsSequence;
     std::vector<AvatarUiCommand> uiCommands;
+    // Set when the server runs the question flow (intro, then N questions).
+    std::optional<int> totalQuestions;
 };
 
 struct SendMessageRequest {
     std::string content;
     std::optional<std::string> action;
     std::optional<VisualContext> visualContext;
+};
+
+struct CriterionScore {
+    std::string name;
+    int score{0};
+    double weight{0.0};
 };
 
 struct SendMessageResponse {
@@ -197,6 +212,10 @@ struct SendMessageResponse {
     std::string emotion{"neutral"};
     std::vector<std::string> actionsSequence;
     std::vector<AvatarUiCommand> uiCommands;
+    std::vector<CriterionScore> criteriaBreakdown;
+    std::optional<int> questionNumber;
+    std::optional<int> totalQuestions;
+    std::optional<int> answeredQuestions;
 };
 
 struct CompleteInterviewResponse {
@@ -745,7 +764,8 @@ inline void to_json(nlohmann::json& j, const InterviewSummary& s) {
         {"score", s.score},
         {"questionCount", s.questionCount},
         {"createdAt", s.createdAt},
-        {"updatedAt", s.updatedAt}
+        {"updatedAt", s.updatedAt},
+        {"adaptiveMode", s.adaptiveMode}
     };
 }
 
@@ -761,18 +781,34 @@ inline void from_json(const nlohmann::json& j, InterviewSummary& s) {
     if (j.contains("questionCount")) j.at("questionCount").get_to(s.questionCount);
     if (j.contains("createdAt")) j.at("createdAt").get_to(s.createdAt);
     if (j.contains("updatedAt")) j.at("updatedAt").get_to(s.updatedAt);
+    if (j.contains("adaptiveMode") && j.at("adaptiveMode").is_boolean()) j.at("adaptiveMode").get_to(s.adaptiveMode);
+}
+
+// Reads an optional integer; a missing or null value leaves it empty.
+inline void readOptionalInt(const nlohmann::json& j, const char* key, std::optional<int>& target) {
+    if (j.contains(key) && j.at(key).is_number()) target = j.at(key).get<int>();
 }
 
 inline void to_json(nlohmann::json& j, const InterviewDetail& d) {
     to_json(j, static_cast<const InterviewSummary&>(d));
     j["transcript"] = d.transcript;
     j["feedback"] = d.feedback;
+    j["questionNumber"] = d.questionNumber;
+    j["totalQuestions"] = d.totalQuestions;
+    j["answeredQuestions"] = d.answeredQuestions;
+    j["awaitingNextAction"] = d.awaitingNextAction;
+    j["suggestedActions"] = d.suggestedActions;
 }
 
 inline void from_json(const nlohmann::json& j, InterviewDetail& d) {
     from_json(j, static_cast<InterviewSummary&>(d));
     if (j.contains("transcript")) j.at("transcript").get_to(d.transcript);
     if (j.contains("feedback")) j.at("feedback").get_to(d.feedback);
+    readOptionalInt(j, "questionNumber", d.questionNumber);
+    readOptionalInt(j, "totalQuestions", d.totalQuestions);
+    readOptionalInt(j, "answeredQuestions", d.answeredQuestions);
+    if (j.contains("awaitingNextAction") && j.at("awaitingNextAction").is_boolean()) j.at("awaitingNextAction").get_to(d.awaitingNextAction);
+    if (j.contains("suggestedActions") && j.at("suggestedActions").is_array()) j.at("suggestedActions").get_to(d.suggestedActions);
 }
 
 inline void to_json(nlohmann::json& j, const CreateInterviewRequest& r) {
@@ -804,7 +840,8 @@ inline void to_json(nlohmann::json& j, const CreateInterviewResponse& r) {
         {"firstQuestion", r.firstQuestion},
         {"emotion", r.emotion},
         {"actionsSequence", r.actionsSequence},
-        {"uiCommands", r.uiCommands}
+        {"uiCommands", r.uiCommands},
+        {"totalQuestions", r.totalQuestions}
     };
 }
 
@@ -814,6 +851,7 @@ inline void from_json(const nlohmann::json& j, CreateInterviewResponse& r) {
     if (j.contains("emotion") && j.at("emotion").is_string()) j.at("emotion").get_to(r.emotion);
     if (j.contains("actionsSequence") && j.at("actionsSequence").is_array()) j.at("actionsSequence").get_to(r.actionsSequence);
     if (j.contains("uiCommands") && j.at("uiCommands").is_array()) j.at("uiCommands").get_to(r.uiCommands);
+    readOptionalInt(j, "totalQuestions", r.totalQuestions);
 }
 
 inline void to_json(nlohmann::json& j, const SendMessageRequest& r) {
@@ -833,6 +871,16 @@ inline void from_json(const nlohmann::json& j, SendMessageRequest& r) {
     else if (j.contains("visualContext") && j.at("visualContext").is_object()) r.visualContext = j.at("visualContext").get<VisualContext>();
 }
 
+inline void to_json(nlohmann::json& j, const CriterionScore& c) {
+    j = nlohmann::json{{"name", c.name}, {"score", c.score}, {"weight", c.weight}};
+}
+
+inline void from_json(const nlohmann::json& j, CriterionScore& c) {
+    if (j.contains("name") && j.at("name").is_string()) j.at("name").get_to(c.name);
+    if (j.contains("score") && j.at("score").is_number()) j.at("score").get_to(c.score);
+    if (j.contains("weight") && j.at("weight").is_number()) j.at("weight").get_to(c.weight);
+}
+
 inline void to_json(nlohmann::json& j, const SendMessageResponse& r) {
     j = nlohmann::json{
         {"message", r.message},
@@ -843,7 +891,11 @@ inline void to_json(nlohmann::json& j, const SendMessageResponse& r) {
         {"suggestedActions", r.suggestedActions},
         {"emotion", r.emotion},
         {"actionsSequence", r.actionsSequence},
-        {"uiCommands", r.uiCommands}
+        {"uiCommands", r.uiCommands},
+        {"criteriaBreakdown", r.criteriaBreakdown},
+        {"questionNumber", r.questionNumber},
+        {"totalQuestions", r.totalQuestions},
+        {"answeredQuestions", r.answeredQuestions}
     };
 }
 
@@ -857,6 +909,10 @@ inline void from_json(const nlohmann::json& j, SendMessageResponse& r) {
     if (j.contains("emotion") && j.at("emotion").is_string()) j.at("emotion").get_to(r.emotion);
     if (j.contains("actionsSequence") && j.at("actionsSequence").is_array()) j.at("actionsSequence").get_to(r.actionsSequence);
     if (j.contains("uiCommands") && j.at("uiCommands").is_array()) j.at("uiCommands").get_to(r.uiCommands);
+    if (j.contains("criteriaBreakdown") && j.at("criteriaBreakdown").is_array()) j.at("criteriaBreakdown").get_to(r.criteriaBreakdown);
+    readOptionalInt(j, "questionNumber", r.questionNumber);
+    readOptionalInt(j, "totalQuestions", r.totalQuestions);
+    readOptionalInt(j, "answeredQuestions", r.answeredQuestions);
 }
 
 inline void to_json(nlohmann::json& j, const CompleteInterviewResponse& r) {

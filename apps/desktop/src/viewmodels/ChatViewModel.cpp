@@ -36,8 +36,14 @@ QString ChatViewModel::elapsedText() const {
 }
 
 void ChatViewModel::beginSession(const QString& interviewId, const QString& direction, const QString& level,
-                                 const QString& language, const QString& firstQuestion, bool offline) {
+                                 const QString& language, const QString& firstQuestion, bool offline,
+                                 int totalQuestions) {
     resetSession(interviewId, direction, level, language, offline);
+    if (totalQuestions > 0 && !offline) {
+        m_questionNumber = 0;
+        m_totalQuestions = totalQuestions;
+        emit progressChanged();
+    }
     const bool uk = m_language == QLatin1String("uk");
     const QString expectedDefaultVoice = uk
         ? (m_avatarGender == QLatin1String("Female") ? QStringLiteral("uk-UA-PolinaNeural") : QStringLiteral("uk-UA-OstapNeural"))
@@ -90,10 +96,23 @@ void ChatViewModel::openSession(const QString& interviewId) {
 
                 self->m_messages.setMessages(detail->transcript);
                 self->m_answeredCount = self->m_messages.userMessageCount();
+                if (detail->answeredQuestions.has_value()) {
+                    // The server knows the progress: restore it as is.
+                    self->m_answeredCount = *detail->answeredQuestions;
+                    self->m_questionNumber = detail->questionNumber.value_or(0);
+                    self->m_totalQuestions = detail->totalQuestions.value_or(self->m_totalQuestions);
+                    emit self->progressChanged();
+                    QStringList restoredActions;
+                    for (const std::string& act : detail->suggestedActions) {
+                        restoredActions.append(QString::fromStdString(act));
+                    }
+                    self->setActionState(detail->awaitingNextAction, restoredActions);
+                }
                 emit self->messagesChanged();
                 if (self->m_messages.count() == 0) {
                     self->appendWelcome();
-                } else if (!detail->transcript.empty() && detail->transcript.back().role == "assistant") {
+                } else if (!detail->answeredQuestions.has_value() && !detail->transcript.empty()
+                           && detail->transcript.back().role == "assistant") {
                     const QString lastMsg = QString::fromStdString(detail->transcript.back().content);
                     if (lastMsg.startsWith(QString::fromUtf8("Оцінка:")) || lastMsg.startsWith(QLatin1String("Score:"))
                         || lastMsg.startsWith(QString::fromUtf8("Еталонна відповідь:")) || lastMsg.startsWith(QLatin1String("Reference answer:"))
@@ -123,6 +142,7 @@ void ChatViewModel::sendAnswer(const QString& text) {
     ++m_answeredCount;
     appendMessage(RoleUser, answer);
     setErrorMessage(QString());
+    clearLastScore();
     setBusy(true);
 
     if (m_offline || !m_interviewService) {
@@ -133,6 +153,7 @@ void ChatViewModel::sendAnswer(const QString& text) {
     const int token = m_sessionToken;
     QPointer<ChatViewModel> self(this);
     const auto liveVisualContext = m_visualContextProbe ? m_visualContextProbe() : std::nullopt;
+    showThinking();
     m_interviewService->sendMessage(
         m_interviewId, answer,
         [self, token, answersBefore](const std::variant<models::SendMessageResponse, models::ApiError>& result) {
@@ -140,9 +161,12 @@ void ChatViewModel::sendAnswer(const QString& text) {
                 return;
             }
             if (const auto* reply = std::get_if<models::SendMessageResponse>(&result)) {
-                if (!reply->awaitingNextAction && reply->suggestedActions.empty() && !reply->lastScore.has_value()) {
+                if (!self->applyServerProgress(*reply)
+                    && !reply->awaitingNextAction && reply->suggestedActions.empty() && !reply->lastScore.has_value()) {
+                    // Not scored (a retry or a clarification): it was not an answer.
                     if (self->m_answeredCount > 0) {
                         --self->m_answeredCount;
+                        emit self->messagesChanged();
                     }
                 }
                 QString replyText;
@@ -177,6 +201,11 @@ void ChatViewModel::triggerFollowUpAction(const QString& action) {
     if (trimmed.isEmpty() || !m_awaitingNextAction || m_isBusy || m_isCompleting || m_interviewId.isEmpty()) {
         return;
     }
+    if (trimmed == QLatin1String("finish")) {
+        // After the last answer the interview just ends: no closing speech.
+        completeInterview();
+        return;
+    }
 
     const bool uk = m_language == QLatin1String("uk");
     QString userPromptText = trimmed;
@@ -190,6 +219,9 @@ void ChatViewModel::triggerFollowUpAction(const QString& action) {
 
     appendMessage(RoleUser, userPromptText);
     setErrorMessage(QString());
+    if (trimmed == QLatin1String("next_question")) {
+        clearLastScore();
+    }
     setBusy(true);
 
     if (m_offline || !m_interviewService) {
@@ -212,6 +244,7 @@ void ChatViewModel::triggerFollowUpAction(const QString& action) {
 
     const int token = m_sessionToken;
     QPointer<ChatViewModel> self(this);
+    showThinking();
     m_interviewService->sendMessage(
         m_interviewId, userPromptText,
         [self, token, trimmed](const std::variant<models::SendMessageResponse, models::ApiError>& result) {
@@ -224,6 +257,7 @@ void ChatViewModel::triggerFollowUpAction(const QString& action) {
                     self->m_messages.clear();
                     emit self->messagesChanged();
                 }
+                self->applyServerProgress(*reply);
                 QString replyText;
                 if (!reply->message.empty()) {
                     replyText = QString::fromStdString(reply->message);
@@ -277,14 +311,28 @@ void ChatViewModel::completeInterview() {
         return;
     }
     const auto visual = m_visualAssessmentProbe ? m_visualAssessmentProbe() : std::nullopt;
+    const int token = m_sessionToken;
     m_interviewService->completeInterview(
         interviewId,
-        [finish](const std::variant<models::CompleteInterviewResponse, models::ApiError>& res) {
-            int score = -1;
+        [self, token, finish](const std::variant<models::CompleteInterviewResponse, models::ApiError>& res) {
             if (const auto* ok = std::get_if<models::CompleteInterviewResponse>(&res)) {
-                score = ok->score;
+                finish(ok->score);
+                return;
             }
-            finish(score);
+            if (!self || token != self->m_sessionToken) {
+                return;
+            }
+            // The score is not saved yet: stay in the room so the candidate can try again.
+            const QString detail = QString::fromStdString(std::get<models::ApiError>(res).message).trimmed();
+            const bool uk = self->m_language == QLatin1String("uk");
+            QString message = uk ? QString::fromUtf8("Не вдалося зберегти результат. Спробуйте ще раз.")
+                                 : QStringLiteral("Could not save the result. Please try again.");
+            if (!detail.isEmpty()) {
+                message += QStringLiteral(" (") + detail + QLatin1Char(')');
+            }
+            self->setErrorMessage(message);
+            self->setCompleting(false);
+            self->m_clock.start();
         },
         visual);
 }
@@ -304,6 +352,12 @@ void ChatViewModel::resetSession(const QString& interviewId, const QString& dire
     m_messages.clear();
     m_answeredCount = 0;
     emit messagesChanged();
+
+    m_questionNumber = -1;
+    m_totalQuestions = 5;
+    m_lastScore = -1;
+    m_lastCriteria.clear();
+    emit progressChanged();
 
     setBusy(false);
     setCompleting(false);
@@ -386,6 +440,52 @@ void ChatViewModel::setActionState(bool awaiting, const QStringList& actions) {
         m_suggestedActions = actions;
         emit actionStateChanged();
     }
+}
+
+bool ChatViewModel::applyServerProgress(const models::SendMessageResponse& reply) {
+    bool changed = false;
+    if (reply.totalQuestions.has_value() && *reply.totalQuestions > 0) {
+        m_totalQuestions = *reply.totalQuestions;
+        changed = true;
+    }
+    if (reply.questionNumber.has_value()) {
+        m_questionNumber = *reply.questionNumber;
+        changed = true;
+    }
+    if (reply.lastScore.has_value()) {
+        m_lastScore = *reply.lastScore;
+        changed = true;
+    }
+    if (!reply.criteriaBreakdown.empty()) {
+        m_lastCriteria.clear();
+        for (const models::CriterionScore& c : reply.criteriaBreakdown) {
+            m_lastCriteria.append(QVariantMap{{QStringLiteral("name"), QString::fromStdString(c.name)},
+                                              {QStringLiteral("score"), c.score}});
+        }
+        changed = true;
+    }
+    if (changed) {
+        emit progressChanged();
+    }
+    if (!reply.answeredQuestions.has_value()) {
+        return false;
+    }
+    m_answeredCount = *reply.answeredQuestions;
+    emit messagesChanged();
+    return true;
+}
+
+void ChatViewModel::clearLastScore() {
+    if (m_lastScore != -1 || !m_lastCriteria.isEmpty()) {
+        m_lastScore = -1;
+        m_lastCriteria.clear();
+        emit progressChanged();
+    }
+}
+
+void ChatViewModel::showThinking() {
+    // The interviewer visibly thinks while the server prepares the reply.
+    applyAvatarResponse(QString(), QStringLiteral("thinking"), {"Thinking"}, {});
 }
 
 QVariantList ChatViewModel::availableVoices() const {
