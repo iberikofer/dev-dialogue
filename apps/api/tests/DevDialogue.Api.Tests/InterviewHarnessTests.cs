@@ -187,6 +187,48 @@ public class InterviewHarnessTests
     }
 
     [Fact]
+    public void HumanizeLong_KeepsParagraphsAndCode()
+    {
+        var raw = "useEffect запускає код після рендеру. Він приймає функцію і масив залежностей.\n\n" +
+                  "```js\nuseEffect(() => {\n  const id = setInterval(tick, 1000);\n  return () => clearInterval(id);\n}, []);\n```\n\n" +
+                  "Часта помилка — **забути** прибирання. Тоді таймер живе після демонтажу.";
+
+        var text = InterviewHarness.HumanizeLong(raw, 10);
+
+        var parts = text.Split("\n\n");
+        Assert.Equal(3, parts.Length);
+        Assert.Equal("useEffect запускає код після рендеру. Він приймає функцію і масив залежностей.", parts[0]);
+        Assert.StartsWith("```js\n", parts[1]);
+        Assert.Contains("  return () => clearInterval(id);\n", parts[1]);
+        Assert.EndsWith("```", parts[1]);
+        Assert.Equal("Часта помилка — забути прибирання. Тоді таймер живе після демонтажу.", parts[2]);
+    }
+
+    [Fact]
+    public void HumanizeLong_LimitsSentencesOutsideCode()
+    {
+        var raw = "Перше. Друге.\n\n```\nlet a = 1;\n```\n\nТретє. Четверте. П'яте.";
+
+        var text = InterviewHarness.HumanizeLong(raw, 3);
+
+        Assert.Equal("Перше. Друге.\n\n```\nlet a = 1;\n```\n\nТретє.", text);
+    }
+
+    [Fact]
+    public void HumanizeLong_DropsCodeCutOffMidway()
+    {
+        var raw = "Ось приклад.\n\n```js\nconst x = await fetch(";
+
+        Assert.Equal("Ось приклад.", InterviewHarness.HumanizeLong(raw, 10));
+    }
+
+    [Fact]
+    public void HumanizeLong_CodeAloneIsNotAnExplanation()
+    {
+        Assert.Equal(string.Empty, InterviewHarness.HumanizeLong("```\nlet a = 1;\n```", 10));
+    }
+
+    [Fact]
     public void Humanize_RemovesMarkdownListsEmojiAndScores()
     {
         var raw = "**Чудове питання!** 😊\n- Точність (45%): 80/100\n- Ти правильно назвав cleanup.\nАле бракує масиву залежностей.";

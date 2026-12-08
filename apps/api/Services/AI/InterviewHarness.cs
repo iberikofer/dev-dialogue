@@ -352,19 +352,34 @@ public static class InterviewHarness
 
     // ---------- How the interviewer talks ----------
 
-    public static string StyleRules(bool isUk)
+    /// <summary>
+    /// How the interviewer talks. A short reply (reaction, retry) is 1-3 spoken sentences.
+    /// A long one (reference answer, explanation of a score) may have paragraphs and a ``` code example;
+    /// its length is set by the prompt that asks for it.
+    /// </summary>
+    public static string StyleRules(bool isUk, bool longForm = false)
         => isUk
-            ? "\nЯк ти говориш: ти жива людина на усній співбесіді. Коротко, 1-3 речення, як говорять уголос. " +
+            ? "\nЯк ти говориш: ти жива людина на усній співбесіді. " +
+              (longForm
+                  ? "Пояснюй живою мовою, як колега вголос, короткими реченнями. "
+                  : "Коротко, 1-3 речення, як говорять уголос. ") +
               "До кандидата звертайся тільки на «ви»: ви, вас, вам, ваш, «розкажіть», «поясніть», «спробуйте», «ви згадали». " +
               "Ніколи не кажи «ти», «тобі», «твій», «розкажи», «знаєш». " +
               "Слова кандидата цитуй тільки в лапках «», ніколи не в прямих лапках \". " +
-              "Без списків, пунктів, markdown, жирного тексту й емодзі. " +
+              (longForm
+                  ? "Без заголовків, списків, жирного тексту й емодзі. Абзаци розділяй порожнім рядком; короткий приклад коду можна дати в ``` (рядки в коді бери в одинарні лапки). "
+                  : "Без списків, пунктів, markdown, жирного тексту й емодзі. ") +
               "Без шаблонних фраз на кшталт «Чудове питання!», «Звісно!», «Гарна відповідь!», «Давайте розглянемо». " +
               "Не хвали кожну відповідь, реагуй по суті. Не називай балів, відсотків чи оцінок. " +
               "Не прощайся і не підсумовуй співбесіду. Не став нових запитань."
-            : "\nHow you talk: you are a real person in a spoken interview. Short, 1-3 sentences, the way people speak. " +
+            : "\nHow you talk: you are a real person in a spoken interview. " +
+              (longForm
+                  ? "Explain in plain spoken words, like a colleague out loud, in short sentences. "
+                  : "Short, 1-3 sentences, the way people speak. ") +
               "When you quote the candidate, use single quotes ('like this'), never double quotes. " +
-              "No lists, bullets, markdown, bold text or emojis. " +
+              (longForm
+                  ? "No headings, lists, bold text or emojis. Separate paragraphs with a blank line; a short code example in ``` is fine (use single quotes for strings in code). "
+                  : "No lists, bullets, markdown, bold text or emojis. ") +
               "No stock phrases like \"Great question!\", \"Of course!\", \"Good answer!\", \"Let's dive in\". " +
               "Don't praise every answer, react to the substance. Never mention scores, percentages or grades. " +
               "Don't say goodbye or sum up the interview. Don't ask new questions.";
@@ -389,16 +404,89 @@ public static class InterviewHarness
     /// or stock openers, at most <paramref name="maxSentences"/> sentences.
     /// </summary>
     public static string Humanize(string? text, int maxSentences = 3)
+        => JoinSentences(CleanSentences(text, dropUnfinishedTail: true).Take(Math.Max(1, maxSentences)));
+
+    private static readonly Regex CodeFence = new(@"```[\s\S]*?```", RegexOptions.Compiled);
+
+    /// <summary>
+    /// Like <see cref="Humanize"/>, for a longer explanation in the chat: keeps paragraphs
+    /// and ``` code blocks, and keeps at most <paramref name="maxSentences"/> sentences outside the code.
+    /// </summary>
+    public static string HumanizeLong(string? text, int maxSentences)
+    {
+        var raw = (text ?? string.Empty).Replace("\r\n", "\n").Trim();
+        if (raw.Length == 0)
+        {
+            return string.Empty;
+        }
+        // An unclosed fence means the reply was cut inside the code: drop that code.
+        if (Regex.Matches(raw, "```").Count % 2 == 1)
+        {
+            raw = raw[..raw.LastIndexOf("```", StringComparison.Ordinal)].TrimEnd();
+        }
+
+        // Text and code segments in order; text is split into paragraphs on blank lines.
+        var segments = new List<(bool IsCode, string Text)>();
+        var pos = 0;
+        foreach (Match m in CodeFence.Matches(raw))
+        {
+            segments.AddRange(Paragraphs(raw[pos..m.Index]));
+            segments.Add((true, m.Value.Trim()));
+            pos = m.Index + m.Length;
+        }
+        segments.AddRange(Paragraphs(raw[pos..]));
+
+        var output = new List<string>();
+        var left = Math.Max(1, maxSentences);
+        for (var i = 0; i < segments.Count && left > 0; i++)
+        {
+            var (isCode, segment) = segments[i];
+            if (isCode)
+            {
+                output.Add(segment);
+                continue;
+            }
+            var sentences = CleanSentences(segment, dropUnfinishedTail: i == segments.Count - 1).Take(left).ToList();
+            left -= sentences.Count;
+            var paragraph = JoinSentences(sentences);
+            if (paragraph.Length > 0)
+            {
+                output.Add(paragraph);
+            }
+        }
+        // Code alone, without a word around it, is not an explanation.
+        return output.Any(p => !p.StartsWith("```", StringComparison.Ordinal)) ? string.Join("\n\n", output) : string.Empty;
+    }
+
+    private static IEnumerable<(bool, string)> Paragraphs(string text)
+        => Regex.Split(text, @"\n\s*\n")
+            .Select(p => p.Trim())
+            .Where(p => p.Length > 0)
+            .Select(p => (false, p));
+
+    private static string JoinSentences(IEnumerable<string> sentences)
+    {
+        var result = string.Join(" ", sentences.Where(s => s.Length > 0));
+        result = Regex.Replace(result, @"\s+", " ").Trim();
+        result = result.Replace("!", ".");
+        result = Regex.Replace(result, @"\.{2,}", ".");
+        // "useEffect" at the start is a name from code, not a word to capitalize.
+        var startsWithCodeName = Regex.IsMatch(result, @"^\p{Ll}\w*\p{Lu}");
+        return result.Length > 0 && !startsWithCodeName ? char.ToUpper(result[0]) + result[1..] : result;
+    }
+
+    /// <summary>Sentences of a reply as plain spoken text: no markdown, lists, emojis, scores or stock phrases.</summary>
+    private static List<string> CleanSentences(string? text, bool dropUnfinishedTail)
     {
         var clean = (text ?? string.Empty).Trim();
         if (clean.Length == 0)
         {
-            return string.Empty;
+            return [];
         }
 
         // A straight quote inside the model's JSON string ends the reply early:
         // "Ого, " or "...різниці у". Such a tail is a fragment, not a sentence.
-        var unfinished = !clean.Contains('\n') && !Regex.IsMatch(clean, @"[.!?…»""')\]]$");
+        var unfinished = dropUnfinishedTail && !clean.Contains('\n') && !Regex.IsMatch(clean, @"[.!?…»""')\]]$");
 
         clean = Heading.Replace(clean, string.Empty);
         clean = ListMarker.Replace(clean, string.Empty);
@@ -429,15 +517,11 @@ public static class InterviewHarness
         }
         if (sentences.Count == 0)
         {
-            return string.Empty;
+            return sentences;
         }
 
         sentences[0] = StripStockOpener(sentences[0]);
-        var result = string.Join(" ", sentences.Where(s => s.Length > 0).Take(Math.Max(1, maxSentences)));
-        result = Regex.Replace(result, @"\s+", " ").Trim();
-        result = result.Replace("!", ".");
-        result = Regex.Replace(result, @"\.{2,}", ".");
-        return result.Length > 0 ? char.ToUpper(result[0]) + result[1..] : result;
+        return sentences.Where(s => s.Length > 0).ToList();
     }
 
     private static List<string> SplitSentences(string text)

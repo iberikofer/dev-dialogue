@@ -399,23 +399,30 @@ public class OllamaAiService : IAiService
         var expected = askedReference?.ExpectedAnswer ?? string.Empty;
 
         var systemPrompt = (isUk
-            ? "Ти — Владислав, інтерв'ювер на технічній співбесіді. Кандидат попросив розповісти, яку відповідь ти чекав. " +
-              "Розкажи це своїми словами, як колега пояснює вголос, спираючись тільки на Еталон. Не починай з «Еталонна відповідь».\n" +
+            ? "Ти — Владислав, інтерв'ювер на технічній співбесіді. Кандидат попросив пояснити, яку відповідь ти чекав. " +
+              "Поясни тему своїми словами, як колега вголос, спираючись на Еталон. " +
+              "Розкажи по черзі: що це таке, як воно працює, у яких ситуаціях його застосовують (назви хоча б одну конкретну) і яку помилку тут часто роблять. " +
+              "2-3 короткі абзаци, разом 5-10 речень. Якщо тема технічна, додай короткий приклад коду на кілька рядків. " +
+              "Не починай з «Еталонна відповідь» і не оцінюй кандидата.\n" +
               "Поверни ТІЛЬКИ JSON: {\"reply\":\"...\"}."
             : "You are Vladyslav, the interviewer. The candidate asked what answer you were expecting. " +
-              "Tell them in your own words, the way a colleague explains out loud, based only on the Reference. Don't start with \"Reference answer\".\n" +
-              "Return ONLY JSON: {\"reply\":\"...\"}.") + InterviewHarness.StyleRules(isUk);
+              "Explain the topic in your own words, the way a colleague explains out loud, based on the Reference. " +
+              "Cover in turn: what it is, how it works, in which situations it is used (name at least one concrete case) and a common mistake people make with it. " +
+              "2-3 short paragraphs, 5-10 sentences in total. If the topic is technical, add a short code example of a few lines. " +
+              "Don't start with \"Reference answer\" and don't grade the candidate.\n" +
+              "Return ONLY JSON: {\"reply\":\"...\"}.") + InterviewHarness.StyleRules(isUk, longForm: true);
 
         var userPrompt = isUk
             ? $"Питання: {questionText}\nЕталон: {expected}"
             : $"Question: {questionText}\nReference: {expected}";
 
-        var (explanation, _) = await GenerateReplyAsync(systemPrompt, userPrompt, isUk, cancellationToken, numPredict: 260, temperature: 0.3);
+        var (explanation, _) = await GenerateReplyAsync(systemPrompt, userPrompt, isUk, cancellationToken,
+            numPredict: 900, temperature: 0.3, maxSentences: 10, longForm: true);
 
         if (string.IsNullOrWhiteSpace(explanation))
         {
             explanation = !string.IsNullOrWhiteSpace(expected)
-                ? InterviewHarness.Humanize((isUk ? "Я чекав приблизно такого: " : "I was expecting something like this: ") + expected)
+                ? InterviewHarness.HumanizeLong((isUk ? "Я чекав приблизно такого: " : "I was expecting something like this: ") + expected, 10)
                 : (isUk ? "Я чекав, що ви поясните сам механізм і де його варто, а де не варто застосовувати." : "I was expecting the core mechanism and when it is or isn't worth using.");
         }
 
@@ -1323,7 +1330,8 @@ public class OllamaAiService : IAiService
     }
 
     /// <summary>
-    /// Asks the model for a reply and turns it into plain spoken text (see <see cref="InterviewHarness.Humanize"/>).
+    /// Asks the model for a reply and turns it into plain spoken text (see <see cref="InterviewHarness.Humanize"/>;
+    /// a long reply keeps its paragraphs and code, see <see cref="InterviewHarness.HumanizeLong"/>).
     /// A Ukrainian reply must address the candidate on «ви». If it slips into «ти», the model is asked once more;
     /// if the second reply slips too, the reply is empty and the caller uses its own template.
     /// </summary>
@@ -1335,10 +1343,24 @@ public class OllamaAiService : IAiService
         int numPredict,
         double temperature,
         int maxSentences = 3,
-        string field = "reply")
+        string field = "reply",
+        bool longForm = false)
     {
+        string Clean(JsonElement? reply) => longForm
+            ? InterviewHarness.HumanizeLong(ExtractJsonString(reply, field), maxSentences)
+            : InterviewHarness.Humanize(TrimIncompleteTrailingSentence(ExtractJsonString(reply, field)), maxSentences);
+
         var json = await TryCallOllamaJsonAsync(systemPrompt, userPrompt, cancellationToken, numPredict, temperature);
-        var reply = InterviewHarness.Humanize(TrimIncompleteTrailingSentence(ExtractJsonString(json, field)), maxSentences);
+        var reply = Clean(json);
+        if (longForm && reply.Length == 0)
+        {
+            // A long reply that came back empty (cut off, a failed call): one more try.
+            DebugTraceLog.Add("AI Reply", "empty long reply -> asking the model again");
+            json = await TryCallOllamaJsonAsync(systemPrompt + (isUk
+                ? "\nЦитати бери тільки в лапки «», ніколи не в прямі лапки."
+                : "\nQuote only in single quotes, never in double quotes."), userPrompt, cancellationToken, numPredict, temperature);
+            reply = Clean(json);
+        }
         if (!isUk || reply.Length == 0)
         {
             return (reply, json);
@@ -1357,7 +1379,7 @@ public class OllamaAiService : IAiService
             $"\nУ попередній спробі ти звернувся до кандидата на «ти» ({string.Join(", ", informal)}). Це помилка. " +
             "Напиши заново тільки на «ви»: ви, вас, вам, ваш, «розкажіть», «поясніть», «спробуйте».";
         json = await TryCallOllamaJsonAsync(stricter, userPrompt, cancellationToken, numPredict, temperature);
-        reply = InterviewHarness.Humanize(TrimIncompleteTrailingSentence(ExtractJsonString(json, field)), maxSentences);
+        reply = Clean(json);
         if (reply.Length > 0 && InterviewHarness.FindInformalUk(reply).Count == 0)
         {
             return (reply, json);
