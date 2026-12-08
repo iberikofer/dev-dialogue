@@ -4,11 +4,12 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { ArrowUpRight, Download, ChevronDown, CheckCircle2, Package } from 'lucide-react';
 import type { ReleaseAssetItem, ReleaseVersionItem } from '@/app/api/releases/route';
 import { STUDIO_INTENTS, StudioIntentId } from './types';
+import { getLocalizedIntent, STUDIO_UI_COPY, StudioLocale } from './i18n';
 import { mountApartmentStudio, StudioAnchorProjection, StudioSceneController } from './apartmentScene';
 
-function formatReleaseDateUk(iso: string): string {
+function formatReleaseDate(iso: string, dateLocale: string): string {
   try {
-    return new Intl.DateTimeFormat('uk-UA', {
+    return new Intl.DateTimeFormat(dateLocale, {
       day: 'numeric',
       month: 'short',
       year: 'numeric',
@@ -30,10 +31,12 @@ export const StudioSceneCanvas: React.FC = () => {
   const hoveredIntentRef = useRef<StudioIntentId | null>(null);
   const navHoveredRef = useRef(false);
   const activeIntentRef = useRef<StudioIntentId>('overview');
+  const localeRef = useRef<StudioLocale>('uk');
   const controllerRef = useRef<StudioSceneController | null>(null);
   const programmaticScrollRef = useRef(false);
   const scrollTimerRef = useRef<number | null>(null);
 
+  const [locale, setLocale] = useState<StudioLocale>('uk');
   const [activeIntent, setActiveIntent] = useState<StudioIntentId>('overview');
   const [openFaqIndex, setOpenFaqIndex] = useState(0);
   const [openFeatureId, setOpenFeatureId] = useState<string>('interview');
@@ -88,6 +91,28 @@ export const StudioSceneCanvas: React.FC = () => {
     controllerRef.current?.setInstallVersion(tag);
   }, []);
 
+  const handleSelectLocale = useCallback((nextLocale: StudioLocale) => {
+    localeRef.current = nextLocale;
+    setLocale(nextLocale);
+    try {
+      window.localStorage.setItem('dd_studio_locale', nextLocale);
+    } catch {
+      // Ignore storage errors in restricted contexts
+    }
+  }, []);
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem('dd_studio_locale');
+      if (saved === 'en' || saved === 'uk') {
+        localeRef.current = saved;
+        setLocale(saved);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
   // Fetch live GitHub Releases from our server-cached /api/releases endpoint
   useEffect(() => {
     let active = true;
@@ -130,10 +155,11 @@ export const StudioSceneCanvas: React.FC = () => {
         // Direct DOM mutation -> 0 React re-renders on 3D object hover!
         const pill = hoverPillRef.current;
         const lbl = hoverPillLabelRef.current;
-        const meta =
+        const rawMeta =
           intentId && intentId !== activeIntentRef.current
             ? STUDIO_INTENTS.find((i) => i.id === intentId) ?? null
             : null;
+        const meta = rawMeta ? getLocalizedIntent(rawMeta, localeRef.current) : null;
         if (pill) {
           pill.style.opacity = meta ? '1' : '0';
         }
@@ -294,8 +320,10 @@ export const StudioSceneCanvas: React.FC = () => {
     };
   }, [syncScrollToIntent]);
 
-  const currentMeta =
+  const rawMeta =
     STUDIO_INTENTS.find((i) => i.id === activeIntent) ?? STUDIO_INTENTS[0];
+  const currentMeta = getLocalizedIntent(rawMeta, locale);
+  const ui = STUDIO_UI_COPY[locale];
 
   const activeRelease =
     releases.find((r) => r.tag === selectedTag) ?? releases[0] ?? null;
@@ -347,16 +375,42 @@ export const StudioSceneCanvas: React.FC = () => {
               />
             </div>
 
-            <span className="text-xs text-zinc-400/80">Завантаження...</span>
+            <span className="text-xs text-zinc-400/80">{ui.loading}</span>
           </div>
         </div>
       )}
+
+      {/* Top-Left Language Switcher (UA / EN) */}
+      <div
+        role="group"
+        aria-label="Language"
+        className="fixed left-5 top-5 sm:left-8 md:left-10 lg:left-14 z-30 inline-flex items-center rounded-full border border-white/[0.14] bg-[#0b101a]/88 p-1 shadow-lg"
+      >
+        {(['uk', 'en'] as const).map((code) => {
+          const isCurrent = locale === code;
+          return (
+            <button
+              key={code}
+              type="button"
+              onClick={() => handleSelectLocale(code)}
+              aria-pressed={isCurrent}
+              className={`rounded-full px-2.5 py-1 font-mono text-[11px] font-semibold transition-all ${
+                isCurrent
+                  ? 'bg-amber-400 text-zinc-950 shadow-sm'
+                  : 'text-zinc-300 hover:text-white'
+              }`}
+            >
+              {code === 'uk' ? 'UA' : 'EN'}
+            </button>
+          );
+        })}
+      </div>
 
       {/* Fullscreen Fixed Interactive 3D Apartment Viewport */}
       <canvas
         ref={canvasRef}
         className="fixed inset-0 z-0 block h-full w-full touch-pan-y"
-        aria-label="Інтерактивна 3D-квартира Dev Dialogue"
+        aria-label={ui.canvasAria}
       />
 
       {/* Responsive Scrim: Left-to-Right on Desktop/Laptop, Bottom-to-Top on Mobile */}
@@ -530,10 +584,10 @@ export const StudioSceneCanvas: React.FC = () => {
               {/* Release Version Selector */}
               <div>
                 <div className="mb-2 flex items-center justify-between text-xs text-zinc-400">
-                  <span>Версія релізу</span>
+                  <span>{ui.releaseVersion}</span>
                   {activeRelease?.publishedAt && (
                     <span className="font-mono text-[11px] text-zinc-500">
-                      {formatReleaseDateUk(activeRelease.publishedAt)}
+                      {formatReleaseDate(activeRelease.publishedAt, ui.dateLocale)}
                     </span>
                   )}
                 </div>
@@ -541,7 +595,7 @@ export const StudioSceneCanvas: React.FC = () => {
                 {releasesLoading ? (
                   <div className="flex items-center gap-2 text-xs text-zinc-400 py-1.5">
                     <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-400" />
-                    <span>Отримуємо список версій...</span>
+                    <span>{ui.loadingVersions}</span>
                   </div>
                 ) : (
                   <div className="flex flex-wrap gap-2">
@@ -562,7 +616,7 @@ export const StudioSceneCanvas: React.FC = () => {
                           <span className="font-mono">{rel.tag}</span>
                           {rel.isLatest && (
                             <span className="rounded bg-amber-400/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
-                              Остання
+                              {ui.latest}
                             </span>
                           )}
                         </button>
@@ -602,7 +656,7 @@ export const StudioSceneCanvas: React.FC = () => {
                 <div className="flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200">
                   <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
                   <span className="truncate">
-                    Завантаження <strong className="font-mono">{downloadedAsset}</strong> розпочато
+                    {ui.downloadStartedPrefix} <strong className="font-mono">{downloadedAsset}</strong> {ui.downloadStartedSuffix}
                   </span>
                 </div>
               )}
@@ -734,7 +788,7 @@ export const StudioSceneCanvas: React.FC = () => {
 
       {/* Minimalist Vertical Right-Side Dot Rail */}
       <nav
-        aria-label="Навігація по 3D-кімнаті"
+        aria-label={ui.navAria}
         onMouseEnter={() => {
           navHoveredRef.current = true;
         }}
@@ -743,7 +797,8 @@ export const StudioSceneCanvas: React.FC = () => {
         }}
         className="fixed right-3.5 sm:right-5 lg:right-7 top-[24%] md:top-1/2 z-30 -translate-y-1/2 flex flex-col items-end gap-3 md:gap-3.5"
       >
-        {STUDIO_INTENTS.map((intent) => {
+        {STUDIO_INTENTS.map((rawIntent) => {
+          const intent = getLocalizedIntent(rawIntent, locale);
           const isActive = intent.id === activeIntent;
           return (
             <button
