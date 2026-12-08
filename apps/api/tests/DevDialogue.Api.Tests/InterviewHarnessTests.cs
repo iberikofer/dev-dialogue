@@ -135,6 +135,40 @@ public class InterviewHarnessTests
             InterviewHarness.Calibrate("nonsense", new(50, 50, 50, 50), "junior", "whatever"));
     }
 
+    // Same weights as the interview score: accuracy 45%, completeness 25%, terminology and clarity 15% each.
+    private static double Weighted(InterviewHarness.CriteriaScores s)
+        => s.Accuracy * 0.45 + s.Completeness * 0.25 + s.Terminology * 0.15 + s.Clarity * 0.15;
+
+    private static readonly string LongAnswer = string.Join(' ', Enumerable.Repeat("word", 45));
+
+    [Theory]
+    [InlineData("junior")]
+    [InlineData("senior")]
+    public void Calibrate_VagueAnswer_StaysBelowFifty(string level)
+    {
+        var result = InterviewHarness.Calibrate("vague", new(60, 60, 80, 85), level, LongAnswer);
+
+        Assert.True(Weighted(result) < 50, $"weighted {Weighted(result)}");
+    }
+
+    [Fact]
+    public void Calibrate_PartialAnswer_IsWorthLessFromSenior()
+    {
+        var junior = InterviewHarness.Calibrate("partial", new(70, 70, 80, 80), "junior", LongAnswer);
+        var senior = InterviewHarness.Calibrate("partial", new(70, 70, 80, 80), "senior", LongAnswer);
+
+        Assert.True(Weighted(senior) < Weighted(junior));
+    }
+
+    [Fact]
+    public void Calibrate_WordingCannotOutweighSubstance()
+    {
+        var result = InterviewHarness.Calibrate("partial", new(40, 40, 95, 95), "junior", LongAnswer);
+
+        Assert.True(result.Terminology <= 60);
+        Assert.True(result.Clarity <= 65);
+    }
+
     [Fact]
     public void Humanize_RemovesMarkdownListsEmojiAndScores()
     {

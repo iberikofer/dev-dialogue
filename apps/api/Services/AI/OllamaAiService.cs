@@ -695,14 +695,16 @@ public class OllamaAiService : IAiService
               "- \"nonsense\": спам, оффтоп або абсурд -> ВСІ 4 критерії став 0!\n" +
               "- \"refusal\": відмова відповідати -> ВСІ 4 критерії став 0!\n" +
               "- \"wrong\": спроба по темі, але суть невірна -> accuracy 5-25.\n" +
-              "- \"partial\": базова ідея вірна, але бракує важливих деталей з Еталону -> accuracy 40-70.\n" +
+              "- \"vague\": по темі, але лише загальні слова, здогадки чи «ну, якось так» без механізму і конкретики -> accuracy 25-45.\n" +
+              "- \"partial\": базова ідея вірна і пояснена своїми словами, але бракує важливих деталей з Еталону -> accuracy 45-70.\n" +
               "- \"solid\": точна відповідь, що відповідає вимогам рівня -> accuracy 75-95.\n" +
-              "Не завищуй: загальні слова без механізму — це partial, а не solid.\n" +
+              "Не завищуй: загальні слова без механізму — це vague, а не partial чи solid. Невпевнені слова («напевно», «типу», «якось») без пояснення знижують оцінку.\n" +
               "Обов'язково заповни ВСІ 4 числові поля (не залишай нулями, якщо відповідь змістовна). Поверни ТІЛЬКИ JSON: {\"verdict\":\"solid\",\"accuracy\":86,\"completeness\":82,\"terminology\":88,\"clarity\":84}"
             : "You are Vladyslav, a demanding but fair technical interviewer.\n" +
               $"Candidate level: {levelNorm.ToUpperInvariant()}. {InterviewHarness.LevelRubric(levelNorm, false)}\n" +
-              "Classify verdict ('nonsense'|'refusal'|'wrong'|'partial'|'solid') and score accuracy (technical correctness), completeness (key points of the Reference), terminology, clarity (0..100).\n" +
-              "'wrong' -> accuracy 5-25; 'partial' -> accuracy 40-70; 'solid' -> accuracy 75-95. Vague words without the mechanism are 'partial'.\n" +
+              "Classify verdict ('nonsense'|'refusal'|'wrong'|'vague'|'partial'|'solid') and score accuracy (technical correctness), completeness (key points of the Reference), terminology, clarity (0..100).\n" +
+              "'wrong' -> accuracy 5-25; 'vague' (on topic, but only general words, guesses or hedging, no mechanism) -> accuracy 25-45; 'partial' (core idea right in their own words, details missing) -> accuracy 45-70; 'solid' -> accuracy 75-95.\n" +
+              "Don't inflate: general words without the mechanism are 'vague', not 'partial' or 'solid'. Hedging ('I guess', 'kind of', 'basically') without an explanation lowers the score.\n" +
               "If verdict is 'nonsense' or 'refusal', all 4 scores MUST be 0. Return ONLY JSON: {\"verdict\":\"solid\",\"accuracy\":86,\"completeness\":82,\"terminology\":88,\"clarity\":84}.";
 
         if (adaptive)

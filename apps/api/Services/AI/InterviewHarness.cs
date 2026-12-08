@@ -281,7 +281,9 @@ public static class InterviewHarness
         int term = Math.Clamp(raw.Terminology, 0, 100);
         int clar = Math.Clamp(raw.Clarity, 0, 100);
 
-        switch ((verdict ?? string.Empty).Trim().ToLowerInvariant())
+        var normalizedLevel = (level ?? "junior").Trim().ToLowerInvariant();
+        var normalizedVerdict = (verdict ?? string.Empty).Trim().ToLowerInvariant();
+        switch (normalizedVerdict)
         {
             case "nonsense":
             case "refusal":
@@ -292,13 +294,34 @@ public static class InterviewHarness
                 term = Math.Min(term, 40);
                 clar = Math.Min(clar, 50);
                 break;
+            case "vague":
+                // On topic, but only general words: stays below 50.
+                acc = Math.Clamp(acc, 20, 45);
+                comp = Math.Min(comp, 35);
+                term = Math.Min(term, 50);
+                clar = Math.Min(clar, 55);
+                break;
             case "partial":
-                acc = Math.Clamp(acc, 35, 70);
-                comp = Math.Min(comp, 70);
+                // The same half-answer is worth less from a senior than from a junior.
+                var (accCap, compCap) = normalizedLevel switch
+                {
+                    "senior" => (60, 55),
+                    "middle" => (65, 65),
+                    _ => (70, 70)
+                };
+                acc = Math.Clamp(acc, 35, accCap);
+                comp = Math.Min(comp, compCap);
                 break;
             case "solid":
                 acc = Math.Max(acc, 70);
                 break;
+        }
+
+        if (normalizedVerdict != "solid")
+        {
+            // Good wording cannot make up for missing substance.
+            term = Math.Min(term, acc + 20);
+            clar = Math.Min(clar, acc + 25);
         }
 
         var words = CountWords(answer);
@@ -312,7 +335,6 @@ public static class InterviewHarness
             comp = Math.Min(comp, 60);
         }
 
-        var normalizedLevel = (level ?? "junior").Trim().ToLowerInvariant();
         if (normalizedLevel == "senior" && words < 40)
         {
             comp = Math.Min(comp, 70);
