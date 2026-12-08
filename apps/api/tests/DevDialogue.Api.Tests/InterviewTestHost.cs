@@ -26,6 +26,8 @@ public sealed class FakeOllamaHandler : HttpMessageHandler
     public string Reply { get; set; } = "Так, по суті правильно. Але я ще чекав почути про очищення ефекту.";
     /// <summary>Reply to the second request after a reply slipped into «ти»; null means the same <see cref="Reply"/>.</summary>
     public string? ReplyWhenAskedForVy { get; set; }
+    /// <summary>The first long reply (reference, explanation) comes back cut off, as invalid JSON.</summary>
+    public bool BreakFirstLongReply { get; set; }
     public List<string> SystemPrompts { get; } = new();
     /// <summary>Every request sent to the model: system prompt and user prompt.</summary>
     public List<(string System, string User)> Requests { get; } = new();
@@ -51,6 +53,11 @@ public sealed class FakeOllamaHandler : HttpMessageHandler
         else if (system.Contains("Привітайся", StringComparison.Ordinal) || system.Contains("Greet in one", StringComparison.Ordinal))
         {
             content = JsonSerializer.Serialize(new { reply = "Привіт, я Владислав. Розкажи коротко про себе і свій стек?" });
+        }
+        else if (BreakFirstLongReply && system.Contains("Абзаци розділяй", StringComparison.Ordinal))
+        {
+            BreakFirstLongReply = false;
+            content = "{\"reply\":\"Ви згадали cleanup. Але коли ви кажете про масив";
         }
         else if (ReplyWhenAskedForVy != null && system.Contains("Напиши заново тільки на «ви»", StringComparison.Ordinal))
         {

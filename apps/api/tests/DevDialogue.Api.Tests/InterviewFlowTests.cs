@@ -167,6 +167,41 @@ public class InterviewFlowTests
     }
 
     [Fact]
+    public async Task ExplainAnswer_ExplainsTheGivenScore()
+    {
+        using var host = new InterviewTestHost();
+        host.Ollama.EvaluationScore = 92;
+        var start = await host.Start();
+        await host.Answer(start.InterviewId, Intro);
+        var scored = await host.Answer(start.InterviewId,
+            "useEffect запускається після рендеру, а функція cleanup прибирає підписки перед наступним запуском.");
+
+        await host.Act(start.InterviewId, "explain_answer");
+
+        var request = host.Ollama.Requests.Last();
+        Assert.Contains($"Бал: {scored.LastScore} зі 100", request.User);
+        Assert.Contains("Найнижче оцінено", request.User);
+        Assert.Contains(scored.LastScore switch { >= 80 => "Бал високий", >= 50 => "Бал середній", _ => "Бал низький" }, request.System);
+    }
+
+    [Fact]
+    public async Task LongReply_CutOff_IsAskedForAgain()
+    {
+        using var host = new InterviewTestHost();
+        host.Ollama.Reply = "Ви пояснили механізм ефекту правильно. До повного балу бракувало прикладу з масивом залежностей. Решта по суті.";
+        var start = await host.Start();
+        await host.Answer(start.InterviewId, Intro);
+        await host.Answer(start.InterviewId,
+            "useEffect запускається після рендеру, а функція cleanup прибирає підписки перед наступним запуском.");
+        host.Ollama.BreakFirstLongReply = true;
+
+        var explanation = await host.Act(start.InterviewId, "explain_answer");
+
+        Assert.Equal(host.Ollama.Reply, explanation.Message);
+        Assert.Contains("ніколи не в прямі лапки", host.Ollama.Requests.Last().System);
+    }
+
+    [Fact]
     public async Task Gibberish_AsksAgain_WithoutCountingAnAnswer()
     {
         using var host = new InterviewTestHost();

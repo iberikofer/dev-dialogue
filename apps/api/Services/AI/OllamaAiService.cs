@@ -485,25 +485,38 @@ public class OllamaAiService : IAiService
         else
         {
             var systemPrompt = (isUk
-                ? "Ти — Владислав, інтерв'ювер на технічній співбесіді. Кандидат питає, як ти оцінив його відповідь. " +
-                  "Скажи простими словами, що в ній було по суті правильно і чого саме не вистачило порівняно з Еталоном. " +
-                  "Спирайся тільки на реальний текст відповіді й не вигадуй того, чого він не казав. Поверни ТІЛЬКИ JSON: {\"reply\":\"...\"}."
-                : "You are Vladyslav, the interviewer. The candidate asks how you rated their answer. " +
-                  "Say in plain words what was right in substance and what exactly was missing compared to the Reference. " +
-                  "Rely only on their actual words and never invent points they didn't make. Return ONLY JSON: {\"reply\":\"...\"}.")
-                + InterviewHarness.StyleRules(isUk);
+                ? "Ти — Владислав, інтерв'ювер на технічній співбесіді. Кандидат питає, чому ти поставив саме такий бал. " +
+                  "Поясни цей бал, а не тему загалом. Бал і оцінки за критеріями дано нижче; самі числа не називай. " +
+                  ExplainScoreTask(total, true) + " " +
+                  "Перш ніж сказати, що чогось бракує, перевір текст відповіді: якщо кандидат це вже сказав, це не прогалина. " +
+                  "Не давай загальних порад, яких ця відповідь не стосується. 3-6 речень.\n" +
+                  "Поверни ТІЛЬКИ JSON: {\"reply\":\"...\"}."
+                : "You are Vladyslav, the interviewer. The candidate asks why you gave this exact score. " +
+                  "Explain this score, not the topic in general. The score and the criteria marks are below; don't say the numbers. " +
+                  ExplainScoreTask(total, false) + " " +
+                  "Before you say something is missing, check the answer: if the candidate already said it, it is not a gap. " +
+                  "No general advice the answer has nothing to do with. 3-6 sentences.\n" +
+                  "Return ONLY JSON: {\"reply\":\"...\"}.")
+                + InterviewHarness.StyleRules(isUk, longForm: true);
 
             var userPrompt = isUk
-                ? $"Питання: {questionText}\nЕталон: {expected}\nВідповідь кандидата: {userAnswer}\nЗагальне враження: {DescribeScoreBand(total, true)}"
-                : $"Question: {questionText}\nReference: {expected}\nCandidate answer: {userAnswer}\nOverall impression: {DescribeScoreBand(total, false)}";
+                ? $"Питання: {questionText}\nЕталон: {expected}\nВідповідь кандидата: {userAnswer}\n" +
+                  $"Бал: {total} зі 100. {DescribeCriteria(criteria, true)}"
+                : $"Question: {questionText}\nReference: {expected}\nCandidate answer: {userAnswer}\n" +
+                  $"Score: {total} out of 100. {DescribeCriteria(criteria, false)}";
 
-            (comment, _) = await GenerateReplyAsync(systemPrompt, userPrompt, isUk, cancellationToken, numPredict: 260, temperature: 0.35);
+            (comment, _) = await GenerateReplyAsync(systemPrompt, userPrompt, isUk, cancellationToken,
+                numPredict: 450, temperature: 0.3, maxSentences: 6, longForm: true);
 
             if (string.IsNullOrWhiteSpace(comment))
             {
-                comment = isUk
-                    ? "Суть ви схопили, але бракувало деталей і прикладів, які я чекав почути."
-                    : "You got the gist, but the details and examples I was looking for were missing.";
+                comment = total >= 80
+                    ? (isUk
+                        ? "Відповідь сильна: головне ви пояснили правильно. До повного балу бракувало хіба що дрібних деталей чи прикладу."
+                        : "A strong answer: you got the main point right. Only small details or an example were missing for a full score.")
+                    : (isUk
+                        ? "Суть ви схопили, але бракувало деталей і прикладів, які я чекав почути."
+                        : "You got the gist, but the details and examples I was looking for were missing.");
             }
         }
 
@@ -530,6 +543,39 @@ public class OllamaAiService : IAiService
         >= 35 => isUk ? "частково правильно" : "partly right",
         _ => isUk ? "слабко" : "weak"
     };
+
+    /// <summary>What an explanation of the score has to say, by the score itself.</summary>
+    private static string ExplainScoreTask(int total, bool isUk) => total switch
+    {
+        >= 80 => isUk
+            ? "Бал високий: скажи, що саме у відповіді було добре, і назви одну-дві дрібниці, яких бракувало до повного балу. Якщо відповідь майже повна, так і скажи."
+            : "The score is high: say what exactly was good in the answer and name one or two small things it lacked for a full score. If the answer is nearly complete, say so.",
+        >= 50 => isUk
+            ? "Бал середній: скажи, що було правильно, і чого саме не вистачило до сильної відповіді."
+            : "The score is middling: say what was right and what exactly was missing for a strong answer.",
+        _ => isUk
+            ? "Бал низький: скажи, чого не вистачило або що було неправильно. Якщо щось було сказано правильно, згадай це коротко, без похвали."
+            : "The score is low: say what was missing or wrong. If something was right, mention it briefly, without praise."
+    };
+
+    /// <summary>The criteria marks for the explanation prompt; the weakest one is named so the model knows where the score went.</summary>
+    private static string DescribeCriteria(Dictionary<string, int>? criteria, bool isUk)
+    {
+        if (criteria is not { Count: > 0 })
+        {
+            return string.Empty;
+        }
+
+        var names = isUk
+            ? new[] { ("accuracy", "точність"), ("completeness", "повнота"), ("terminology", "термінологія"), ("clarity", "структура") }
+            : new[] { ("accuracy", "accuracy"), ("completeness", "completeness"), ("terminology", "terminology"), ("clarity", "clarity") };
+        var marks = names.Select(n => (Name: n.Item2, Mark: criteria.GetValueOrDefault(n.Item1))).ToList();
+        var weakest = marks.MinBy(m => m.Mark);
+        var list = string.Join(", ", marks.Select(m => $"{m.Name} {m.Mark}"));
+        return isUk
+            ? $"Критерії: {list}. Найнижче оцінено: {weakest.Name}."
+            : $"Criteria: {list}. Lowest mark: {weakest.Name}.";
+    }
 
     /// <summary>Criteria of a scored answer for the interface (the chat text never carries numbers).</summary>
     private static List<CriterionScoreDto>? BuildBreakdownFromStoredCriteria(Dictionary<string, int>? criteria, bool isUk)
