@@ -72,14 +72,15 @@ public sealed class InterviewTestHost : IDisposable
     private readonly IConfiguration _config;
     private readonly OllamaAiService _ai;
 
-    public InterviewTestHost(int technicalQuestions = 5)
+    /// <param name="liveOllamaUrl">Talk to a real Ollama at this address instead of the fake one.</param>
+    public InterviewTestHost(int technicalQuestions = 5, string? liveOllamaUrl = null)
     {
         _config = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["AI:Provider"] = "Ollama",
-                ["AI:OllamaUrl"] = "http://fake-ollama",
-                ["AI:OllamaModel"] = "fake",
+                ["AI:OllamaUrl"] = liveOllamaUrl ?? "http://fake-ollama",
+                ["AI:OllamaModel"] = liveOllamaUrl == null ? "fake" : "gemma4:e4b",
                 ["Interview:TechnicalQuestions"] = technicalQuestions.ToString()
             })
             .Build();
@@ -100,7 +101,7 @@ public sealed class InterviewTestHost : IDisposable
         _profilePath = Path.Combine(Path.GetTempPath(), $"dd-profile-{Guid.NewGuid()}.json");
         Profile = new UserProfileService(mode, _config, NullLogger<UserProfileService>.Instance, _profilePath);
         _ai = new OllamaAiService(
-            new HttpClient(Ollama),
+            liveOllamaUrl == null ? new HttpClient(Ollama) : new HttpClient(),
             _config,
             Services.GetRequiredService<IServiceScopeFactory>(),
             NullLogger<OllamaAiService>.Instance,
