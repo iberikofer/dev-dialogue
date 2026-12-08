@@ -87,6 +87,66 @@ public static class InterviewHarness
     public static bool CanAskToRetry(IReadOnlyList<InterviewMessageDto> transcript)
         => !UsesKinds(transcript) || RetriesForCurrentQuestion(transcript) < MaxRetriesPerQuestion;
 
+    // The interviewer speaks Ukrainian on "ви". The prompt asks for it; when the model still
+    // slips into "ти", FindInformalUk catches it and the reply is asked for again.
+    private static readonly HashSet<string> InformalWords = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "ти", "тебе", "тобі", "тобою",
+        "твій", "твоя", "твоє", "твої", "твою", "твого", "твоєї", "твоєму", "твоїй", "твоїм", "твоїх", "твоєю",
+        "розкажи", "поясни", "спробуй", "напиши", "опиши", "наведи", "назви", "уяви", "скажи", "подумай",
+        "відповідай", "давай", "глянь", "подивись", "подивися", "порівняй", "зверни", "згадай", "уточни", "додай",
+        "продовж", "повтори", "переходь", "тримай", "почни", "покажи", "перевір", "врахуй", "зосередься",
+        "хвилюйся", "вибач", "звертай", "повернись", "постарайся", "дивись", "пам'ятай", "знай", "слухай"
+    };
+
+    private static readonly Regex Word = new(@"[\p{L}'’]+", RegexOptions.Compiled);
+    // Present tense, 2nd person singular: "знаєш", "можеш", "говориш", "сміється" is not one of them.
+    private static readonly Regex SecondPersonVerb = new(@"^\p{L}{2,}(єш|еш|иш|їш)(ся)?$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    // Tech words that only look like "знаєш"-type verbs.
+    private static readonly HashSet<string> NotVerbs = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "рефреш", "фреш", "флеш", "кліш", "фетиш", "англіш", "бекеш"
+    };
+
+    private static bool IsSecondPersonVerb(string word)
+        => word.Length >= 5 && SecondPersonVerb.IsMatch(word) && !NotVerbs.Contains(word);
+
+    /// <summary>"Ти" forms in a Ukrainian reply (pronouns, imperatives, 2nd person verbs); empty when there are none.</summary>
+    public static List<string> FindInformalUk(string? text)
+    {
+        var found = new List<string>();
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return found;
+        }
+        foreach (Match m in Word.Matches(text))
+        {
+            var low = m.Value.ToLowerInvariant().Replace('’', '\'');
+            if (InformalWords.Contains(low) || IsSecondPersonVerb(m.Value))
+            {
+                found.Add(m.Value);
+            }
+        }
+        return found;
+    }
+
+    /// <summary>
+    /// How often Ukrainian model replies slipped into "ти" since the process started:
+    /// replies checked, replies asked for again, and replies replaced by a template.
+    /// </summary>
+    public static class FormalAddressStats
+    {
+        private static int _checked, _retried, _fellBack;
+
+        public static int Checked => Volatile.Read(ref _checked);
+        public static int Retried => Volatile.Read(ref _retried);
+        public static int FellBack => Volatile.Read(ref _fellBack);
+
+        public static void CountChecked() => Interlocked.Increment(ref _checked);
+        public static void CountRetried() => Interlocked.Increment(ref _retried);
+        public static void CountFellBack() => Interlocked.Increment(ref _fellBack);
+    }
+
     /// <summary>Reply when an answer that misses the question is scored instead of retried.</summary>
     public static string NotCountedReply(bool isUk)
         => isUk
@@ -273,6 +333,8 @@ public static class InterviewHarness
     public static string StyleRules(bool isUk)
         => isUk
             ? "\nЯк ти говориш: ти жива людина на усній співбесіді. Коротко, 1-3 речення, як говорять уголос. " +
+              "До кандидата звертайся тільки на «ви»: ви, вас, вам, ваш, «розкажіть», «поясніть», «спробуйте», «ви згадали». " +
+              "Ніколи не кажи «ти», «тобі», «твій», «розкажи», «знаєш». " +
               "Без списків, пунктів, markdown, жирного тексту й емодзі. " +
               "Без шаблонних фраз на кшталт «Чудове питання!», «Звісно!», «Гарна відповідь!», «Давайте розглянемо». " +
               "Не хвали кожну відповідь, реагуй по суті. Не називай балів, відсотків чи оцінок. " +

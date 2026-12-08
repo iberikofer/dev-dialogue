@@ -167,6 +167,27 @@ public class InterviewHarnessTests
         Assert.Equal("Перше. Друге. Третє.", text);
     }
 
+    [Theory]
+    [InlineData("Поясніть різницю між TCP та UDP.")]
+    [InlineData("Ви згадали кеш і рефреш токен, я чекав ще про інвалідацію.")]
+    [InlineData("Як ви це використовуєте? Що скажете про ризики?")]
+    [InlineData("You missed the cleanup, try again.")]
+    public void FindInformalUk_IgnoresFormalAndEnglishText(string text)
+    {
+        Assert.Empty(InterviewHarness.FindInformalUk(text));
+    }
+
+    [Theory]
+    [InlineData("Розкажи коротко про себе.", "Розкажи")]
+    [InlineData("Що ти знаєш про індекси?", "ти")]
+    [InlineData("Твоя відповідь неповна.", "Твоя")]
+    [InlineData("Як це працює, знаєш?", "знаєш")]
+    [InlineData("Давай далі.", "Давай")]
+    public void FindInformalUk_CatchesTiForms(string text, string expected)
+    {
+        Assert.Contains(expected, InterviewHarness.FindInformalUk(text));
+    }
+
     [Fact]
     public void FindQuestionIndexBefore_SkipsRetries()
     {

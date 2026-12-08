@@ -1,3 +1,4 @@
+using DevDialogue.Api.Services.AI;
 using DevDialogue.Api.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -111,6 +112,58 @@ public class InterviewFlowTests
         Assert.NotNull(explanation.CriteriaBreakdown);
         Assert.Equal(4, explanation.CriteriaBreakdown!.Count);
         Assert.NotNull(explanation.LastScore);
+    }
+
+    [Fact]
+    public async Task UkrainianInterviewer_AddressesTheCandidateOnVy_InEveryReply()
+    {
+        using var host = new InterviewTestHost(technicalQuestions: 3);
+        // The model slips into "ти"; nothing of it may reach the candidate.
+        host.Ollama.Reply = "Ти згадав cleanup, але не пояснив масив залежностей. Спробуй розказати, як ти це використовуєш.";
+        var start = await host.Start();
+        var afterIntro = await host.Answer(start.InterviewId, Intro);
+        var question = afterIntro.Message.Split("\n\n").Last();
+
+        await host.Answer(start.InterviewId, "asdfgh qwerty zxcvb");   // retry template
+        await host.Answer(start.InterviewId, "asdfgh qwerty zxcvb");   // scored 0, not counted reply
+        await host.Act(start.InterviewId, "explain_answer");
+        await host.Act(start.InterviewId, "explain_reference");
+        await host.Act(start.InterviewId, "next_question");
+        await host.Answer(start.InterviewId, "не знаю");                // refusal template
+        question = (await host.Act(start.InterviewId, "next_question")).Message;
+        await host.Answer(start.InterviewId, await host.ReferenceFor(question));
+        await host.Complete(start.InterviewId);
+
+        var detail = await host.Detail(start.InterviewId);
+        var replies = detail.Transcript.Where(m => m.Role == "assistant").Select(m => m.Content)
+            .Append(detail.Feedback!.Summary)
+            .Concat(detail.Feedback.Strengths)
+            .Concat(detail.Feedback.Weaknesses)
+            .ToList();
+        Assert.True(replies.Count >= 10);
+        foreach (var reply in replies)
+        {
+            Assert.True(InterviewHarness.FindInformalUk(reply).Count == 0,
+                $"\"ти\" form in: {reply} -> {string.Join(", ", InterviewHarness.FindInformalUk(reply))}");
+        }
+    }
+
+    [Fact]
+    public async Task ReplyOnTi_IsAskedForAgain_AndTheFormalOneIsShown()
+    {
+        using var host = new InterviewTestHost();
+        host.Ollama.Reply = "Ти згадав cleanup, але не пояснив масив залежностей.";
+        host.Ollama.ReplyWhenAskedForVy = "Ви згадали cleanup, але не пояснили масив залежностей.";
+        var start = await host.Start();
+        await host.Answer(start.InterviewId, Intro);
+        var retriedBefore = InterviewHarness.FormalAddressStats.Retried;
+
+        var reply = await host.Answer(start.InterviewId,
+            "useEffect запускається після рендеру, а функція cleanup прибирає підписки перед наступним запуском.");
+
+        Assert.Equal("Ви згадали cleanup, але не пояснили масив залежностей.", reply.Message);
+        Assert.True(InterviewHarness.FormalAddressStats.Retried > retriedBefore);
+        Assert.Contains(host.Ollama.SystemPrompts, p => p.Contains("Напиши заново тільки на «ви»"));
     }
 
     [Fact]
