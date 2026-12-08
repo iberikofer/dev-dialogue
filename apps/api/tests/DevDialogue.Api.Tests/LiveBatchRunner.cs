@@ -64,6 +64,7 @@ public class LiveBatchRunner(ITestOutputHelper output)
         });
 
         await WriteReports(results.OrderBy(r => r.Scenario.Index).ToList(), outDir);
+        await WriteJudgeReport(results.OrderBy(r => r.Scenario.Index).ToList(), outDir);
 
         // How often a Ukrainian reply slipped into «ти»: asked again, then replaced by a template.
         var formal = $"# «ви» check\n\n- Ukrainian model replies checked: {DevDialogue.Api.Services.AI.InterviewHarness.FormalAddressStats.Checked}\n" +
@@ -86,6 +87,115 @@ public class LiveBatchRunner(ITestOutputHelper output)
         var runs = Directory.GetFiles(dir, "*.md").Where(f => !Path.GetFileName(f).StartsWith('_'))
             .Order().Select(InterviewRun.Parse).ToList();
         await WriteReports(runs, dir);
+        if (Environment.GetEnvironmentVariable("DD_LIVE_BATCH_JUDGE") == "1")
+        {
+            await WriteJudgeReport(runs, dir);
+        }
+    }
+
+    /// <summary>
+    /// Asks the local model to check the long replies: does each reference answer explain the topic in full
+    /// (what, how, when, a common mistake), and does each explanation match the score it explains.
+    /// </summary>
+    private async Task WriteJudgeReport(List<InterviewRun> runs, string outDir)
+    {
+        using var http = new HttpClient { BaseAddress = new Uri(OllamaUrl + "/"), Timeout = TimeSpan.FromMinutes(5) };
+        var rows = new List<(string File, string Label, int? Score, JsonElement Verdict, string Text)>();
+        foreach (var run in runs)
+        {
+            for (var i = 0; i < run.Turns.Count; i++)
+            {
+                var t = run.Turns[i];
+                if (t.Speaker != "agent" || t.Label is not ("reference" or "explanation") || string.IsNullOrWhiteSpace(t.Text))
+                {
+                    continue;
+                }
+                var question = run.Turns.Take(i).LastOrDefault(x => x.IsQuestion)?.Text ?? "";
+                var answer = run.Turns.Take(i).LastOrDefault(x => x.Speaker == "candidate" && !x.Text.StartsWith("[кнопка"))?.Text ?? "";
+                var verdict = t.Label == "reference"
+                    ? await Judge.Reference(http, question, t.Text)
+                    : await Judge.Explanation(http, question, answer, t.Score ?? 0, t.Text);
+                rows.Add((run.FileName, t.Label, t.Score, verdict, t.Text));
+            }
+        }
+
+        static bool Is(JsonElement v, string key) => v.TryGetProperty(key, out var p) && p.ValueKind == JsonValueKind.True;
+        static string Reason(JsonElement v) => v.TryGetProperty("reason", out var r) ? r.ToString() : "";
+        var refs = rows.Where(r => r.Label == "reference").ToList();
+        var exps = rows.Where(r => r.Label == "explanation").ToList();
+        var sb = new StringBuilder("# Judge (same local model, so read the flagged replies yourself)\n\n");
+        sb.AppendLine($"## Reference answers: {refs.Count}\n");
+        foreach (var key in new[] { "what", "how", "when", "mistake", "complete" })
+        {
+            sb.AppendLine($"- {key}: {refs.Count(r => Is(r.Verdict, key))} of {refs.Count}");
+        }
+        sb.AppendLine($"\n## Score explanations: {exps.Count}\n");
+        sb.AppendLine($"- matches the score: {exps.Count(r => Is(r.Verdict, "matches_score"))} of {exps.Count}");
+        sb.AppendLine($"- names a gap the answer does not have: {exps.Count(r => Is(r.Verdict, "invented_gap"))}");
+        sb.AppendLine($"- general advice: {exps.Count(r => Is(r.Verdict, "generic_advice"))}");
+        sb.AppendLine("\n## Flagged\n");
+        foreach (var r in rows)
+        {
+            var bad = r.Label == "reference"
+                ? !Is(r.Verdict, "complete") || !Is(r.Verdict, "how")
+                : !Is(r.Verdict, "matches_score") || Is(r.Verdict, "invented_gap") || Is(r.Verdict, "generic_advice");
+            if (bad)
+            {
+                sb.AppendLine($"- **{r.Label}**{(r.Score.HasValue ? $" (score {r.Score})" : "")} · {r.File} · {r.Verdict.GetRawText()}\n  > {r.Text.Replace("\n", " ")}");
+            }
+        }
+        var report = sb.ToString();
+        await File.WriteAllTextAsync(Path.Combine(outDir, "_judge.md"), report, Encoding.UTF8);
+        output.WriteLine(report.Split("\n## Flagged")[0]);
+    }
+
+    private static class Judge
+    {
+        public static Task<JsonElement> Reference(HttpClient http, string question, string reply) => Ask(http,
+            "You check how an interviewer explained the expected answer to an interview question. " +
+            "Reply ONLY with JSON: {\"what\":true|false,\"how\":true|false,\"when\":true|false,\"mistake\":true|false,\"complete\":true|false,\"reason\":\"one short sentence\"}. " +
+            "what: it says what the thing is. how: it explains how it works. when: it says when it is used. " +
+            "mistake: it names a common mistake. complete: someone who reads it could answer the question well.",
+            $"Question: {question}\nExplanation: {reply}");
+
+        public static Task<JsonElement> Explanation(HttpClient http, string question, string answer, int score, string reply) => Ask(http,
+            "You check how an interviewer explained the score of a candidate's answer. " +
+            "Reply ONLY with JSON: {\"matches_score\":true|false,\"invented_gap\":true|false,\"generic_advice\":true|false,\"reason\":\"one short sentence\"}. " +
+            "matches_score: the explanation fits the score (a high score: mostly what was good, plus small gaps; " +
+            "a middle score: what was right and what was missing; a low score: what was missing or wrong). " +
+            "invented_gap: it says something is missing that the candidate's answer actually contains. " +
+            "generic_advice: it gives general advice that has nothing to do with this answer.",
+            $"Question: {question}\nCandidate answer: {answer}\nScore: {score} out of 100\nExplanation: {reply}");
+
+        private static async Task<JsonElement> Ask(HttpClient http, string system, string user)
+        {
+            var body = new
+            {
+                model = "gemma4:e4b",
+                stream = false,
+                format = "json",
+                think = false,
+                options = new { temperature = 0.0, num_predict = 200 },
+                messages = new object[]
+                {
+                    new { role = "system", content = system },
+                    new { role = "user", content = user }
+                }
+            };
+            try
+            {
+                using var response = await http.PostAsJsonAsync("api/chat", body);
+                response.EnsureSuccessStatusCode();
+                using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+                var content = doc.RootElement.GetProperty("message").GetProperty("content").GetString() ?? "{}";
+                using var verdict = JsonDocument.Parse(content);
+                return verdict.RootElement.Clone();
+            }
+            catch (Exception ex)
+            {
+                return JsonDocument.Parse(JsonSerializer.Serialize(new { reason = "judge failed: " + ex.Message })).RootElement.Clone();
+            }
+        }
     }
 
     private async Task WriteReports(List<InterviewRun> results, string outDir)
@@ -135,13 +245,13 @@ public class LiveBatchRunner(ITestOutputHelper output)
             } while (!reply.AwaitingNextAction && attempt < 3);
             run.Scores.Add(reply.LastScore);
 
-            if (q == 1 && reply.SuggestedActions?.Contains("explain_answer") == true)
+            if (q is 1 or 3 && reply.SuggestedActions?.Contains("explain_answer") == true)
             {
                 var ex = await host.Act(start.InterviewId, "explain_answer");
                 run.Candidate("[кнопка: поясни мою відповідь]");
-                run.Agent("explanation", ex.Message);
+                run.Agent("explanation", ex.Message, ex.LastScore ?? reply.LastScore);
             }
-            if (q == 2 && reply.SuggestedActions?.Contains("explain_reference") == true)
+            if (q is 2 or 4 && reply.SuggestedActions?.Contains("explain_reference") == true)
             {
                 var re = await host.Act(start.InterviewId, "explain_reference");
                 run.Candidate("[кнопка: еталонна відповідь]");
@@ -230,6 +340,7 @@ public class LiveBatchRunner(ITestOutputHelper output)
             var h = HeaderLine.Match(lines[0]);
             var run = new InterviewRun(new Scenario(int.Parse(h.Groups[1].Value), h.Groups[2].Value, h.Groups[3].Value,
                 h.Groups[4].Value, h.Groups[5].Value == "adaptive", h.Groups[6].Value));
+            var inFooter = false;
             foreach (var line in lines.Skip(1))
             {
                 var m = AgentLine.Match(line);
@@ -249,6 +360,20 @@ public class LiveBatchRunner(ITestOutputHelper output)
                     var fin = Regex.Match(line, @"Фінальний бал: (\d+)");
                     if (fin.Success) run.FinalScore = int.Parse(fin.Groups[1].Value);
                 }
+                else if (line == "---")
+                {
+                    inFooter = true;
+                }
+                else if (!inFooter && run.Turns.Count > 0)
+                {
+                    // A long reply (paragraphs, code) goes on over the next lines.
+                    var last = run.Turns[^1];
+                    run.Turns[^1] = last with { Text = last.Text + "\n" + line };
+                }
+            }
+            for (var i = 0; i < run.Turns.Count; i++)
+            {
+                run.Turns[i] = run.Turns[i] with { Text = run.Turns[i].Text.TrimEnd() };
             }
             return run;
         }
@@ -427,20 +552,28 @@ public class LiveBatchRunner(ITestOutputHelper output)
                         continue;
                     }
                     replies++;
-                    var low = t.Text.ToLowerInvariant();
                     void Flag(string kind) => issues.Add((kind, run.FileName, t.Label, t.Text));
+
+                    // Code in ``` is allowed in the long replies only, and is not checked as speech.
+                    var hasCode = t.Text.Contains("```");
+                    var speech = CodeBlock.Replace(t.Text, " ");
+                    var low = speech.ToLowerInvariant();
+                    var (minSentences, maxSentences) = SentenceRange(t.Label);
+                    if (hasCode && minSentences == 0) Flag("code in a short reply");
 
                     if (StockPhrases.Any(p => Regex.IsMatch(low, $@"(?<!\p{{L}}){Regex.Escape(p)}(?!\p{{L}})"))) Flag("stock phrase");
                     if (Farewells.Any(low.Contains)) Flag("farewell");
                     if (Bureaucratese.Any(low.Contains)) Flag("bureaucratese");
-                    if (Regex.IsMatch(t.Text, @"\*\*|__|`|^\s*[-•*]\s|^\s*\d+[.)]\s|#", RegexOptions.Multiline)) Flag("markdown/list");
-                    if (Regex.IsMatch(t.Text, @"\p{So}|\p{Cs}")) Flag("emoji");
-                    if (Regex.IsMatch(t.Text, @"\d+\s*/\s*100|\d+\s*%|\bбал(и|ів)?\b\s*\d|\d+\s*бал")) Flag("score in text");
-                    var sentences = SplitSentences(t.Text);
-                    var limit = t.Label == "report summary" ? 4 : 3;
-                    if (sentences.Count > limit) Flag($"{sentences.Count} sentences");
+                    if (Regex.IsMatch(speech, @"\*\*|__|`|^\s*[-•*]\s|^\s*\d+[.)]\s|^\s*#", RegexOptions.Multiline)) Flag("markdown/list");
+                    if (minSentences == 0 && speech.Trim().Contains('\n')) Flag("paragraphs in a short reply");
+                    if (Regex.IsMatch(speech, @"\p{So}|\p{Cs}")) Flag("emoji");
+                    if (Regex.IsMatch(speech, @"\d+\s*/\s*100|\d+\s*%|\bбал(и|ів)?\b\s*\d|\d+\s*бал")) Flag("score in text");
+                    var sentences = SplitSentences(speech);
+                    if (sentences.Count > maxSentences) Flag($"too many sentences ({sentences.Count}, max {maxSentences})");
+                    if (sentences.Count < minSentences) Flag($"too few sentences ({sentences.Count}, min {minSentences})");
                     if (sentences.Any(s => WordCount(s) > 28)) Flag("long sentence");
-                    if (t.Score is < 50 && Praise.Any(p => Regex.IsMatch(low, $@"(?<!\p{{L}}){Regex.Escape(p)}"))) Flag($"praise on weak answer ({t.Score})");
+                    // An explanation of a low score may name what was right; that is not praise.
+                    if (t.Score is < 50 && t.Label != "explanation" && Praise.Any(p => Regex.IsMatch(low, $@"(?<!\p{{L}}){Regex.Escape(p)}"))) Flag($"praise on weak answer ({t.Score})");
                     if (t.Label == "retry" && Regex.IsMatch(low, "знову|again and again|once again")) Flag("retry says 'again'");
                     if (t.Score.HasValue && Regex.IsMatch(low, @"спробуйте ще|спробуйте написати|напишіть ще|try again|write .* again|answer again"))
                         Flag("asks to retry after scoring");
@@ -472,6 +605,17 @@ public class LiveBatchRunner(ITestOutputHelper output)
             foreach (var x in issues) sb.AppendLine($"- **{x.Kind}** · {x.File} · {x.Label}: {x.Text.Replace("\n", " ")}");
             return sb.ToString();
         }
+
+        private static readonly Regex CodeBlock = new(@"```[\s\S]*?(```|$)");
+
+        /// <summary>How many sentences a reply of this kind may have: the reference answer and the score explanation are longer.</summary>
+        private static (int Min, int Max) SentenceRange(string label) => label switch
+        {
+            "reference" => (5, 10),
+            "explanation" => (3, 6),
+            "report summary" => (0, 4),
+            _ => (0, 3)
+        };
 
         public static List<string> SplitSentences(string text)
             => Regex.Split(text.Trim(), @"(?<=[.!?…])\s+").Where(s => !string.IsNullOrWhiteSpace(s)).ToList();
