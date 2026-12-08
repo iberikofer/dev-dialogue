@@ -807,22 +807,6 @@ public class OllamaAiService : IAiService
         return BuildCriteriaResult(fbScores.Accuracy, fbScores.Completeness, fbScores.Terminology, fbScores.Clarity, isUk, fbVerdict, visualContext);
     }
 
-    private async Task<string> GenerateEvaluationReactionAsync(
-        string questionText,
-        string expectedAnswer,
-        string userAnswer,
-        CriteriaEvaluationResult evaluation,
-        VisualContextDto? visualContext,
-        bool isUk,
-        CancellationToken cancellationToken,
-        int retryAttempt = 1,
-        IReadOnlyList<string>? recentAssistantReplies = null)
-    {
-        var (text, _) = await GenerateEvaluationReactionStyledAsync(
-            questionText, expectedAnswer, userAnswer, evaluation, visualContext, isUk, false, cancellationToken, retryAttempt, recentAssistantReplies);
-        return text;
-    }
-
     private async Task<(string Text, string? Emotion)> GenerateEvaluationReactionStyledAsync(
         string questionText,
         string expectedAnswer,
