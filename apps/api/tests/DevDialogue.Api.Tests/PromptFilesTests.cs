@@ -83,6 +83,18 @@ public class PromptFilesTests
         }
     }
 
+    [Theory]
+    [InlineData("uk")]
+    [InlineData("en")]
+    public void GapForms_AreFive_AndEachIsFoundByItsOwnMarker(string lang)
+    {
+        var prompts = PromptLibrary.Load(new ListLogger(), PromptDir);
+        var forms = InterviewHarness.ParseGapForms(prompts.Text("reaction", $"{lang} gaps"));
+
+        Assert.Equal(5, forms.Count);
+        Assert.All(forms, f => Assert.Equal(f, InterviewHarness.GapFormOf(f.Text, forms)));
+    }
+
     [Fact]
     public void Text_FillsVariables_ButNotTheJsonExample_OrTheValues()
     {

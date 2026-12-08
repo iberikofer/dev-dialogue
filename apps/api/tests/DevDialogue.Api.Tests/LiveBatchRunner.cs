@@ -4,6 +4,8 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using DevDialogue.Api.Models.Dtos;
+using DevDialogue.Api.Services.AI;
+using Microsoft.Extensions.Logging.Abstractions;
 using Xunit.Abstractions;
 
 namespace DevDialogue.Api.Tests;
@@ -177,15 +179,18 @@ public class LiveBatchRunner(ITestOutputHelper output)
             for (var i = 0; i < run.Turns.Count; i++)
             {
                 var t = run.Turns[i];
-                if (t.Speaker != "agent" || t.Label is not ("reference" or "explanation") || string.IsNullOrWhiteSpace(t.Text))
+                if (t.Speaker != "agent" || t.Label is not ("reference" or "explanation" or "evaluation") || string.IsNullOrWhiteSpace(t.Text))
                 {
                     continue;
                 }
                 var question = run.Turns.Take(i).LastOrDefault(x => x.IsQuestion)?.Text ?? "";
                 var answer = run.Turns.Take(i).LastOrDefault(x => x.Speaker == "candidate" && !x.Text.StartsWith("[кнопка"))?.Text ?? "";
-                var verdict = t.Label == "reference"
-                    ? await Judge.Reference(http, question, t.Text)
-                    : await Judge.Explanation(http, question, answer, t.Score ?? 0, t.Text);
+                var verdict = t.Label switch
+                {
+                    "reference" => await Judge.Reference(http, question, t.Text),
+                    "evaluation" => await Judge.Reaction(http, question, answer, t.Text),
+                    _ => await Judge.Explanation(http, question, answer, t.Score ?? 0, t.Text)
+                };
                 rows.Add((run.FileName, t.Label, t.Score, verdict, t.Text));
             }
         }
@@ -194,6 +199,7 @@ public class LiveBatchRunner(ITestOutputHelper output)
         static string Reason(JsonElement v) => v.TryGetProperty("reason", out var r) ? r.ToString() : "";
         var refs = rows.Where(r => r.Label == "reference").ToList();
         var exps = rows.Where(r => r.Label == "explanation").ToList();
+        var reactions = rows.Where(r => r.Label == "evaluation").ToList();
         var sb = new StringBuilder("# Judge (same local model, so read the flagged replies yourself)\n\n" +
                                    $"Interviews judged: {string.Join(", ", judged.Select(r => r.Scenario.Index.ToString("00")))}\n\n");
         sb.AppendLine($"## Reference answers: {refs.Count}\n");
@@ -205,12 +211,17 @@ public class LiveBatchRunner(ITestOutputHelper output)
         sb.AppendLine($"- matches the score: {exps.Count(r => Is(r.Verdict, "matches_score"))} of {exps.Count}");
         sb.AppendLine($"- names a gap the answer does not have: {exps.Count(r => Is(r.Verdict, "invented_gap"))}");
         sb.AppendLine($"- general advice: {exps.Count(r => Is(r.Verdict, "generic_advice"))}");
+        sb.AppendLine($"\n## Reactions: {reactions.Count}\n");
+        sb.AppendLine($"- names as missing what the answer has: {reactions.Count(r => Is(r.Verdict, "invented_gap"))}");
         sb.AppendLine("\n## Flagged\n");
         foreach (var r in rows)
         {
-            var bad = r.Label == "reference"
-                ? !Is(r.Verdict, "complete") || !Is(r.Verdict, "how")
-                : !Is(r.Verdict, "matches_score") || Is(r.Verdict, "invented_gap") || Is(r.Verdict, "generic_advice");
+            var bad = r.Label switch
+            {
+                "reference" => !Is(r.Verdict, "complete") || !Is(r.Verdict, "how"),
+                "evaluation" => Is(r.Verdict, "invented_gap"),
+                _ => !Is(r.Verdict, "matches_score") || Is(r.Verdict, "invented_gap") || Is(r.Verdict, "generic_advice")
+            };
             if (bad)
             {
                 sb.AppendLine($"- **{r.Label}**{(r.Score.HasValue ? $" (score {r.Score})" : "")} · {r.File} · {r.Verdict.GetRawText()}\n  > {r.Text.Replace("\n", " ")}");
@@ -238,6 +249,14 @@ public class LiveBatchRunner(ITestOutputHelper output)
             "invented_gap: it says something is missing that the candidate's answer actually contains. " +
             "generic_advice: it gives general advice that has nothing to do with this answer.",
             $"Question: {question}\nCandidate answer: {answer}\nScore: {score} out of 100\nExplanation: {reply}");
+
+        public static Task<JsonElement> Reaction(HttpClient http, string question, string answer, string reply) => Ask(http,
+            "You check an interviewer's short reaction to a candidate's answer. " +
+            "Reply ONLY with JSON: {\"invented_gap\":true|false,\"reason\":\"one short sentence\"}. " +
+            "invented_gap: the reaction says something was not mentioned, is missing or was skipped, " +
+            "but the candidate's answer does mention it, even in other words. " +
+            "A reaction that names nothing as missing, or names something the answer really lacks, is false.",
+            $"Question: {question}\nCandidate answer: {answer}\nReaction: {reply}");
 
         private static async Task<JsonElement> Ask(HttpClient http, string system, string user)
         {
@@ -604,6 +623,9 @@ public class LiveBatchRunner(ITestOutputHelper output)
             "варто зазначити", "даний", "дана відповідь", "з точки зору", "in terms of", "it is important to note", "it's worth noting"
         ];
 
+        // The ways to say what was missing (reaction.md, «gaps»): none may repeat within an interview while unused ones are left.
+        private static readonly PromptLibrary Prompts = PromptLibrary.Load(NullLogger.Instance);
+
         public static string Build(List<InterviewRun> runs)
         {
             var issues = new List<(string Kind, string File, string Label, string Text)>();
@@ -614,6 +636,8 @@ public class LiveBatchRunner(ITestOutputHelper output)
             {
                 // Short first sentences of the reactions ("Так.", "Right."): none may repeat within an interview.
                 var openings = new HashSet<string>();
+                var gapForms = InterviewHarness.ParseGapForms(Prompts.Text("reaction", $"{run.Scenario.Language} gaps"));
+                var usedGaps = new List<InterviewHarness.GapForm>();
                 for (var i = 0; i < run.Turns.Count; i++)
                 {
                     var t = run.Turns[i];
@@ -649,6 +673,12 @@ public class LiveBatchRunner(ITestOutputHelper output)
                     if (t.Label == "explanation" && t.Score >= 90 && SplitSentences(speech).FirstOrDefault() is { } first
                         && Verdicts.Concat(["дуже", "чітко", "very well", "very good", "clearly", "correctly"]).Any(p => first.ToLowerInvariant().Contains(p)))
                         Flag("praise at the start of a 90+ explanation");
+                    if (t.Label == "evaluation" && InterviewHarness.GapFormOf(speech, gapForms) is { } gap)
+                    {
+                        if (usedGaps.Count > 0 && (usedGaps[^1] == gap || (usedGaps.Contains(gap) && usedGaps.Distinct().Count() < gapForms.Count)))
+                            Flag($"same gap form as an earlier reaction ({gap.Marker})");
+                        usedGaps.Add(gap);
+                    }
                     if (t.Label == "evaluation" && DevDialogue.Api.Services.AI.InterviewHarness.FindQuestion(speech) is { Count: > 0 } asked)
                         Flag($"question in reaction ({string.Join(", ", asked.Distinct())})");
                     if (t.Label == "evaluation" && Verdicts.Any(p => Regex.IsMatch(low, $@"(?<!\p{{L}}){Regex.Escape(p)}"))) Flag("verdict in reaction");

@@ -843,7 +843,10 @@ public class OllamaAiService : IAiService
         var opening = word == null
             ? _prompts.Text("reaction", $"{lang} opening none")
             : _prompts.Text("reaction", $"{lang} opening with", ("word", word));
-        var systemPrompt = _prompts.Text("reaction", $"{lang} system", ("opening", opening)) + Style(isUk);
+        // A different way to say what was missing each time: the same form over and over sounds like a robot.
+        var gap = InterviewHarness.PickGapForm(
+            InterviewHarness.ParseGapForms(_prompts.Text("reaction", $"{lang} gaps")), earlierReactions ?? [], Random.Shared);
+        var systemPrompt = _prompts.Text("reaction", $"{lang} system", ("opening", opening), ("gap", gap.Text)) + Style(isUk);
 
         if (adaptive)
         {

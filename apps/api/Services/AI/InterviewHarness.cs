@@ -394,12 +394,47 @@ public static class InterviewHarness
     {
         var options = confirmations.Select(c => (string?)c).Append(null).ToList();
         var used = earlierReactions.Select(r => OpeningOf(r, confirmations)).ToList();
+        return PickUnused(options, used, random);
+    }
+
+    // An option not used yet; once all are, any but the last used one.
+    private static T PickUnused<T>(IReadOnlyList<T> options, IReadOnlyList<T> used, Random random)
+    {
         var fresh = options.Where(o => !used.Contains(o)).ToList();
         if (fresh.Count == 0)
         {
-            fresh = options.Where(o => o != used[^1]).ToList();
+            fresh = options.Where(o => !EqualityComparer<T>.Default.Equals(o, used[^1])).ToList();
         }
         return fresh[random.Next(fresh.Count)];
+    }
+
+    /// <summary>A way to say what was missing: <see cref="Text"/> goes to the model, <see cref="Marker"/> finds it in a reaction.</summary>
+    public sealed record GapForm(string Marker, string Text);
+
+    /// <summary>Gap forms from a prompt section, one «marker | form» per line.</summary>
+    public static List<GapForm> ParseGapForms(string section)
+        => section.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(line => line.Split('|', 2, StringSplitOptions.TrimEntries))
+            .Where(parts => parts.Length == 2 && parts[0].Length > 0 && parts[1].Length > 0)
+            .Select(parts => new GapForm(parts[0], parts[1]))
+            .ToList();
+
+    /// <summary>The gap form a reaction uses: the one whose marker comes first in it, or null.</summary>
+    public static GapForm? GapFormOf(string reaction, IReadOnlyList<GapForm> forms)
+        => forms.Select(f => (Form: f, At: reaction.IndexOf(f.Marker, StringComparison.OrdinalIgnoreCase)))
+            .Where(x => x.At >= 0)
+            .OrderBy(x => x.At)
+            .Select(x => x.Form)
+            .FirstOrDefault();
+
+    /// <summary>
+    /// How this reaction says what was missing: a form no earlier reaction in this interview used;
+    /// once all are used, any but the last one used.
+    /// </summary>
+    public static GapForm PickGapForm(IReadOnlyList<GapForm> forms, IReadOnlyList<string> earlierReactions, Random random)
+    {
+        var used = earlierReactions.Select(r => GapFormOf(r, forms)).OfType<GapForm>().ToList();
+        return PickUnused(forms, used, random);
     }
 
     private static readonly string[] NeutralReactionsUk = ["Зрозуміло.", "Добре, далі.", "Прийнято."];

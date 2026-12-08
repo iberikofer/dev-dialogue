@@ -177,6 +177,7 @@ public class PromptSnapshot(ITestOutputHelper output)
             text = Regex.Replace(text, @"^(\d+)\) ""[^""]*"" ->", "$1) \"<QUESTION>\" ->", RegexOptions.Multiline);
             // How a reaction to a strong answer starts is picked at random too.
             text = Regex.Replace(text, @"(Якщо відповідь сильна|If the answer is strong): [^\n]*?(без питання|not a question)\.", "$1: <OPENING>.");
+            text = Regex.Replace(text, @"(за формою «)[^»]*(»)|(in the form "")[^""]*("")", "$1$3<GAP>$2$4");
             // Only the tone itself is random; the attempt number and the previous replies stay.
             return Regex.Replace(text, @"^(Тон|Tone):[^\n]*?\((?:емоція|emotion)[^)]*\)\.", "$1: <TONE>.", RegexOptions.Multiline);
         }

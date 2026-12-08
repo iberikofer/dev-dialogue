@@ -16,11 +16,11 @@
 
 ## uk no question
 
-У попередній спробі ти запитав кандидата або попросив щось уточнити ({words}). Відповісти на це кандидат не може: після реакції він тільки переходить далі. Напиши заново без жодного питання і прохання. Чого бракувало — скажи як факт, за формою «Про <що> не сказано, а <чому це важливо>.»
+У попередній спробі ти запитав кандидата або попросив щось уточнити ({words}). Відповісти на це кандидат не може: після реакції він тільки переходить далі. Напиши заново без жодного питання і прохання. Чого бракувало — скажи як факт.
 
 ## en no question
 
-In the previous attempt you asked the candidate something or asked them to clarify ({words}). They can't answer that: after the reaction they only move on. Write it again with no question and no request. State what was missing as a fact, in the form "<What> wasn't mentioned, and <why it matters>."
+In the previous attempt you asked the candidate something or asked them to clarify ({words}). They can't answer that: after the reaction they only move on. Write it again with no question and no request. State what was missing as a fact.
 
 ## uk quotes
 

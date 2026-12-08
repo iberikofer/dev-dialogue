@@ -335,6 +335,40 @@ public class InterviewHarnessTests
     public void FindQuestion_IgnoresStatements(string text)
         => Assert.Empty(InterviewHarness.FindQuestion(text));
 
+    private static readonly List<InterviewHarness.GapForm> Gaps = InterviewHarness.ParseGapForms(
+        "не сказано | Про <що> не сказано, а <чому це важливо>.\n" +
+        "бракує | Бракує <чого>: <чому це важливо>.\n" +
+        "ще важливо | Ще важливо <що>: <чому це важливо>.\n" +
+        "не вистачило | Не вистачило <чого>, а <чому це важливо>.\n" +
+        "пропущено | Пропущено <що>, а <чому це важливо>.");
+
+    [Theory]
+    [InlineData("Про масив залежностей не сказано, а від нього залежить, коли спрацює ефект.", "не сказано")]
+    [InlineData("Так. Бракує cleanup: без нього підписка лишиться.", "бракує")]
+    [InlineData("Не сказано про масив залежностей, хоча бракує й cleanup.", "не сказано")]
+    [InlineData("Cleanup прибирає підписки перед наступним запуском.", null)]
+    public void GapFormOf_FindsTheFormThatComesFirst(string reaction, string? marker)
+        => Assert.Equal(marker, InterviewHarness.GapFormOf(reaction, Gaps)?.Marker);
+
+    [Fact]
+    public void PickGapForm_NeverRepeatsAFormWithinTheInterview_WhileOthersAreLeft()
+    {
+        for (var seed = 0; seed < 30; seed++)
+        {
+            var random = new Random(seed);
+            var said = new List<string> { "Так. Cleanup прибирає підписки." };
+            for (var i = 0; i < Gaps.Count; i++)
+            {
+                var gap = InterviewHarness.PickGapForm(Gaps, said, random);
+                said.Add(gap.Text.Replace("<", "").Replace(">", ""));
+            }
+
+            var used = said.Select(r => InterviewHarness.GapFormOf(r, Gaps)).OfType<InterviewHarness.GapForm>().ToList();
+            Assert.Equal(Gaps.Count, used.Distinct().Count());
+            Assert.NotEqual(used[^1], InterviewHarness.PickGapForm(Gaps, said, random));
+        }
+    }
+
     [Fact]
     public void NeutralReaction_GoesInTurnAndNeverRepeatsThePreviousOne()
     {
