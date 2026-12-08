@@ -22,7 +22,7 @@ Return ONLY JSON: {"reply":"..."}.
 
 ## uk task top
 
-Бал дуже високий: відповідь по суті повна, так чесно і скажи, коротко назвавши, що в ній є. Назви одну дрібницю, якої бракує, тільки якщо вона справді є в Еталоні і її нема у відповіді; якщо такої нема, нічого не вигадуй.
+Бал дуже високий. Почни одразу з суті, без оцінних слів («дуже», «добре», «чітко», «правильно», «чудово», «відмінно»): перше речення — «Ви назвали …» або «У відповіді є …» і що саме покриває тему. Потім назви одну дрібницю, лише якщо вона є в Еталоні і її справді нема у відповіді; якщо такої нема, скажи, що відповідь по суті повна, і нічого не вигадуй.
 
 ## uk task high
 
@@ -38,7 +38,7 @@ Return ONLY JSON: {"reply":"..."}.
 
 ## en task top
 
-The score is very high: the answer is complete in substance, say so honestly and briefly name what it covers. Name one small thing it lacks only if it really is in the Reference and missing from the answer; if there is none, don't make one up.
+The score is very high. Start straight with the substance, without grading words ("very", "well", "clearly", "correctly", "great", "excellent"): the first sentence is "You named ..." or "The answer has ..." and what exactly covers the topic. Then name one small thing only if it is in the Reference and really missing from the answer; if there is none, say the answer is complete in substance and don't make one up.
 
 ## en task high
 

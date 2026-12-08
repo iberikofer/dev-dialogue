@@ -587,9 +587,9 @@ public class LiveBatchRunner(ITestOutputHelper output)
         private static readonly string[] Verdicts =
         [
             "чітко опис", "чітко поясн", "добре опис", "добре поясн", "це достатньо", "цього достатньо",
-            "правильно зрозумі", "чудово", "відмінно",
+            "правильно зрозумі", "ви правильно", "чудово", "відмінно",
             "clearly described", "clearly explained", "well explained", "explained well", "described well",
-            "that's enough", "that is enough", "understood correctly", "understood it correctly", "great", "excellent"
+            "that's enough", "that is enough", "understood correctly", "understood it correctly", "you correctly", "great", "excellent"
         ];
         private static readonly string[] Farewells =
         [
@@ -610,6 +610,8 @@ public class LiveBatchRunner(ITestOutputHelper output)
 
             foreach (var run in runs)
             {
+                // Short first sentences of the reactions ("Так.", "Right."): none may repeat within an interview.
+                var openings = new HashSet<string>();
                 for (var i = 0; i < run.Turns.Count; i++)
                 {
                     var t = run.Turns[i];
@@ -640,6 +642,11 @@ public class LiveBatchRunner(ITestOutputHelper output)
                     if (hasCode && minSentences == 0) Flag("code in a short reply");
 
                     if (StockPhrases.Any(p => Regex.IsMatch(low, $@"(?<!\p{{L}}){Regex.Escape(p)}(?!\p{{L}})"))) Flag("stock phrase");
+                    if (t.Label == "evaluation" && ShortOpening(speech) is { } opening && !openings.Add(opening))
+                        Flag($"same opening as an earlier reaction ({opening})");
+                    if (t.Label == "explanation" && t.Score >= 90 && SplitSentences(speech).FirstOrDefault() is { } first
+                        && Verdicts.Concat(["дуже", "чітко", "very well", "very good", "clearly", "correctly"]).Any(p => first.ToLowerInvariant().Contains(p)))
+                        Flag("praise at the start of a 90+ explanation");
                     if (t.Label == "evaluation" && Verdicts.Any(p => Regex.IsMatch(low, $@"(?<!\p{{L}}){Regex.Escape(p)}"))) Flag("verdict in reaction");
                     if (Farewells.Any(low.Contains)) Flag("farewell");
                     if (Bureaucratese.Any(low.Contains)) Flag("bureaucratese");
@@ -700,6 +707,12 @@ public class LiveBatchRunner(ITestOutputHelper output)
 
         public static List<string> SplitSentences(string text)
             => Regex.Split(text.Trim(), @"(?<=[.!?…])\s+").Where(s => !string.IsNullOrWhiteSpace(s)).ToList();
+
+        /// <summary>The first sentence of a reply when it is a short confirmation (up to 3 words), lower case, without punctuation.</summary>
+        private static string? ShortOpening(string speech)
+            => SplitSentences(speech).FirstOrDefault() is { } first && WordCount(first) <= 3
+                ? Regex.Replace(first.ToLowerInvariant(), @"[^\p{L}\s]", "").Trim()
+                : null;
 
         private static int WordCount(string s) => Regex.Matches(s, @"\p{L}+").Count;
     }

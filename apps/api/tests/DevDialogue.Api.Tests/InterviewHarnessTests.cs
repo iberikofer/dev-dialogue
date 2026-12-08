@@ -315,4 +315,37 @@ public class InterviewHarnessTests
 
         Assert.Equal(3, InterviewHarness.FindQuestionIndexBefore(transcript, 6));
     }
+
+    private static readonly string[] Confirmations = ["Так.", "Вірно.", "Добре.", "Згоден.", "Так, саме так."];
+
+    [Theory]
+    [InlineData("Так, саме так. Ви згадали cleanup.", "Так, саме так.")]
+    [InlineData("Так, вірно. Ви згадали cleanup.", "Так.")]
+    [InlineData("вірно, і ще про масив залежностей.", "Вірно.")]
+    [InlineData("Ви згадали cleanup.", null)]
+    [InlineData("Таким чином, ефект запускається.", null)]
+    public void OpeningOf_FindsTheConfirmationAReactionStartsWith(string reaction, string? expected)
+        => Assert.Equal(expected, InterviewHarness.OpeningOf(reaction, Confirmations));
+
+    [Fact]
+    public void PickOpening_SkipsEveryOpeningUsedEarlierInTheInterview()
+    {
+        string[] earlier = ["Так. Ви згадали cleanup.", "Добре, і масив залежностей теж.", "Ви згадали порожній масив."];
+
+        for (var seed = 0; seed < 50; seed++)
+        {
+            var picked = InterviewHarness.PickOpening(Confirmations, earlier, new Random(seed));
+            Assert.Contains(picked, new[] { "Вірно.", "Згоден.", "Так, саме так." });
+        }
+    }
+
+    [Fact]
+    public void PickOpening_OnceAllAreUsed_OnlyAvoidsTheLastOne()
+    {
+        string[] earlier = ["Так. А.", "Вірно. Б.", "Добре. В.", "Згоден. Г.", "Так, саме так. Д.", "Ви згадали Е."];
+        var picked = Enumerable.Range(0, 200).Select(seed => InterviewHarness.PickOpening(Confirmations, earlier, new Random(seed))).ToHashSet();
+
+        Assert.DoesNotContain(null, picked);
+        Assert.Equal(5, picked.Count);
+    }
 }

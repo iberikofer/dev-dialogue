@@ -303,7 +303,11 @@ public class OllamaAiService : IAiService
                 adaptive,
                 cancellationToken,
                 retryAttempt,
-                recentRetryReplies);
+                recentRetryReplies,
+                // Reactions to the earlier strong answers, so this one starts differently.
+                transcript.Where(m => m.Kind == InterviewHarness.Kinds.Evaluation
+                                      && m.Criteria?.GetValueOrDefault("total") >= 80)
+                    .Select(m => m.Content).ToList());
             reaction = evalReaction;
 
             emotion = evaluation.Verdict == "nonsense"
@@ -799,7 +803,8 @@ public class OllamaAiService : IAiService
         bool adaptive,
         CancellationToken cancellationToken,
         int retryAttempt = 1,
-        IReadOnlyList<string>? recentAssistantReplies = null)
+        IReadOnlyList<string>? recentAssistantReplies = null,
+        IReadOnlyList<string>? earlierStrongReactions = null)
     {
         if (evaluation.Verdict is "nonsense" or "refusal" || (evaluation.CriteriaMap.GetValueOrDefault("accuracy") <= 10 && evaluation.TotalScore <= 20))
         {
@@ -826,7 +831,16 @@ public class OllamaAiService : IAiService
                 ("lighting", visualContext.LightingScore), ("posture", visualContext.PostureScore), ("emotion", visualContext.Emotion));
         }
 
-        var systemPrompt = _prompts.Text("reaction", $"{lang} system") + Style(isUk);
+        var confirmations = _prompts.Text("reaction", $"{lang} confirmations")
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        // A confirmation word only for a strong answer: given one, the model also confirmed a 64.
+        var word = evaluation.TotalScore >= 80
+            ? InterviewHarness.PickOpening(confirmations, earlierStrongReactions ?? [], Random.Shared)
+            : null;
+        var opening = word == null
+            ? _prompts.Text("reaction", $"{lang} opening none")
+            : _prompts.Text("reaction", $"{lang} opening with", ("word", word));
+        var systemPrompt = _prompts.Text("reaction", $"{lang} system", ("opening", opening)) + Style(isUk);
 
         if (adaptive)
         {

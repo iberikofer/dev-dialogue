@@ -185,6 +185,42 @@ public class InterviewFlowTests
     }
 
     [Fact]
+    public async Task StrongAnswers_InARow_StartTheirReactionsDifferently()
+    {
+        using var host = new InterviewTestHost(technicalQuestions: 3);
+        host.Ollama.Reply = "Так, саме так. Ви згадали cleanup.";
+        var start = await host.Start();
+        var question = (await host.Answer(start.InterviewId, Intro)).Message.Split("\n\n").Last();
+        await host.Answer(start.InterviewId, await host.ReferenceFor(question));
+        question = (await host.Act(start.InterviewId, "next_question")).Message;
+
+        await host.Answer(start.InterviewId, await host.ReferenceFor(question));
+
+        // The first reaction started with «Так, саме так.», so the second is told to start some other way.
+        var system = host.Ollama.Requests.Last(r => r.System.Contains("Відреагуй як живий інтерв'юер")).System;
+        Assert.DoesNotContain("«Так, саме так.»", system);
+        Assert.Matches("почни з короткого підтвердження «(Так|Вірно|Добре|Згоден)\\.»|не починай зі слова-підтвердження", system);
+    }
+
+    [Fact]
+    public async Task PartialAnswer_GetsNoConfirmationWord()
+    {
+        using var host = new InterviewTestHost();
+        host.Ollama.EvaluationVerdict = "partial";
+        host.Ollama.EvaluationScore = 60;
+        var start = await host.Start();
+        await host.Answer(start.InterviewId, Intro);
+
+        var scored = await host.Answer(start.InterviewId,
+            "useEffect запускається після рендеру, а функція cleanup прибирає підписки перед наступним запуском.");
+
+        var system = host.Ollama.Requests.Last(r => r.System.Contains("Відреагуй як живий інтерв'юер")).System;
+        Assert.True(scored.LastScore < 80, $"score {scored.LastScore}");
+        Assert.Contains("не починай зі слова-підтвердження", system);
+        Assert.DoesNotContain("почни з короткого підтвердження", system);
+    }
+
+    [Fact]
     public async Task ExplainAnswer_ToATopScore_NamesNoWeakestCriterion()
     {
         using var host = new InterviewTestHost();

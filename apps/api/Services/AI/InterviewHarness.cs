@@ -339,6 +339,39 @@ public static class InterviewHarness
 
     // ---------- How the interviewer talks ----------
 
+    /// <summary>
+    /// How the reaction to a strong answer starts: one of <paramref name="confirmations"/>, or null for none
+    /// (straight to a detail). Openings of the earlier reactions in this interview are skipped; once all are used,
+    /// only the last one is, so two reactions in a row never start the same way.
+    /// </summary>
+    public static string? PickOpening(IReadOnlyList<string> confirmations, IReadOnlyList<string> earlierReactions, Random random)
+    {
+        var options = confirmations.Select(c => (string?)c).Append(null).ToList();
+        var used = earlierReactions.Select(r => OpeningOf(r, confirmations)).ToList();
+        var fresh = options.Where(o => !used.Contains(o)).ToList();
+        if (fresh.Count == 0)
+        {
+            fresh = options.Where(o => o != used[^1]).ToList();
+        }
+        return fresh[random.Next(fresh.Count)];
+    }
+
+    /// <summary>The confirmation a reaction starts with («Так.» for «Так, саме так...» only if that one is not listed), or null.</summary>
+    public static string? OpeningOf(string reaction, IReadOnlyList<string> confirmations)
+    {
+        var text = reaction.TrimStart();
+        foreach (var confirmation in confirmations.OrderByDescending(c => c.Length))
+        {
+            var core = confirmation.TrimEnd('.', '!');
+            if (text.StartsWith(core, StringComparison.OrdinalIgnoreCase)
+                && (text.Length == core.Length || !char.IsLetter(text[core.Length])))
+            {
+                return confirmation;
+            }
+        }
+        return null;
+    }
+
     private static readonly string[] StockOpeners =
     [
         "чудове питання", "гарне питання", "хороше питання", "звісно", "звичайно", "гарна відповідь",
