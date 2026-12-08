@@ -516,7 +516,7 @@ export function mountApartmentStudio(
     antialias: true,
     powerPreference: 'high-performance',
   });
-  const dpr = Math.min(window.devicePixelRatio, compactInit ? 1.25 : 1.75);
+  const dpr = Math.min(window.devicePixelRatio, compactInit ? 1.0 : 1.25);
   renderer.setPixelRatio(dpr);
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -564,7 +564,7 @@ export function mountApartmentStudio(
   // MSAA HalfFloat EffectComposer (desktop) -> mobile renders directly via renderer.render() to save 5-mip bloom fill-rate
   const composerTarget = new THREE.WebGLRenderTarget(window.innerWidth, window.innerHeight, {
     type: THREE.HalfFloatType,
-    samples: compactInit ? 0 : 4,
+    samples: compactInit ? 0 : 2,
   });
   const composer = new EffectComposer(renderer, composerTarget);
   composer.setPixelRatio(dpr);
@@ -4246,7 +4246,7 @@ export function mountApartmentStudio(
       desiredTarget.set(...pose.target);
       desiredFov = pose.fov;
     }
-    const nextDpr = Math.min(window.devicePixelRatio, mobileMode ? 1.25 : 1.75);
+    const nextDpr = Math.min(window.devicePixelRatio, mobileMode ? 1.0 : 1.25);
     renderer.setPixelRatio(nextDpr);
     composer.setPixelRatio(nextDpr);
     camera.aspect = w / h;
@@ -4277,6 +4277,7 @@ export function mountApartmentStudio(
   let lastHudTick = -1;
   let lastLaptopTick = -1;
   let lastAvatarOffscreenTick = -1;
+  let lastRainTick = -1;
   let lastRaycastTick = -1;
   let activeInstallVersion = 'v1.0.0';
   let activeFeaturePreview = 'interview';
@@ -4414,25 +4415,29 @@ export function mountApartmentStudio(
 
     // Subtle living apartment ambience (rain, curtains, botanical breeze, DAC VU meter, LEDs, steam & candle)
     if (!reducedMotion) {
-      // 1. Twilight raindrop condensation shader + exterior diagonal falling rain streaks
+      // 1. Twilight raindrop condensation shader + exterior diagonal falling rain streaks (~30Hz CPU update)
       windowRainUniforms.uTime.value = elapsed;
-      const rPos = rainGeo.attributes.position as THREE.BufferAttribute;
-      for (let i = 0; i < rainCount; i++) {
-        const dy = rainSpeeds[i] * dt;
-        const dz = dy * 0.16;
-        let y0 = rPos.getY(i * 2) - dy;
-        let z0 = rPos.getZ(i * 2) - dz;
-        const len = rPos.getY(i * 2) - rPos.getY(i * 2 + 1);
-        if (y0 < 0.72) {
-          y0 = 2.86;
-          z0 = -1.25 + ((i * 0.73 + elapsed * 0.37) % 3.35);
+      if (elapsed - lastRainTick > 0.032) {
+        const rainDt = lastRainTick < 0 ? dt : Math.min(elapsed - lastRainTick, 0.08);
+        lastRainTick = elapsed;
+        const rPos = rainGeo.attributes.position as THREE.BufferAttribute;
+        for (let i = 0; i < rainCount; i++) {
+          const dy = rainSpeeds[i] * rainDt;
+          const dz = dy * 0.16;
+          let y0 = rPos.getY(i * 2) - dy;
+          let z0 = rPos.getZ(i * 2) - dz;
+          const len = rPos.getY(i * 2) - rPos.getY(i * 2 + 1);
+          if (y0 < 0.72) {
+            y0 = 2.86;
+            z0 = -1.25 + ((i * 0.73 + elapsed * 0.37) % 3.35);
+          }
+          rPos.setY(i * 2, y0);
+          rPos.setZ(i * 2, z0);
+          rPos.setY(i * 2 + 1, y0 - len);
+          rPos.setZ(i * 2 + 1, z0 - len * 0.16);
         }
-        rPos.setY(i * 2, y0);
-        rPos.setZ(i * 2, z0);
-        rPos.setY(i * 2 + 1, y0 - len);
-        rPos.setZ(i * 2 + 1, z0 - len * 0.16);
+        rPos.needsUpdate = true;
       }
-      rPos.needsUpdate = true;
 
       // 2. Gentle evening breeze swaying sheer linen curtains & indoor plants
       curtainBack.rotation.z = Math.sin(elapsed * 0.85) * 0.012;
@@ -4512,9 +4517,10 @@ export function mountApartmentStudio(
       lastLaptopTick = elapsed;
     }
 
-    // Render live 3D interviewer bust at full rate when visible, throttled when off-screen
+    // Render live 3D interviewer bust at ~28fps when visible, throttled when off-screen
     if (avatarStudio) {
-      if (monitorVisible || elapsed - lastAvatarOffscreenTick > 0.35) {
+      const avatarInterval = monitorVisible ? 0.036 : 0.35;
+      if (elapsed - lastAvatarOffscreenTick > avatarInterval) {
         avatarStudio.update(dt, elapsed, pointerX, pointerY);
         avatarStudio.render(renderer);
         lastAvatarOffscreenTick = elapsed;

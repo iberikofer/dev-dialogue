@@ -571,7 +571,7 @@ export const StudioSceneCanvas: React.FC = () => {
                   href={currentMeta.secondaryAction.href}
                   target={currentMeta.secondaryAction.external ? '_blank' : undefined}
                   rel={currentMeta.secondaryAction.external ? 'noopener noreferrer' : undefined}
-                  className="btn-tactile inline-flex items-center gap-1.5 rounded-xl border border-white/[0.16] bg-white/[0.05] px-3.5 py-2 md:px-4 md:py-2.5 text-[13px] md:text-sm font-medium text-zinc-100 backdrop-blur-sm hover:border-white/30 hover:bg-white/[0.1]"
+                  className="btn-tactile inline-flex items-center gap-1.5 rounded-xl border border-white/[0.16] bg-[#121722]/85 px-3.5 py-2 md:px-4 md:py-2.5 text-[13px] md:text-sm font-medium text-zinc-100 hover:border-white/30 hover:bg-[#1a2233]"
                 >
                   <span>{currentMeta.secondaryAction.label}</span>
                   <ArrowUpRight className="h-3.5 w-3.5 text-zinc-400" />
