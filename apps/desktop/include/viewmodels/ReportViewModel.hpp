@@ -48,6 +48,8 @@ class ReportViewModel : public QObject, public support::BackendAware {
     Q_PROPERTY(QString direction READ direction NOTIFY reportChanged)
     Q_PROPERTY(QString level READ level NOTIFY reportChanged)
     Q_PROPERTY(QString dateText READ dateText NOTIFY reportChanged)
+    // The interview ran in adaptive mode (questions and level followed the profile).
+    Q_PROPERTY(bool adaptiveMode READ adaptiveMode NOTIFY reportChanged)
     // Why the report of a server interview could not be loaded; empty otherwise.
     Q_PROPERTY(QString errorMessage READ errorMessage NOTIFY reportChanged)
     // Language of the sample report shown when the backend is unreachable.
@@ -86,6 +88,7 @@ public:
     QString exportError() const { return m_exportError; }
     QString direction() const { return m_direction; }
     QString level() const { return m_level; }
+    bool adaptiveMode() const { return m_adaptiveMode; }
     QString dateText() const { return m_dateText; }
     QString errorMessage() const { return m_errorMessage; }
     QString uiLanguage() const { return m_uiLanguage; }
@@ -121,6 +124,7 @@ private:
     QString m_direction;
     QString m_level;
     QString m_dateText;
+    bool m_adaptiveMode{false};
     QString m_errorMessage;
     QString m_lastExportPath;
     QString m_exportError;

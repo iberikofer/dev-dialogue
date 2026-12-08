@@ -172,6 +172,7 @@ void ReportViewModel::applyDemo(const QString& interviewId) {
 }
 
 void ReportViewModel::setContext(const models::InterviewSummary& interview) {
+    m_adaptiveMode = interview.adaptiveMode;
     if (interview.id.empty()) {
         m_direction.clear();
         m_level.clear();

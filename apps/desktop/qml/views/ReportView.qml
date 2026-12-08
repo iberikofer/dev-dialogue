@@ -61,6 +61,7 @@ AppPage {
     readonly property string context: {
         const parts = [trackName(reportVM.direction),
                        reportVM.level.charAt(0).toUpperCase() + reportVM.level.slice(1),
+                       reportVM.adaptiveMode ? I18n.t("Адаптивний режим", "Adaptive mode") : "",
                        reportVM.dateText]
         return parts.filter(part => part !== "").join("  ·  ")
     }
