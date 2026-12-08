@@ -224,12 +224,18 @@ AppPage {
                     required property bool isCompleted
                     required property bool hasScore
                     required property int score
+                    required property string status
+                    // Finished before any answer: nothing to resume and no report.
+                    readonly property bool isAbandoned: status === "abandoned"
 
                     width: rows.width
                     height: page.rowHeight
-                    hoverEnabled: true
-                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                    hoverEnabled: !row.isAbandoned
+                    HoverHandler { cursorShape: row.isAbandoned ? Qt.ArrowCursor : Qt.PointingHandCursor }
                     onClicked: {
+                        if (row.isAbandoned) {
+                            return
+                        }
                         if (row.isCompleted) {
                             navVM.navigateToReport(row.interviewId)
                         } else {
@@ -285,8 +291,8 @@ AppPage {
                             height: row.height
                             Badge {
                                 anchors.verticalCenter: parent.verticalCenter
-                                tone: row.isCompleted ? "emerald" : "blue"
-                                text: row.isCompleted ? qsTr("Completed") : qsTr("In progress")
+                                tone: row.isCompleted ? "emerald" : (row.isAbandoned ? "neutral" : "blue")
+                                text: row.isCompleted ? qsTr("Completed") : (row.isAbandoned ? qsTr("Ended early") : qsTr("In progress"))
                             }
                         }
                         MonoText {
@@ -302,6 +308,7 @@ AppPage {
                             width: page.columnWidth(5, table.width)
                             height: row.height
                             Row {
+                                visible: !row.isAbandoned
                                 anchors.right: parent.right
                                 anchors.verticalCenter: parent.verticalCenter
                                 spacing: 6
