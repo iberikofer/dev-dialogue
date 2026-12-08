@@ -1121,10 +1121,19 @@
       btn.classList.toggle('active', obj.visible);
     };
 
-    loader.load('Bust_animated.glb?v=' + Date.now(), onModelLoaded, undefined, (err) => {
-      document.getElementById('info').textContent = 'Помилка завантаження моделі';
-      console.error(err);
-    });
+    // The desktop app opens this page while its bundled API may still be starting,
+    // so the first request can fail with "connection refused". Try again until it answers.
+    const loadFirstModel = (attempt) => {
+      loader.load('Bust_animated.glb?v=' + Date.now(), onModelLoaded, undefined, (err) => {
+        console.error(err);
+        if (currentGender !== 'Male' || attempt >= 60) {
+          document.getElementById('info').textContent = 'Помилка завантаження моделі';
+          return;
+        }
+        setTimeout(() => loadFirstModel(attempt + 1), Math.min(500 * (attempt + 1), 3000));
+      });
+    };
+    loadFirstModel(0);
 
     window.play = (name) => {
       if (!mixer || !actions[name]) return;
