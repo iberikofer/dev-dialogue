@@ -285,6 +285,15 @@ public class InterviewHarnessTests
     }
 
     [Theory]
+    [InlineData("Ви згадали синхронізацію із зовнішніми системами; про масив залежностей не сказано.",
+        "Ви згадали синхронізацію із зовнішніми системами. Про масив залежностей не сказано.")]
+    [InlineData("Так. Cleanup прибирає підписки; useEffect без масиву запускається щоразу.",
+        "Так. Cleanup прибирає підписки. useEffect без масиву запускається щоразу.")]
+    [InlineData("Цикл for (let i = 0; i < n; i++) тут зайвий.", "Цикл for (let i = 0; i < n; i++) тут зайвий.")]
+    public void Humanize_SplitsSemicolonsIntoSentences(string text, string expected)
+        => Assert.Equal(expected, InterviewHarness.Humanize(text));
+
+    [Theory]
     [InlineData("Поясніть різницю між TCP та UDP.")]
     [InlineData("Ви згадали кеш і рефреш токен, я чекав ще про інвалідацію.")]
     [InlineData("Як ви це використовуєте? Що скажете про ризики?")]

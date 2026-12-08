@@ -438,7 +438,38 @@ public static class InterviewHarness
     /// or stock openers, at most <paramref name="maxSentences"/> sentences.
     /// </summary>
     public static string Humanize(string? text, int maxSentences = 3)
-        => JoinSentences(CleanSentences(text, dropUnfinishedTail: true).Take(Math.Max(1, maxSentences)));
+        => JoinSentences(CleanSentences(text, dropUnfinishedTail: true).Take(Math.Max(1, maxSentences)).SelectMany(SplitSemicolons));
+
+    /// <summary>"A; b" is one long sentence: said as two, "A. B". A ";" inside brackets (code) stays.</summary>
+    private static IEnumerable<string> SplitSemicolons(string sentence)
+    {
+        var parts = new List<string>();
+        var depth = 0;
+        var start = 0;
+        for (var i = 0; i < sentence.Length; i++)
+        {
+            var c = sentence[i];
+            if (c == '(')
+            {
+                depth++;
+            }
+            else if (c == ')')
+            {
+                depth = Math.Max(0, depth - 1);
+            }
+            else if (c == ';' && depth == 0 && i + 1 < sentence.Length && char.IsWhiteSpace(sentence[i + 1]))
+            {
+                parts.Add(sentence[start..i].Trim() + ".");
+                start = i + 1;
+            }
+        }
+        parts.Add(sentence[start..].Trim());
+        return parts.Where(p => p.Length > 1).Select(CapitalizeFirst);
+    }
+
+    // "useEffect" at the start is a name from code, not a word to capitalize.
+    private static string CapitalizeFirst(string text)
+        => text.Length > 0 && !Regex.IsMatch(text, @"^\p{Ll}\w*\p{Lu}") ? char.ToUpper(text[0]) + text[1..] : text;
 
     private static readonly Regex CodeFence = new(@"```[\s\S]*?```", RegexOptions.Compiled);
 
@@ -509,9 +540,7 @@ public static class InterviewHarness
         result = Regex.Replace(result, @"\s+", " ").Trim();
         result = result.Replace("!", ".");
         result = Regex.Replace(result, @"\.{2,}", ".");
-        // "useEffect" at the start is a name from code, not a word to capitalize.
-        var startsWithCodeName = Regex.IsMatch(result, @"^\p{Ll}\w*\p{Lu}");
-        return result.Length > 0 && !startsWithCodeName ? char.ToUpper(result[0]) + result[1..] : result;
+        return CapitalizeFirst(result);
     }
 
     /// <summary>Sentences of a reply as plain spoken text: no markdown, lists, emojis, scores or stock phrases.</summary>
