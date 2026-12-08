@@ -33,4 +33,16 @@
     </Content>
   </ItemGroup>
 
+  <!-- Prompts for the model: copied next to the API (read at start, see Prompts/README.md)
+       and built into the assembly as the fallback when a file is missing or broken. -->
+  <ItemGroup>
+    <None Remove="Prompts\**" />
+    <Content Remove="Prompts\**" />
+    <Content Include="Prompts\*.md">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+    <EmbeddedResource Include="Prompts\*.md" Exclude="Prompts\README.md" LogicalName="Prompts.%(Filename)%(Extension)" />
+  </ItemGroup>
+
 </Project>

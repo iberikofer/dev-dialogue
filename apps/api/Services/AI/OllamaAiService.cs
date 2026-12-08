@@ -28,6 +28,7 @@ public class OllamaAiService : IAiService
     private readonly MockAiService _fallback;
     private readonly AiRuntimeModeState? _aiMode;
     private readonly UserProfileService? _userProfile;
+    private readonly PromptLibrary _prompts;
 
     public OllamaAiService(
         HttpClient httpClient,
@@ -35,7 +36,8 @@ public class OllamaAiService : IAiService
         IServiceScopeFactory scopeFactory,
         ILogger<OllamaAiService> logger,
         AiRuntimeModeState? aiMode = null,
-        UserProfileService? userProfile = null)
+        UserProfileService? userProfile = null,
+        PromptLibrary? prompts = null)
     {
         _httpClient = httpClient;
         _config = config;
@@ -43,6 +45,7 @@ public class OllamaAiService : IAiService
         _logger = logger;
         _aiMode = aiMode;
         _userProfile = userProfile;
+        _prompts = prompts ?? PromptLibrary.Load(logger);
         _fallback = new MockAiService(scopeFactory);
 
         var ollamaUrl = _aiMode?.OllamaUrl
@@ -81,17 +84,10 @@ public class OllamaAiService : IAiService
             _ => "основні технології та інструменти"
         };
 
-        var systemPrompt = isUk
-            ? "Ти — Владислав, інтерв'ювер на технічній співбесіді. Це початок розмови.\n" +
-              "Привітайся одним коротким реченням, назви себе і попроси кандидата коротко розповісти про себе: досвід, на яку посаду йде і з якими технологіями працює за цим напрямком. Одне питання, 2-3 речення разом.\n" +
-              "Звертайся до кандидата на «ви», вітайся «Добрий день» або «Вітаю», без «Привіт». Говори як людина вголос. Без емодзі, списків, markdown і шаблонних фраз на кшталт «Чудово, що ви тут!». Поверни ТІЛЬКИ JSON: {\"reply\":\"...\"}."
-            : "You are Vladyslav, an interviewer in a technical interview. This is the start of the conversation.\n" +
-              "Greet in one short sentence, say your name and ask the candidate to briefly tell about themselves: experience, the role they're aiming for and the tech they use in this track. One question, 2-3 sentences in total.\n" +
-              "Talk like a person speaking out loud. No emojis, lists, markdown or stock phrases like \"Great to have you here!\". Return ONLY JSON: {\"reply\":\"...\"}.";
-
-        var userPrompt = isUk
-            ? $"Напрямок: {dir.ToUpperInvariant()}, рівень: {level}. Уточни про {domainExamplesUk}."
-            : $"Track: {dir.ToUpperInvariant()}, level: {level}. Ask about their experience, role, and stack.";
+        var lang = Lang(isUk);
+        var systemPrompt = _prompts.Text("greeting", $"{lang} system");
+        var userPrompt = _prompts.Text("greeting", $"{lang} user",
+            ("direction", dir.ToUpperInvariant()), ("level", level), ("stack", domainExamplesUk));
 
         var (reply, _) = await GenerateReplyAsync(systemPrompt, userPrompt, isUk, cancellationToken, numPredict: 180, temperature: 0.35);
 
@@ -407,23 +403,9 @@ public class OllamaAiService : IAiService
         var questionText = askedReference?.QuestionText ?? questionMsg;
         var expected = askedReference?.ExpectedAnswer ?? string.Empty;
 
-        var systemPrompt = (isUk
-            ? "Ти — Владислав, інтерв'ювер на технічній співбесіді. Кандидат попросив пояснити, яку відповідь ти чекав. " +
-              "Поясни тему своїми словами, як колега вголос, спираючись на Еталон. " +
-              "Розкажи по черзі: що це таке, як воно працює, у яких ситуаціях його застосовують (назви хоча б одну конкретну) і яку помилку тут часто роблять. " +
-              "2-3 короткі абзаци, разом 5-10 речень. Якщо тема технічна, додай короткий приклад коду на кілька рядків. " +
-              "Не починай з «Еталонна відповідь» і не оцінюй кандидата.\n" +
-              "Поверни ТІЛЬКИ JSON: {\"reply\":\"...\"}."
-            : "You are Vladyslav, the interviewer. The candidate asked what answer you were expecting. " +
-              "Explain the topic in your own words, the way a colleague explains out loud, based on the Reference. " +
-              "Cover in turn: what it is, how it works, in which situations it is used (name at least one concrete case) and a common mistake people make with it. " +
-              "2-3 short paragraphs, 5-10 sentences in total. If the topic is technical, add a short code example of a few lines. " +
-              "Don't start with \"Reference answer\" and don't grade the candidate.\n" +
-              "Return ONLY JSON: {\"reply\":\"...\"}.") + InterviewHarness.StyleRules(isUk, longForm: true);
-
-        var userPrompt = isUk
-            ? $"Питання: {questionText}\nЕталон: {expected}"
-            : $"Question: {questionText}\nReference: {expected}";
+        var lang = Lang(isUk);
+        var systemPrompt = _prompts.Text("reference", $"{lang} system") + Style(isUk, longForm: true);
+        var userPrompt = _prompts.Text("reference", $"{lang} user", ("question", questionText), ("reference", expected));
 
         var (explanation, timedOut) = await GenerateLongReplyAsync(systemPrompt, userPrompt, isUk, cancellationToken,
             numPredict: 900, temperature: 0.3, maxSentences: 10);
@@ -497,26 +479,13 @@ public class OllamaAiService : IAiService
         }
         else
         {
-            var systemPrompt = (isUk
-                ? "Ти — Владислав, інтерв'ювер на технічній співбесіді. Кандидат питає, чому ти поставив саме такий бал. " +
-                  "Поясни цей бал, а не тему загалом. Бал і оцінки за критеріями дано нижче; самі числа не називай. " +
-                  ExplainScoreTask(total, true) + " " +
-                  "Перш ніж сказати, що чогось бракує, перевір текст відповіді: якщо кандидат це вже сказав, це не прогалина. " +
-                  "Не давай загальних порад, яких ця відповідь не стосується. 3-6 речень.\n" +
-                  "Поверни ТІЛЬКИ JSON: {\"reply\":\"...\"}."
-                : "You are Vladyslav, the interviewer. The candidate asks why you gave this exact score. " +
-                  "Explain this score, not the topic in general. The score and the criteria marks are below; don't say the numbers. " +
-                  ExplainScoreTask(total, false) + " " +
-                  "Before you say something is missing, check the answer: if the candidate already said it, it is not a gap. " +
-                  "No general advice the answer has nothing to do with. 3-6 sentences.\n" +
-                  "Return ONLY JSON: {\"reply\":\"...\"}.")
-                + InterviewHarness.StyleRules(isUk, longForm: true);
-
-            var userPrompt = isUk
-                ? $"Питання: {questionText}\nЕталон: {expected}\nВідповідь кандидата: {userAnswer}\n" +
-                  $"Бал: {total} зі 100. {DescribeCriteria(criteria, true)}"
-                : $"Question: {questionText}\nReference: {expected}\nCandidate answer: {userAnswer}\n" +
-                  $"Score: {total} out of 100. {DescribeCriteria(criteria, false)}";
+            // What to say depends on the score itself.
+            var lang = Lang(isUk);
+            var task = _prompts.Text("explanation", $"{lang} task {(total >= 80 ? "high" : total >= 50 ? "middle" : "low")}");
+            var systemPrompt = _prompts.Text("explanation", $"{lang} system", ("task", task)) + Style(isUk, longForm: true);
+            var userPrompt = _prompts.Text("explanation", $"{lang} user",
+                ("question", questionText), ("reference", expected), ("answer", userAnswer),
+                ("score", total), ("criteria", DescribeCriteria(criteria, isUk)));
 
             bool timedOut;
             (comment, timedOut) = await GenerateLongReplyAsync(systemPrompt, userPrompt, isUk, cancellationToken,
@@ -576,19 +545,11 @@ public class OllamaAiService : IAiService
             ActionsSequence: ["Thinking"],
             Kind: InterviewHarness.Kinds.Notice);
 
-    /// <summary>What an explanation of the score has to say, by the score itself.</summary>
-    private static string ExplainScoreTask(int total, bool isUk) => total switch
-    {
-        >= 80 => isUk
-            ? "Бал високий: скажи, що саме у відповіді було добре, і назви одну-дві дрібниці, яких бракувало до повного балу. Якщо відповідь майже повна, так і скажи."
-            : "The score is high: say what exactly was good in the answer and name one or two small things it lacked for a full score. If the answer is nearly complete, say so.",
-        >= 50 => isUk
-            ? "Бал середній: скажи, що було правильно, і чого саме не вистачило до сильної відповіді."
-            : "The score is middling: say what was right and what exactly was missing for a strong answer.",
-        _ => isUk
-            ? "Бал низький: скажи, чого не вистачило або що було неправильно. Якщо щось було сказано правильно, згадай це коротко, без похвали."
-            : "The score is low: say what was missing or wrong. If something was right, mention it briefly, without praise."
-    };
+    private static string Lang(bool isUk) => isUk ? "uk" : "en";
+
+    /// <summary>How the interviewer talks (Prompts/style.md), added to the system prompt of a reply the candidate sees.</summary>
+    private string Style(bool isUk, bool longForm = false)
+        => "\n" + _prompts.Text("style", $"{Lang(isUk)} {(longForm ? "long" : "short")}");
 
     /// <summary>The criteria marks for the explanation prompt; the weakest one is named so the model knows where the score went.</summary>
     private static string DescribeCriteria(Dictionary<string, int>? criteria, bool isUk)
@@ -768,36 +729,18 @@ public class OllamaAiService : IAiService
         var heuristic = ComputeKeywordFallbackCriteria(expectedAnswer, userAnswer);
         var levelNorm = (level ?? "junior").Trim().ToLowerInvariant();
 
-        var systemPrompt = isUk
-            ? "Ти — Владислав, вимогливий і справедливий український технічний інтерв'ювер.\n" +
-              $"Рівень кандидата: {levelNorm.ToUpperInvariant()}. {InterviewHarness.LevelRubric(levelNorm, true)}\n" +
-              "Оціни відповідь за змістом (verdict) та 4 технічними критеріями від 0 до 100:\n" +
-              "- accuracy: технічна правильність суті та відсутність фактичних помилок.\n" +
-              "- completeness: наскільки повно розкрито ключові механізми, сценарії та компроміси з Еталону.\n" +
-              "- terminology: точне й доречне використання професійних термінів.\n" +
-              "- clarity: логічна структура, причинно-наслідкові зв'язки та чіткість пояснення.\n" +
-              "Класифікація verdict:\n" +
-              "- \"nonsense\": спам, оффтоп або абсурд -> ВСІ 4 критерії став 0!\n" +
-              "- \"refusal\": відмова відповідати -> ВСІ 4 критерії став 0!\n" +
-              "- \"wrong\": спроба по темі, але суть невірна -> accuracy 5-25.\n" +
-              "- \"vague\": по темі, але лише загальні слова, здогадки чи «ну, якось так» без механізму і конкретики -> accuracy 25-45.\n" +
-              "- \"partial\": базова ідея вірна і пояснена своїми словами, але бракує важливих деталей з Еталону -> accuracy 45-70.\n" +
-              "- \"solid\": точна відповідь, що відповідає вимогам рівня -> accuracy 75-95.\n" +
-              "Не завищуй: загальні слова без механізму — це vague, а не partial чи solid. Невпевнені слова («напевно», «типу», «якось») без пояснення знижують оцінку.\n" +
-              "Обов'язково заповни ВСІ 4 числові поля (не залишай нулями, якщо відповідь змістовна). Поверни ТІЛЬКИ JSON: {\"verdict\":\"solid\",\"accuracy\":86,\"completeness\":82,\"terminology\":88,\"clarity\":84}"
-            : "You are Vladyslav, a demanding but fair technical interviewer.\n" +
-              $"Candidate level: {levelNorm.ToUpperInvariant()}. {InterviewHarness.LevelRubric(levelNorm, false)}\n" +
-              "Classify verdict ('nonsense'|'refusal'|'wrong'|'vague'|'partial'|'solid') and score accuracy (technical correctness), completeness (key points of the Reference), terminology, clarity (0..100).\n" +
-              "'wrong' -> accuracy 5-25; 'vague' (on topic, but only general words, guesses or hedging, no mechanism) -> accuracy 25-45; 'partial' (core idea right in their own words, details missing) -> accuracy 45-70; 'solid' -> accuracy 75-95.\n" +
-              "Don't inflate: general words without the mechanism are 'vague', not 'partial' or 'solid'. Hedging ('I guess', 'kind of', 'basically') without an explanation lowers the score.\n" +
-              "If verdict is 'nonsense' or 'refusal', all 4 scores MUST be 0. Return ONLY JSON: {\"verdict\":\"solid\",\"accuracy\":86,\"completeness\":82,\"terminology\":88,\"clarity\":84}.";
+        var lang = Lang(isUk);
+        var rubric = _prompts.Text("evaluation", $"{lang} rubric {(levelNorm is "senior" or "middle" ? levelNorm : "junior")}");
+        var systemPrompt = _prompts.Text("evaluation", $"{lang} system",
+            ("level", levelNorm.ToUpperInvariant()), ("rubric", rubric));
 
         if (adaptive)
         {
             systemPrompt += _userProfile?.BuildInterviewBackgroundPrompt(isUk) ?? string.Empty;
         }
 
-        var userPrompt = $"Питання ({levelNorm}): {questionText}\nЕталон: {expectedAnswer}\nВідповідь кандидата: {userAnswer}";
+        var userPrompt = _prompts.Text("evaluation", "user",
+            ("level", levelNorm), ("question", questionText), ("reference", expectedAnswer), ("answer", userAnswer));
         var json = await TryCallOllamaJsonAsync(systemPrompt, userPrompt, cancellationToken, numPredict: 140, temperature: 0.15);
 
         if (json.HasValue
@@ -867,32 +810,25 @@ public class OllamaAiService : IAiService
             return (AppendCameraFeedbackIfActive(nonText, visualContext, isUk), nonEmo);
         }
 
+        var lang = Lang(isUk);
         var camContextPrompt = string.Empty;
         if (visualContext is { CameraActive: true, IncludeInScore: true })
         {
-            camContextPrompt = isUk
-                ? $"\nДані вебкамери (враховано в балі): присутність={(visualContext.PersonPresent ? $"{visualContext.PresenceScore}%" : "НЕ ВИДНО У КАДРІ")}, освітлення={visualContext.LightingScore}/100, постава={visualContext.PostureScore}/100, емоція={visualContext.Emotion}."
-                : $"\nWebcam telemetry (included in score): present={(visualContext.PersonPresent ? $"{visualContext.PresenceScore}%" : "NOT IN FRAME")}, lighting={visualContext.LightingScore}/100, posture={visualContext.PostureScore}/100, emotion={visualContext.Emotion}.";
+            camContextPrompt = "\n" + _prompts.Text("reaction", $"{lang} camera",
+                ("presence", visualContext.PersonPresent ? $"{visualContext.PresenceScore}%" : _prompts.Text("reaction", $"{lang} camera not in frame")),
+                ("lighting", visualContext.LightingScore), ("posture", visualContext.PostureScore), ("emotion", visualContext.Emotion));
         }
 
-        var systemPrompt = (isUk
-            ? "Ти — Владислав, інтерв'ювер на технічній співбесіді, звертаєшся до кандидата на «ви» (не називай його «кандидат»).\n" +
-              "Кандидат щойно відповів. Відреагуй як людина: коротко скажи, що в його словах по суті правильно або неправильно, і якої ключової думки з Еталону бракує. " +
-              "Якщо відповідь сильна — просто коротко визнай це без захвату. Якщо передано Дані вебкамери і кандидата не видно або погане світло — згадай це одним реченням.\n" +
-              "Тільки JSON: {\"reply\":\"...\"}."
-            : "You are Vladyslav, an interviewer in a technical interview, talking to the candidate as 'you'.\n" +
-              "The candidate just answered. React like a person: briefly say what in their words is right or wrong in substance and which key point from the Reference is missing. " +
-              "If the answer is strong, just acknowledge it briefly without excitement. If Webcam telemetry shows they are not visible or the lighting is poor, mention it in one sentence.\n" +
-              "Return ONLY JSON: {\"reply\":\"...\"}.") + InterviewHarness.StyleRules(isUk);
+        var systemPrompt = _prompts.Text("reaction", $"{lang} system") + Style(isUk);
 
         if (adaptive)
         {
             systemPrompt += _userProfile?.BuildInterviewBackgroundPrompt(isUk) ?? string.Empty;
         }
 
-        var userPrompt = isUk
-            ? $"Питання: {questionText}\nЕталон: {expectedAnswer}\nВідповідь кандидата: {userAnswer}\nЗагальне враження: {DescribeScoreBand(evaluation.TotalScore, true)}{camContextPrompt}"
-            : $"Question: {questionText}\nReference: {expectedAnswer}\nCandidate answer: {userAnswer}\nOverall impression: {DescribeScoreBand(evaluation.TotalScore, false)}{camContextPrompt}";
+        var userPrompt = _prompts.Text("reaction", $"{lang} user",
+            ("question", questionText), ("reference", expectedAnswer), ("answer", userAnswer),
+            ("impression", DescribeScoreBand(evaluation.TotalScore, isUk)), ("camera", camContextPrompt));
 
         var (reply, _) = await GenerateReplyAsync(systemPrompt, userPrompt, isUk, cancellationToken, numPredict: 250, temperature: 0.3);
 
@@ -997,14 +933,8 @@ public class OllamaAiService : IAiService
         bool isUk,
         CancellationToken cancellationToken)
     {
-        var systemPrompt = (isUk
-            ? "Ти — Владислав, інтерв'ювер на технічній співбесіді. Кандидат щойно розповів про себе, досвід і стек.\n" +
-              "Дай коротку реакцію (1-2 речення, звертайся на «ви»): покажи, що почув щось конкретне з його розповіді, і скажи, що переходиш до технічних питань. Саме питання не став, його додадуть окремо. Тільки JSON: {\"reply\":\"...\"}."
-            : "You are Vladyslav, an interviewer in a technical interview. The candidate just told you about themselves, their experience and stack.\n" +
-              "Reply briefly (1-2 sentences, 'you'): show you heard something specific from their story and say you're moving on to technical questions. Don't ask the question itself, it is added separately. Return ONLY JSON: {\"reply\":\"...\"}.")
-            + InterviewHarness.StyleRules(isUk);
-
-        var userPrompt = $"Напрямок: {direction} ({level}).\nРозповідь кандидата: {userAnswer}";
+        var systemPrompt = _prompts.Text("intro-reaction", $"{Lang(isUk)} system") + Style(isUk);
+        var userPrompt = _prompts.Text("intro-reaction", "user", ("direction", direction), ("level", level), ("answer", userAnswer));
         var (reply, _) = await GenerateReplyAsync(systemPrompt, userPrompt, isUk, cancellationToken, numPredict: 160, temperature: 0.35, maxSentences: 2);
 
         if (!string.IsNullOrWhiteSpace(reply) && !reply.Contains('?'))
@@ -1049,60 +979,21 @@ public class OllamaAiService : IAiService
         var (styleIdx, variationHint) = explainMode || scored
             ? (2, string.Empty)
             : BuildRetryVariationGuidance(retryAttempt, recentAssistantReplies, isUk);
-        string systemPrompt;
-
-        if (isUk)
+        var lang = Lang(isUk);
+        var action = _prompts.Text("precheck", $"{lang} action " + (explainMode ? "explain"
+            : scored ? "scored"
+            : isUk && kind == AnswerPrecheckKind.Refusal ? "retry refusal"
+            : "retry"));
+        var system = !isUk ? "en system" : kind switch
         {
-            var actionNote = explainMode
-                ? "Відповідь уже оцінено, повторної спроби не буде, тож НЕ проси відповісти ще раз. У 2-3 коротких реченнях поясни, чому за неї майже нічого не можна поставити: що саме написав кандидат і чого чекало Питання. Можна порадити глянути еталон."
-                : scored
-                ? "Відповідь уже оцінено, повторної спроби не буде. Спокійно прийми це в 1-2 коротких реченнях, без докору й без іронії, НЕ проси відповісти ще раз. Можна порадити глянути еталон."
-                : (kind == AnswerPrecheckKind.Refusal
-                    ? "Дай живу реакцію в 1-2 реченнях на цей ввід БЕЗ жодних балів чи цифр (не пиши 0/100!) і запропонуй або відповісти по суті, або глянути еталон."
-                    : "Дай живу, природну й нешаблонну реакцію в 1-2 реченнях БЕЗ жодних балів чи цифр (не пиши 0/100!) і попроси кандидата спробувати написати нормальну відповідь по суті ще раз.");
-
-            systemPrompt = kind switch
-            {
-                AnswerPrecheckKind.Gibberish =>
-                    "Ти — Владислав, живий український IT-інтерв'ювер. Спілкуйся простою українською, до кандидата звертайся на «ви» (БЕЗ слова «Кандидат»).\n" +
-                    $"Користувач прислав абракадабру або клавіатурний спам. {actionNote}\n" +
-                    "Обов'язково згадай фрагмент його вводу та коротко поверни до теми Питання. Уникай сухих казенних фраз на кшталт «це просто набір символів без технічного змісту». ЗАБОРОНЕНО хвалити, пояснювати теорію, пропонувати пропустити питання або називати бали (0/100).\n" +
-                    $"{variationHint}Підбери emotion до свого тону (smirk|laugh|wink|surprise|skeptical|thinking|anger). Тільки JSON: {{\"reply\":\"...\",\"emotion\":\"...\"}}.",
-                AnswerPrecheckKind.Refusal =>
-                    "Ти — Владислав, живий український IT-інтерв'ювер. Спілкуйся простою українською, до кандидата звертайся на «ви».\n" +
-                    $"Користувач чесно визнав, що не знає або забув відповідь. {actionNote}\n" +
-                    "Обов'язково згадай тему саме з Питання нижче. ЗАБОРОНЕНО розкривати теорію або називати бали (0/100).\n" +
-                    $"{variationHint}Тільки JSON: {{\"reply\":\"...\",\"emotion\":\"sad|thinking|smile\"}}.",
-                AnswerPrecheckKind.CasualOrJunk =>
-                    "Ти — Владислав, живий український IT-інтерв'ювер. Спілкуйся простою українською, до кандидата звертайся на «ви».\n" +
-                    $"Користувач замість технічної відповіді написав побутову репліку або випадкове слово не по темі. {actionNote}\n" +
-                    "Обов'язково живо відреагуй саме на його слова і поверни до теми з Питання нижче. ЗАБОРОНЕНО називати бали.\n" +
-                    $"{variationHint}Підбери emotion до свого тону (smirk|laugh|wink|surprise|skeptical|thinking|anger). Тільки JSON: {{\"reply\":\"...\",\"emotion\":\"...\"}}.",
-                _ =>
-                    "Ти — Владислав, живий український IT-інтерв'ювер. Спілкуйся простою українською, до кандидата звертайся на «ви».\n" +
-                    $"Користувач написав надто коротке або пусте повідомлення без суті. {actionNote}\n" +
-                    "Згадай тему з Питання нижче. ЗАБОРОНЕНО хвалити, пояснювати теорію або називати бали.\n" +
-                    $"{variationHint}Тільки JSON: {{\"reply\":\"...\",\"emotion\":\"skeptical|thinking|smirk|anger\"}}."
-            };
-        }
-        else
-        {
-            var enAction = explainMode
-                ? "The answer is already scored and there is no second try, so do NOT ask them to answer again. In 2-3 short sentences explain why it gets almost nothing: what they actually wrote and what the question was after. You may suggest looking at the reference answer."
-                : scored
-                ? "The answer is already scored and there is no second try. Calmly accept it in 1-2 short sentences, without reproach or sarcasm, and do NOT ask them to answer again. You may suggest looking at the reference answer."
-                : "Give a fresh, natural 1-2 sentence reaction without mentioning numeric scores, and ask them to write a proper technical answer again.";
-            systemPrompt =
-                $"You are Vladyslav, a real IT interviewer. Address the user directly ('you') for a ({kind}) reply. {enAction}\n" +
-                $"Reference their actual text and the specific question topic. Never repeat canned phrasing or previous replies.\n" +
-                $"{variationHint}Pick an emotion matching your tone (smirk|laugh|wink|surprise|skeptical|thinking|anger|sad). Return ONLY JSON: {{\"reply\":\"...\",\"emotion\":\"...\"}}.";
-        }
-
-        var userPrompt = isUk
-            ? $"Питання: {questionText}\nВідповідь користувача: {snippet}"
-            : $"Question: {questionText}\nCandidate input: {snippet}";
-
-        systemPrompt += InterviewHarness.StyleRules(isUk);
+            AnswerPrecheckKind.Gibberish => "uk gibberish",
+            AnswerPrecheckKind.Refusal => "uk refusal",
+            AnswerPrecheckKind.CasualOrJunk => "uk casual",
+            _ => "uk short"
+        };
+        var systemPrompt = _prompts.Text("precheck", system, ("kind", kind), ("action", action), ("variation", variationHint))
+            + Style(isUk);
+        var userPrompt = _prompts.Text("precheck", $"{lang} user", ("question", questionText), ("answer", snippet));
         var temp = explainMode ? 0.35 : 0.7;
         var (reply, json) = await GenerateReplyAsync(systemPrompt, userPrompt, isUk, cancellationToken, numPredict: 180, temperature: temp, maxSentences: explainMode ? 3 : 2);
         var llmEmotion = ExtractJsonString(json, "emotion");
@@ -1153,33 +1044,11 @@ public class OllamaAiService : IAiService
             ? BuildRetryVariationGuidance(retryAttempt, recentAssistantReplies, isUk)
             : (2, string.Empty);
 
-        string systemPrompt;
-        if (isUk)
-        {
-            systemPrompt = retryMode
-                ? "Ти — Владислав, живий український IT-інтерв'ювер. Спілкуйся простою українською, до кандидата звертайся на «ви» (БЕЗ слова «Кандидат»).\n" +
-                  "Користувач на технічне запитання написав оффтоп, жарт або технічну нісенітницю.\n" +
-                  "За 1-2 живих і нешаблонних речення чесно підміть його конкретні слова, поверни до суті Питання і попроси написати нормальну відповідь ще раз. ЗАБОРОНЕНО казати «відкрий еталонну відповідь» або називати бали (0/100).\n" +
-                  $"{variationHint}Підбери emotion до свого тону (smirk|laugh|wink|surprise|skeptical|thinking|anger). Тільки JSON: {{\"reply\":\"...\",\"emotion\":\"...\"}}."
-                : "Ти — Владислав, живий український IT-інтерв'ювер. Спілкуйся простою українською, до кандидата звертайся на «ви» (БЕЗ слова «Кандидат»).\n" +
-                  "Користувач на технічне запитання написав оффтоп або технічну нісенітницю.\n" +
-                  "Відповідь уже оцінено, повторної спроби не буде, тож НЕ проси відповісти ще раз. За 2-3 короткі речення чесно вкажи саме на невідповідність його конкретних слів темі Питання, без похвали, без викладання теорії і БЕЗ згадування балів (жодних 0/100). Тільки JSON: {\"reply\":\"...\",\"emotion\":\"skeptical|anger\"}.";
-        }
-        else
-        {
-            systemPrompt = retryMode
-                ? "You are Vladyslav, a real IT interviewer. The candidate wrote off-topic nonsense instead of a technical answer.\n" +
-                  "Give a fresh, natural 1-2 sentence reaction ('you') referencing their actual words, steer back to the question, and ask them to try answering properly again. Do NOT tell them to open a reference answer or mention numeric scores.\n" +
-                  $"{variationHint}Pick an emotion matching your tone (smirk|laugh|wink|surprise|skeptical|thinking|anger). Return ONLY JSON: {{\"reply\":\"...\",\"emotion\":\"...\"}}."
-                : "You are Vladyslav, a real IT interviewer. The candidate wrote off-topic nonsense instead of a technical answer.\n" +
-                  "The answer is already scored and there is no second try, so do NOT ask them to answer again. Reply honestly in 2-3 short sentences ('you'), calling out their actual words relative to the question topic without praising, teaching, or mentioning numeric scores. Return ONLY JSON: {\"reply\":\"...\",\"emotion\":\"skeptical|anger\"}.";
-        }
+        var lang = Lang(isUk);
+        var systemPrompt = _prompts.Text("nonsense", $"{lang} {(retryMode ? "retry" : "scored")}", ("variation", variationHint))
+            + Style(isUk);
+        var userPrompt = _prompts.Text("nonsense", $"{lang} user", ("question", questionText), ("answer", TruncateSnippet(userAnswer, 180)));
 
-        var userPrompt = isUk
-            ? $"Питання: {questionText}\nВідповідь користувача: {TruncateSnippet(userAnswer, 180)}"
-            : $"Question: {questionText}\nCandidate answer: {TruncateSnippet(userAnswer, 180)}";
-
-        systemPrompt += InterviewHarness.StyleRules(isUk);
         var (reply, json) = await GenerateReplyAsync(systemPrompt, userPrompt, isUk, cancellationToken, numPredict: 200, temperature: retryMode ? 0.7 : 0.45, maxSentences: retryMode ? 2 : 3);
         var llmEmotion = ExtractJsonString(json, "emotion");
 
@@ -1456,9 +1325,8 @@ public class OllamaAiService : IAiService
         {
             // A long reply that came back empty (cut off, a failed call): one more try.
             DebugTraceLog.Add("AI Reply", "empty long reply -> asking the model again");
-            (json, timedOut) = await CallModelAsync(systemPrompt + (isUk
-                ? "\nЦитати бери тільки в лапки «», ніколи не в прямі лапки."
-                : "\nQuote only in single quotes, never in double quotes."), userPrompt, cancellationToken, numPredict, temperature, limit);
+            (json, timedOut) = await CallModelAsync(systemPrompt + "\n" + _prompts.Text("corrections", $"{Lang(isUk)} quotes"),
+                userPrompt, cancellationToken, numPredict, temperature, limit);
             if (timedOut)
             {
                 return (string.Empty, null, true);
@@ -1479,9 +1347,7 @@ public class OllamaAiService : IAiService
 
         InterviewHarness.FormalAddressStats.CountRetried();
         DebugTraceLog.Add("AI Formal", $"«ти» ({string.Join(", ", informal)}) -> asking the model again");
-        var stricter = systemPrompt +
-            $"\nУ попередній спробі ти звернувся до кандидата на «ти» ({string.Join(", ", informal)}). Це помилка. " +
-            "Напиши заново тільки на «ви»: ви, вас, вам, ваш, «розкажіть», «поясніть», «спробуйте».";
+        var stricter = systemPrompt + "\n" + _prompts.Text("corrections", "uk informal", ("words", string.Join(", ", informal)));
         (json, timedOut) = await CallModelAsync(stricter, userPrompt, cancellationToken, numPredict, temperature, limit);
         if (timedOut)
         {
@@ -2096,7 +1962,7 @@ public class OllamaAiService : IAiService
         return PickDistinctStyledTemplate(retryTemplates, snippet, recentAssistantReplies, retryAttempt, preferredStyleIdx);
     }
 
-    private static (int StyleIndex, string GuidanceText) BuildRetryVariationGuidance(
+    private (int StyleIndex, string GuidanceText) BuildRetryVariationGuidance(
         int retryAttempt,
         IReadOnlyList<string>? recentAssistantReplies,
         bool isUk)
@@ -2104,35 +1970,18 @@ public class OllamaAiService : IAiService
         var styleIdx = retryAttempt >= 3
             ? (Random.Shared.Next(0, 2) == 0 ? 2 : 3)
             : (Math.Max(0, retryAttempt - 1) + Random.Shared.Next(0, 4)) % 4;
-        string angleLine = isUk
-            ? styleIdx switch
-            {
-                0 => "Тон: спокійний, задумливий і прямий, без шаблонів (емоція thinking).",
-                1 => "Тон: жартівливий, з легкою доброзичливою іронією інтерв'ювера (емоція smirk, laugh або wink).",
-                2 => "Тон: здивований або скептичний — підміть дивність вводу та поверни до суті (емоція surprise або skeptical).",
-                _ => "Тон: суворіший і наполегливий — наголоси, що без реальної відповіді не можна рухатися далі (емоція anger)."
-            }
-            : styleIdx switch
-            {
-                0 => "Tone: calm, thoughtful, and direct without boilerplate (emotion: thinking).",
-                1 => "Tone: playful, lightly witty interviewer calling out the odd input (emotion: smirk, laugh, or wink).",
-                2 => "Tone: surprised or skeptical — highlight how off-track the input is (emotion: surprise or skeptical).",
-                _ => "Tone: firmer and strict — note we cannot move forward without a real answer (emotion: anger)."
-            };
+        var lang = Lang(isUk);
+        var angleLine = _prompts.Text("retry-tone", $"{lang} tone {styleIdx}");
 
         if (retryAttempt >= 2)
         {
-            angleLine += isUk
-                ? $" Це вже {retryAttempt}-тя спроба підряд без технічної відповіді — зроби реакцію трохи наполегливішою і сформулюй її зовсім інакше."
-                : $" This is attempt #{retryAttempt} in a row without a real answer — be noticeably firmer and phrase it completely differently.";
+            angleLine += " " + _prompts.Text("retry-tone", $"{lang} attempt", ("attempt", retryAttempt));
         }
 
         if (recentAssistantReplies is { Count: > 0 })
         {
             var prev = string.Join(" | ", recentAssistantReplies.TakeLast(3).Select(r => $"\"{TruncateSnippet(r, 90)}\""));
-            angleLine += isUk
-                ? $" СУВОРО уникай повторення початку або фраз із попередніх відповідей: [{prev}]."
-                : $" STRICTLY avoid repeating openings or phrasing from previous replies: [{prev}].";
+            angleLine += " " + _prompts.Text("retry-tone", $"{lang} avoid", ("previous", prev));
         }
 
         return (styleIdx, angleLine + "\n");
@@ -2498,23 +2347,16 @@ public class OllamaAiService : IAiService
             sb.AppendLine($"{i + 1}) \"{TruncateSnippet(q.Question, 90)}\" -> \"{TruncateSnippet(q.UserAnswer, 80)}\" | {q.Score}/100 | {q.ResponseSeconds}s");
         }
 
-        var systemPrompt = isUk
-            ? "Ти — Владислав, старший український IT-інтерв'ювер. Дай живий, чесний і стислий підсумковий коментар (2-3 речення, звертайся до кандидата на «ви») про всю сесію загалом, спираючись на відповіді та темп.\n" +
-              "Якщо більшість відповідей провальні або спам — скажи про це прямо без вигаданої похвали. НЕ повторюй дослівно список питань.\n" +
-              "Поверни ТІЛЬКИ JSON: {\"summary\":\"...\"}"
-            : "You are Vladyslav, a senior technical interviewer. Write an honest 2-3 sentence overall assessment addressing the candidate as 'you' based on their answers, scores, and pacing. Return ONLY JSON: {\"summary\":\"...\"}.";
-
-        systemPrompt += isUk
-            ? "\nБез списків, markdown, емодзі і шаблонних фраз. Не прощайся."
-            : "\nNo lists, markdown, emojis or stock phrases. Don't say goodbye.";
+        var lang = Lang(isUk);
+        var systemPrompt = _prompts.Text("report-summary", $"{lang} system") + "\n" + _prompts.Text("report-summary", $"{lang} rules");
         if (interview.AdaptiveMode == true)
         {
             systemPrompt += _userProfile?.BuildInterviewBackgroundPrompt(isUk) ?? string.Empty;
         }
 
-        var userPrompt = isUk
-            ? $"Напрямок: {interview.Direction.ToUpperInvariant()} ({interview.Level}). Середній бал: {avgScore}/100. Середній час відповіді: {avgResponseSec}с.\nАналіз темпу: {timingAnalysis}\nЗапитання та результати:\n{sb}"
-            : $"Track: {interview.Direction.ToUpperInvariant()} ({interview.Level}). Avg score: {avgScore}/100. Avg response time: {avgResponseSec}s.\nPacing: {timingAnalysis}\nTurns:\n{sb}";
+        var userPrompt = _prompts.Text("report-summary", $"{lang} user",
+            ("direction", interview.Direction.ToUpperInvariant()), ("level", interview.Level),
+            ("avg_score", avgScore), ("avg_seconds", avgResponseSec), ("pacing", timingAnalysis), ("turns", sb));
 
         var (reply, _) = await GenerateReplyAsync(systemPrompt, userPrompt, isUk, cancellationToken, numPredict: 220, temperature: 0.3, maxSentences: 4, field: "summary");
 

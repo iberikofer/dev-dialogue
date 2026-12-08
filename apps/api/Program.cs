@@ -93,6 +93,8 @@ builder.Services.AddSingleton<ParakeetSpeechToTextService>();
 builder.Services.AddSingleton<VisualSessionAggregator>();
 builder.Services.AddHttpClient<LocalVisionService>();
 builder.Services.AddSingleton<MockAiService>();
+// Prompts for the model, read once from Prompts/*.md next to the API (see Prompts/README.md)
+builder.Services.AddSingleton(sp => PromptLibrary.Load(sp.GetRequiredService<ILogger<PromptLibrary>>()));
 builder.Services.AddHttpClient<OllamaAiService>();
 builder.Services.AddTransient<IAiService, RuntimeAiServiceRouter>();
 
@@ -286,6 +288,9 @@ if (app.Environment.IsDevelopment() || builder.Configuration.GetValue<bool>("Swa
 }
 
 app.UseCors("AllowFrontend");
+
+// Read the prompts now, so the log says at start where they came from
+app.Services.GetRequiredService<PromptLibrary>();
 
 // Serve embedded 3D Avatar assets from "3D Face Import/" at /avatar when present
 var avatarRoot = app.Services.GetRequiredService<AvatarSpeechService>().AvatarRootPath;
