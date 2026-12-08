@@ -402,6 +402,22 @@ public static class InterviewHarness
         return fresh[random.Next(fresh.Count)];
     }
 
+    private static readonly string[] NeutralReactionsUk = ["Зрозуміло.", "Добре, далі.", "Прийнято."];
+    private static readonly string[] NeutralReactionsEn = ["Got it.", "Okay, moving on.", "Noted."];
+
+    /// <summary>
+    /// The reaction when the model gave none that fits: a neutral phrase with no words from the answer,
+    /// the one after the last used in <paramref name="earlierReactions"/>, so the same never comes twice in a row.
+    /// </summary>
+    public static string NeutralReaction(bool isUk, IReadOnlyList<string> earlierReactions)
+    {
+        var phrases = isUk ? NeutralReactionsUk : NeutralReactionsEn;
+        var last = earlierReactions
+            .Select(r => Array.FindIndex(phrases, p => r.TrimStart().StartsWith(p, StringComparison.Ordinal)))
+            .LastOrDefault(i => i >= 0, -1);
+        return phrases[(last + 1) % phrases.Length];
+    }
+
     /// <summary>The confirmation a reaction starts with («Так.» for «Так, саме так...» only if that one is not listed), or null.</summary>
     public static string? OpeningOf(string reaction, IReadOnlyList<string> confirmations)
     {

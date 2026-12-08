@@ -197,7 +197,7 @@ public class InterviewFlowTests
         var reply = await host.Answer(start.InterviewId,
             "useEffect синхронізує компонент із зовнішніми системами, наприклад підписується на події.");
 
-        Assert.Empty(InterviewHarness.FindQuestion(reply.Message));
+        Assert.Equal("Зрозуміло.", reply.Message);
         Assert.True(InterviewHarness.ReactionQuestionStats.FellBack > fellBackBefore);
     }
 

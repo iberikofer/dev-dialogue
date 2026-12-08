@@ -336,6 +336,26 @@ public class InterviewHarnessTests
         => Assert.Empty(InterviewHarness.FindQuestion(text));
 
     [Fact]
+    public void NeutralReaction_GoesInTurnAndNeverRepeatsThePreviousOne()
+    {
+        var used = new List<string>();
+        for (var i = 0; i < 4; i++)
+        {
+            used.Add(InterviewHarness.NeutralReaction(isUk: true, used));
+        }
+
+        Assert.Equal(["Зрозуміло.", "Добре, далі.", "Прийнято.", "Зрозуміло."], used);
+    }
+
+    [Fact]
+    public void NeutralReaction_ContinuesAfterTheLastPhraseUsed_EvenWithModelReactionsBetween()
+    {
+        string[] earlier = ["Got it.", "Okay, moving on. Also, your camera is on, but you are not visible in the frame.", "Right. Cleanup removes subscriptions."];
+
+        Assert.Equal("Noted.", InterviewHarness.NeutralReaction(isUk: false, earlier));
+    }
+
+    [Fact]
     public void FindQuestionIndexBefore_SkipsRetries()
     {
         var transcript = new List<InterviewMessageDto>

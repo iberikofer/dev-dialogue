@@ -307,7 +307,9 @@ public class OllamaAiService : IAiService
                 // Reactions to the earlier strong answers, so this one starts differently.
                 transcript.Where(m => m.Kind == InterviewHarness.Kinds.Evaluation
                                       && m.Criteria?.GetValueOrDefault("total") >= 80)
-                    .Select(m => m.Content).ToList());
+                    .Select(m => m.Content).ToList(),
+                // All earlier reactions, so a fallback phrase doesn't repeat the previous one.
+                transcript.Where(m => m.Kind == InterviewHarness.Kinds.Evaluation).Select(m => m.Content).ToList());
             reaction = evalReaction;
 
             emotion = evaluation.Verdict == "nonsense"
@@ -804,7 +806,8 @@ public class OllamaAiService : IAiService
         CancellationToken cancellationToken,
         int retryAttempt = 1,
         IReadOnlyList<string>? recentAssistantReplies = null,
-        IReadOnlyList<string>? earlierStrongReactions = null)
+        IReadOnlyList<string>? earlierStrongReactions = null,
+        IReadOnlyList<string>? earlierReactions = null)
     {
         if (evaluation.Verdict is "nonsense" or "refusal" || (evaluation.CriteriaMap.GetValueOrDefault("accuracy") <= 10 && evaluation.TotalScore <= 20))
         {
@@ -879,57 +882,9 @@ public class OllamaAiService : IAiService
             return (AppendCameraFeedbackIfActive(reply, visualContext, isUk), null);
         }
 
-        var smartFallback = BuildSmartConceptReaction(expectedAnswer, userAnswer, evaluation, isUk);
-        return (AppendCameraFeedbackIfActive(smartFallback, visualContext, isUk), null);
-    }
-
-    private static string BuildSmartConceptReaction(
-        string expectedAnswer,
-        string userAnswer,
-        CriteriaEvaluationResult evaluation,
-        bool isUk)
-    {
-        var lowUser = (userAnswer ?? string.Empty).ToLowerInvariant();
-        var expTokens = Regex.Matches((expectedAnswer ?? string.Empty).ToLowerInvariant(), @"[\p{L}\p{N}-]{4,}")
-            .Select(m => m.Value)
-            .Distinct()
-            .ToList();
-
-        var covered = new List<string>();
-        var missed = new List<string>();
-        foreach (var token in expTokens)
-        {
-            var stem = token.Length >= 6 ? token[..Math.Max(5, token.Length - 2)] : token;
-            if (lowUser.Contains(stem, StringComparison.Ordinal))
-            {
-                if (covered.Count < 4) covered.Add(token);
-            }
-            else if (token.Length >= 5 && missed.Count < 3)
-            {
-                missed.Add(token);
-            }
-        }
-
-        if (isUk)
-        {
-            var coveredPart = covered.Count > 0
-                ? $"Ви згадали {string.Join(", ", covered)}, це по суті."
-                : "Напрямок думки правильний, але конкретики мало.";
-            var missedPart = missed.Count > 0 && evaluation.TotalScore < 88
-                ? $" Я ще чекав почути про {string.Join(", ", missed)}."
-                : " Тут мені додати нічого.";
-            return coveredPart + missedPart;
-        }
-        else
-        {
-            var coveredPart = covered.Count > 0
-                ? $"You mentioned {string.Join(", ", covered)}, that's the substance."
-                : "The direction is right, but there are few specifics.";
-            var missedPart = missed.Count > 0 && evaluation.TotalScore < 88
-                ? $" I was also expecting {string.Join(", ", missed)}."
-                : " Nothing to add here.";
-            return coveredPart + missedPart;
-        }
+        // No words from the reference or the answer: glued together they read as nonsense.
+        var neutral = InterviewHarness.NeutralReaction(isUk, earlierReactions ?? []);
+        return (AppendCameraFeedbackIfActive(neutral, visualContext, isUk), null);
     }
 
     private static string AppendCameraFeedbackIfActive(string text, VisualContextDto? vc, bool isUk)
