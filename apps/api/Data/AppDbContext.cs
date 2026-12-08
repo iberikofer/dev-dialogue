@@ -41,6 +41,7 @@ public class AppDbContext : DbContext
             entity.Property(i => i.Language).HasDefaultValue("uk");
             entity.Property(i => i.Stage).HasDefaultValue("hard_skills");
             entity.Property(i => i.Status).HasDefaultValue("active");
+            entity.Property(i => i.AdaptiveMode).HasDefaultValue(false);
 
             entity.HasOne(i => i.User)
                   .WithMany(u => u.Interviews)

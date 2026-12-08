@@ -320,6 +320,19 @@ using (var scope = app.Services.CreateScope())
         await SqliteMirrorExtensions.EnsureSqliteSchemaUpgradedAsync(db);
         app.Logger.LogInformation("Database mode: Encrypted SQLite ({SqliteFile})", modeState.SqliteFilePath);
     }
+    else if (db.Database.IsNpgsql())
+    {
+        // The interview harness stores the adaptive-mode flag per interview.
+        try
+        {
+            await db.Database.ExecuteSqlRawAsync(
+                "ALTER TABLE public.interviews ADD COLUMN IF NOT EXISTS adaptive_mode boolean NULL DEFAULT false;");
+        }
+        catch (Exception ex)
+        {
+            app.Logger.LogWarning(ex, "Could not add interviews.adaptive_mode to the Postgres schema");
+        }
+    }
 
     var existingQuestions = await db.QuestionsBank.ToListAsync();
     var existingTexts = existingQuestions
