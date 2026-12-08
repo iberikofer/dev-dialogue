@@ -259,7 +259,7 @@ public class OllamaAiService : IAiService
             evaluation = BuildCriteriaResult(0, 0, 0, 0, isUk, precheck.ToString().ToLowerInvariant(), visualContext);
             reaction = isSpamOrGibberish
                 ? InterviewHarness.NotCountedReply(isUk)
-                : await GeneratePrecheckReactionAsync(precheck, questionText, lastUserAnswer, isUk, cancellationToken);
+                : await GeneratePrecheckReactionAsync(precheck, questionText, lastUserAnswer, isUk, cancellationToken, scored: true);
             if (visualContext is { CameraActive: true, IncludeInScore: true } && !visualContext.PersonPresent)
             {
                 reaction += isUk
@@ -788,7 +788,7 @@ public class OllamaAiService : IAiService
             {
                 var (refText, refEmo) = await GeneratePrecheckReactionStyledAsync(
                     AnswerPrecheckKind.Refusal, questionText, userAnswer, isUk, cancellationToken,
-                    explainMode: false, retryAttempt: retryAttempt, recentAssistantReplies: recentAssistantReplies);
+                    explainMode: false, retryAttempt: retryAttempt, recentAssistantReplies: recentAssistantReplies, scored: true);
                 return (AppendCameraFeedbackIfActive(refText, visualContext, isUk), refEmo);
             }
 
@@ -957,10 +957,11 @@ public class OllamaAiService : IAiService
         CancellationToken cancellationToken,
         bool explainMode = false,
         int retryAttempt = 1,
-        IReadOnlyList<string>? recentAssistantReplies = null)
+        IReadOnlyList<string>? recentAssistantReplies = null,
+        bool scored = false)
     {
         var (text, _) = await GeneratePrecheckReactionStyledAsync(
-            kind, questionText, userAnswer, isUk, cancellationToken, explainMode, retryAttempt, recentAssistantReplies);
+            kind, questionText, userAnswer, isUk, cancellationToken, explainMode, retryAttempt, recentAssistantReplies, scored);
         return text;
     }
 
@@ -972,10 +973,11 @@ public class OllamaAiService : IAiService
         CancellationToken cancellationToken,
         bool explainMode = false,
         int retryAttempt = 1,
-        IReadOnlyList<string>? recentAssistantReplies = null)
+        IReadOnlyList<string>? recentAssistantReplies = null,
+        bool scored = false)
     {
         var snippet = TruncateSnippet(userAnswer, 120);
-        var (styleIdx, variationHint) = explainMode
+        var (styleIdx, variationHint) = explainMode || scored
             ? (2, string.Empty)
             : BuildRetryVariationGuidance(retryAttempt, recentAssistantReplies, isUk);
         string systemPrompt;
@@ -984,6 +986,8 @@ public class OllamaAiService : IAiService
         {
             var actionNote = explainMode
                 ? "Поясни в 1-2 реченнях чому така відповідь не зарахована і запропонуй глянути еталон."
+                : scored
+                ? "Відповідь уже оцінено, повторної спроби не буде. Спокійно прийми це в 1-2 коротких реченнях, без докору й без іронії, НЕ проси відповісти ще раз. Можна порадити глянути еталон."
                 : (kind == AnswerPrecheckKind.Refusal
                     ? "Дай живу реакцію в 1-2 реченнях на цей ввід БЕЗ жодних балів чи цифр (не пиши 0/100!) і запропонуй або відповісти по суті, або глянути еталон."
                     : "Дай живу, природну й нешаблонну реакцію в 1-2 реченнях БЕЗ жодних балів чи цифр (не пиши 0/100!) і попроси кандидата спробувати написати нормальну відповідь по суті ще раз.");
@@ -1016,6 +1020,8 @@ public class OllamaAiService : IAiService
         {
             var enAction = explainMode
                 ? "Explain in 1-2 sentences why this input wasn't scored and invite them to view the reference answer."
+                : scored
+                ? "The answer is already scored and there is no second try. Calmly accept it in 1-2 short sentences, without reproach or sarcasm, and do NOT ask them to answer again. You may suggest looking at the reference answer."
                 : "Give a fresh, natural 1-2 sentence reaction without mentioning numeric scores, and ask them to write a proper technical answer again.";
             systemPrompt =
                 $"You are Vladyslav, a real IT interviewer. Address the user directly ('you') for a ({kind}) reply. {enAction}\n" +
@@ -1042,7 +1048,7 @@ public class OllamaAiService : IAiService
             return (reply, resolvedEmo);
         }
 
-        if (explainMode)
+        if (explainMode || scored)
         {
             return (BuildPrecheckExplainComment(kind, userAnswer, isUk), kind == AnswerPrecheckKind.Refusal ? "sad" : "skeptical");
         }
@@ -2096,7 +2102,10 @@ public class OllamaAiService : IAiService
         }
 
         var low = trimmed.ToLowerInvariant();
-        if (low.Contains("ще раз") || low.Contains("знову") || low.Contains("повтори")
+        if (trimmed.EndsWith('?')
+            || Regex.IsMatch(low, @"\b(розкажіть|поясніть|опишіть|напишіть|спробуйте|наведіть|назвіть|відповідайте)\b")
+            || Regex.IsMatch(low, @"\b(explain|describe|tell me|walk me through|give me|write)\b")
+            || low.Contains("ще раз") || low.Contains("знову") || low.Contains("повтори")
             || low.Contains("спробуй") || low.Contains("напиши") || low.Contains("відповідай")
             || low.Contains("чекаю") || low.Contains("по суті") || low.Contains("у полі нижче")
             || low.Contains("try again") || low.Contains("another shot") || low.Contains("another try")
