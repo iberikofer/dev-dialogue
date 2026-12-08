@@ -11,7 +11,7 @@ namespace DevDialogue.Api.Tests;
 /// <summary>
 /// Writes every prompt the interviewer sends to the model during scripted interviews, so two
 /// versions of the code can be compared with a plain diff. Off by default: set DD_PROMPT_DUMP
-/// to the output file. Question texts, reference answers and the random tone line are masked,
+/// to the output file. Question texts, reference answers and the random tone are masked,
 /// because they are picked at random.
 /// </summary>
 public class PromptSnapshot(ITestOutputHelper output)
@@ -26,21 +26,32 @@ public class PromptSnapshot(ITestOutputHelper output)
             return;
         }
 
+        await File.WriteAllTextAsync(path, await RunAll(Collect), Encoding.UTF8);
+        output.WriteLine($"Written to {path}");
+    }
+
+    /// <summary>Runs every scripted interview; <paramref name="collect"/> turns the requests of one into text.</summary>
+    internal static async Task<string> RunAll(Func<InterviewTestHost, string, Task<string>> collect)
+    {
         var sb = new StringBuilder();
         foreach (var language in new[] { "uk", "en" })
         {
             foreach (var adaptive in new[] { false, true })
             {
-                sb.Append(await RunScript(language, adaptive));
+                sb.Append(await RunScript(language, adaptive, collect));
+            }
+            foreach (var level in new[] { "senior", "junior" })
+            {
+                sb.Append(await RunLevelScript(language, level, collect));
             }
         }
-        await File.WriteAllTextAsync(path, sb.ToString(), Encoding.UTF8);
-        output.WriteLine($"Written to {path}");
+        return sb.ToString();
     }
 
-    private static async Task<string> RunScript(string language, bool adaptive)
+    private static async Task<string> RunScript(string language, bool adaptive, Func<InterviewTestHost, string, Task<string>> collect)
     {
         using var host = new InterviewTestHost(technicalQuestions: 4);
+        await UseOneReference(host, language == "uk");
         if (adaptive)
         {
             host.EnableAdaptiveProfile(known: ["React", "SQL"], unknown: ["Kafka"], level: "middle");
@@ -59,6 +70,7 @@ public class PromptSnapshot(ITestOutputHelper output)
         // 2: small talk, then "I don't know" (scored).
         await host.Answer(id, uk ? "привіт" : "hello");
         await host.Answer(id, uk ? "не знаю" : "i don't know");
+        await host.Act(id, "next_question");
         await host.Act(id, "next_question");
 
         // 3: too short, then a wrong answer and its explanation.
@@ -79,6 +91,67 @@ public class PromptSnapshot(ITestOutputHelper output)
         await host.Act(id, "explain_reference");
         await host.Complete(id);
 
+        return await collect(host, $"{language} · adaptive={adaptive}");
+    }
+
+    /// <summary>The branches the main script misses: the other levels, camera data, a high and a low score
+    /// explained, "I don't know" as a first reply and a long reply that comes back cut off.</summary>
+    private static async Task<string> RunLevelScript(string language, string level, Func<InterviewTestHost, string, Task<string>> collect)
+    {
+        using var host = new InterviewTestHost(technicalQuestions: 3);
+        await UseOneReference(host, language == "uk");
+        var uk = language == "uk";
+        var id = (await host.Start("frontend", level, language)).InterviewId;
+        await host.Answer(id, uk ? "Я фронтенд-розробник, три роки на React." : "I'm a frontend developer, three years with React.");
+
+        await host.Answer(id, uk ? "не знаю" : "i don't know");
+        await host.Act(id, "next_question");
+        var camera = new DevDialogue.Api.Models.Dtos.VisualContextDto(CameraActive: true, IncludeInScore: true,
+            PersonPresent: false, LightingScore: 30, PostureScore: 60, Emotion: "neutral");
+        host.Ollama.EvaluationVerdict = "solid";
+        host.Ollama.EvaluationScore = 90;
+        await host.Answer(id, uk
+            ? "Хук виконує ефект після рендеру, а функція очищення прибирає підписки перед наступним запуском. " +
+              "Масив залежностей каже, коли ефект запускати знову: порожній масив означає один раз після монтування. " +
+              "Типова помилка — забути залежність, тоді ефект бачить старе значення стану. На проді ми так ловили витік підписок на сокет."
+            : "The hook runs the effect after render, and the cleanup function removes subscriptions before the next run. " +
+              "The dependency array says when to run the effect again: an empty array means once after mount. " +
+              "A common mistake is a missing dependency, so the effect sees a stale state value. In production we caught a socket subscription leak like that.");
+        await host.Act(id, "explain_answer");
+        await host.Act(id, "next_question");
+
+        host.Ollama.EvaluationVerdict = "vague";
+        host.Ollama.EvaluationScore = 30;
+        await host.Call<DevDialogue.Api.Models.Dtos.SendMessageResponseDto>(c => c.SendMessage(id,
+            new DevDialogue.Api.Models.Dtos.SendMessageDto(uk
+                ? "Ну, це щось про стан компонента, якось так воно працює."
+                : "Well, it's something about component state, it kind of works like that.",
+                null, camera)));
+        await host.Act(id, "explain_answer");
+        host.Ollama.BreakFirstLongReply = true;
+        await host.Act(id, "explain_reference");
+        await host.Complete(id);
+
+        return await collect(host, $"{language} · level={level}");
+    }
+
+    /// <summary>Questions are picked at random and the score depends on the reference answer,
+    /// so every question gets the same reference: then two runs send the same prompts.</summary>
+    private static async Task UseOneReference(InterviewTestHost host, bool uk)
+    {
+        using var scope = host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        foreach (var q in await db.QuestionsBank.ToListAsync())
+        {
+            q.ExpectedAnswer = uk
+                ? "Ефект запускається після рендеру; функція очищення прибирає підписки, а масив залежностей каже, коли запускати знову."
+                : "The effect runs after render; the cleanup function removes subscriptions, and the dependency array says when to run it again.";
+        }
+        await db.SaveChangesAsync();
+    }
+
+    private static async Task<string> Collect(InterviewTestHost host, string title)
+    {
         // Mask what is picked at random.
         List<(string Q, string A)> bank;
         using (var scope = host.Services.CreateScope())
@@ -93,11 +166,16 @@ public class PromptSnapshot(ITestOutputHelper output)
                 if (!string.IsNullOrEmpty(a)) text = text.Replace(a, "<REFERENCE>");
                 if (!string.IsNullOrEmpty(q)) text = text.Replace(q, "<QUESTION>");
             }
-            return Regex.Replace(text, @"^(Тон|Tone):.*$", "$1: <TONE>", RegexOptions.Multiline);
+            // English questions are translated, so they are not in the bank; the report cuts them to 90 characters.
+            text = Regex.Replace(text, @"^(Question|Питання)( \(\w+\))?: .*$", "$1$2: <QUESTION>", RegexOptions.Multiline);
+            text = Regex.Replace(text, @"^(Reference|Еталон): .*$", "$1: <REFERENCE>", RegexOptions.Multiline);
+            text = Regex.Replace(text, @"^(\d+)\) ""[^""]*"" ->", "$1) \"<QUESTION>\" ->", RegexOptions.Multiline);
+            // Only the tone itself is random; the attempt number and the previous replies stay.
+            return Regex.Replace(text, @"^(Тон|Tone):[^\n]*?\((?:емоція|emotion)[^)]*\)\.", "$1: <TONE>.", RegexOptions.Multiline);
         }
 
         var sb = new StringBuilder();
-        sb.AppendLine($"######## {language} · adaptive={adaptive}");
+        sb.AppendLine($"######## {title}");
         var n = 0;
         foreach (var (system, user) in host.Ollama.Requests)
         {

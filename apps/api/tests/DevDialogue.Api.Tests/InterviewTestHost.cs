@@ -60,7 +60,8 @@ public sealed class FakeOllamaHandler : HttpMessageHandler
         {
             content = JsonSerializer.Serialize(new { reply = "Привіт, я Владислав. Розкажи коротко про себе і свій стек?" });
         }
-        else if (BreakFirstLongReply && system.Contains("Абзаци розділяй", StringComparison.Ordinal))
+        else if (BreakFirstLongReply && (system.Contains("Абзаци розділяй", StringComparison.Ordinal)
+                                         || system.Contains("Separate paragraphs", StringComparison.Ordinal)))
         {
             BreakFirstLongReply = false;
             content = "{\"reply\":\"Ви згадали cleanup. Але коли ви кажете про масив";
