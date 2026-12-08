@@ -169,6 +169,23 @@ public class InterviewHarnessTests
         Assert.True(result.Clarity <= 65);
     }
 
+    [Theory]
+    [InlineData("Ого, ")]
+    [InlineData("Слухай,")]
+    [InlineData("Ти правильно вловив ідею ізоляції та різниці у")]
+    public void Humanize_DropsReplyCutByAStraightQuote(string fragment)
+    {
+        Assert.Equal(string.Empty, InterviewHarness.Humanize(fragment));
+    }
+
+    [Fact]
+    public void Humanize_KeepsFinishedSentencesBeforeAFragment()
+    {
+        var result = InterviewHarness.Humanize("Ви згадали ізоляцію процесів. Але про спільне ядро ви");
+
+        Assert.Equal("Ви згадали ізоляцію процесів.", result);
+    }
+
     [Fact]
     public void Humanize_RemovesMarkdownListsEmojiAndScores()
     {

@@ -357,11 +357,13 @@ public static class InterviewHarness
             ? "\nЯк ти говориш: ти жива людина на усній співбесіді. Коротко, 1-3 речення, як говорять уголос. " +
               "До кандидата звертайся тільки на «ви»: ви, вас, вам, ваш, «розкажіть», «поясніть», «спробуйте», «ви згадали». " +
               "Ніколи не кажи «ти», «тобі», «твій», «розкажи», «знаєш». " +
+              "Слова кандидата цитуй тільки в лапках «», ніколи не в прямих лапках \". " +
               "Без списків, пунктів, markdown, жирного тексту й емодзі. " +
               "Без шаблонних фраз на кшталт «Чудове питання!», «Звісно!», «Гарна відповідь!», «Давайте розглянемо». " +
               "Не хвали кожну відповідь, реагуй по суті. Не називай балів, відсотків чи оцінок. " +
               "Не прощайся і не підсумовуй співбесіду. Не став нових запитань."
             : "\nHow you talk: you are a real person in a spoken interview. Short, 1-3 sentences, the way people speak. " +
+              "When you quote the candidate, use single quotes ('like this'), never double quotes. " +
               "No lists, bullets, markdown, bold text or emojis. " +
               "No stock phrases like \"Great question!\", \"Of course!\", \"Good answer!\", \"Let's dive in\". " +
               "Don't praise every answer, react to the substance. Never mention scores, percentages or grades. " +
@@ -394,6 +396,10 @@ public static class InterviewHarness
             return string.Empty;
         }
 
+        // A straight quote inside the model's JSON string ends the reply early:
+        // "Ого, " or "...різниці у". Such a tail is a fragment, not a sentence.
+        var unfinished = !clean.Contains('\n') && !Regex.IsMatch(clean, @"[.!?…»""')\]]$");
+
         clean = Heading.Replace(clean, string.Empty);
         clean = ListMarker.Replace(clean, string.Empty);
         clean = clean.Replace("**", string.Empty).Replace("__", string.Empty).Replace("`", string.Empty);
@@ -412,6 +418,15 @@ public static class InterviewHarness
         var sentences = SplitSentences(clean)
             .Where(s => !IsStockSentence(s))
             .ToList();
+        if (unfinished && sentences.Count > 0)
+        {
+            var last = sentences[^1];
+            var lastWord = Regex.Match(last, @"(\p{L}+)\W*$").Groups[1].Value;
+            if (sentences.Count > 1 || Regex.IsMatch(last, @"[,:;—–-]\s*$") || lastWord.Length <= 2)
+            {
+                sentences.RemoveAt(sentences.Count - 1);
+            }
+        }
         if (sentences.Count == 0)
         {
             return string.Empty;
