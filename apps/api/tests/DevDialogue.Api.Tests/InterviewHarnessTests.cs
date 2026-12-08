@@ -230,6 +230,23 @@ public class InterviewHarnessTests
     }
 
     [Fact]
+    public void HumanizeLong_KeepsCodeRightAfterTheLastAllowedSentence()
+    {
+        var raw = "Мікрозадачі виконуються першими. Ось як це виглядає:\n\n```js\nPromise.resolve().then(log);\n```\n\nЩе одне речення.";
+
+        Assert.Equal("Мікрозадачі виконуються першими. Ось як це виглядає:\n\n```js\nPromise.resolve().then(log);\n```",
+            InterviewHarness.HumanizeLong(raw, 2));
+    }
+
+    [Fact]
+    public void HumanizeLong_DropsTheLeadInToCodeThatWasCutOff()
+    {
+        var raw = "Мікрозадачі виконуються першими.\n\nОсь як це виглядає:\n\n```js\nPromise.resolve().then(";
+
+        Assert.Equal("Мікрозадачі виконуються першими.", InterviewHarness.HumanizeLong(raw, 10));
+    }
+
+    [Fact]
     public void HumanizeLong_CodeAloneIsNotAnExplanation()
     {
         Assert.Equal(string.Empty, InterviewHarness.HumanizeLong("```\nlet a = 1;\n```", 10));

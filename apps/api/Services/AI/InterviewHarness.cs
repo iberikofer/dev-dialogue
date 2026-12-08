@@ -368,7 +368,7 @@ public static class InterviewHarness
         => isUk
             ? "\nЯк ти говориш: ти жива людина на усній співбесіді. " +
               (longForm
-                  ? "Пояснюй живою мовою, як колега вголос, короткими реченнями. "
+                  ? "Пояснюй живою мовою, як колега вголос, короткими реченнями, кожне до 20 слів. "
                   : "Коротко, 1-3 речення, як говорять уголос. ") +
               "До кандидата звертайся тільки на «ви»: ви, вас, вам, ваш, «розкажіть», «поясніть», «спробуйте», «ви згадали». " +
               "Ніколи не кажи «ти», «тобі», «твій», «розкажи», «знаєш». " +
@@ -377,17 +377,19 @@ public static class InterviewHarness
                   ? "Без заголовків, списків, жирного тексту й емодзі. Абзаци розділяй порожнім рядком; короткий приклад коду можна дати в ``` (рядки в коді бери в одинарні лапки). "
                   : "Без списків, пунктів, markdown, жирного тексту й емодзі. ") +
               "Без шаблонних фраз на кшталт «Чудове питання!», «Звісно!», «Гарна відповідь!», «Давайте розглянемо». " +
+              "Без канцеляриту: не кажи «в рамках», «у контексті», «забезпечення», «здійснювати», «з точки зору». " +
               "Не хвали кожну відповідь, реагуй по суті. Не називай балів, відсотків чи оцінок. " +
               "Не прощайся і не підсумовуй співбесіду. Не став нових запитань."
             : "\nHow you talk: you are a real person in a spoken interview. " +
               (longForm
-                  ? "Explain in plain spoken words, like a colleague out loud, in short sentences. "
+                  ? "Explain in plain spoken words, like a colleague out loud, in short sentences of up to 20 words. "
                   : "Short, 1-3 sentences, the way people speak. ") +
               "When you quote the candidate, use single quotes ('like this'), never double quotes. " +
               (longForm
                   ? "No headings, lists, bold text or emojis. Separate paragraphs with a blank line; a short code example in ``` is fine (use single quotes for strings in code). "
                   : "No lists, bullets, markdown, bold text or emojis. ") +
               "No stock phrases like \"Great question!\", \"Of course!\", \"Good answer!\", \"Let's dive in\". " +
+              "No officialese like \"in terms of\" or \"it is important to note\". " +
               "Don't praise every answer, react to the substance. Never mention scores, percentages or grades. " +
               "Don't say goodbye or sum up the interview. Don't ask new questions.";
 
@@ -445,13 +447,18 @@ public static class InterviewHarness
 
         var output = new List<string>();
         var left = Math.Max(1, maxSentences);
-        for (var i = 0; i < segments.Count && left > 0; i++)
+        for (var i = 0; i < segments.Count; i++)
         {
             var (isCode, segment) = segments[i];
             if (isCode)
             {
+                // Code right after the last allowed sentence ("Here is an example:") still belongs to it.
                 output.Add(segment);
                 continue;
+            }
+            if (left == 0)
+            {
+                break;
             }
             var sentences = CleanSentences(segment, dropUnfinishedTail: i == segments.Count - 1).Take(left).ToList();
             left -= sentences.Count;
