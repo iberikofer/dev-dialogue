@@ -19,20 +19,23 @@ public class InterviewsController : ControllerBase
 {
     private readonly AppDbContext _context;
     private readonly IAiService _aiService;
-    private readonly LocalModelManager _localModelManager;
-    private readonly AvatarSpeechService _avatarSpeech;
+    // Optional so tests can run the interview flow without starting local model or 3D servers.
+    private readonly LocalModelManager? _localModelManager;
+    private readonly AvatarSpeechService? _avatarSpeech;
     private readonly VisualSessionAggregator _visualAggregator;
     private readonly IConfiguration _config;
     private readonly ILogger<InterviewsController> _logger;
+    private readonly UserProfileService? _userProfile;
 
     public InterviewsController(
         AppDbContext context,
         IAiService aiService,
-        LocalModelManager localModelManager,
-        AvatarSpeechService avatarSpeech,
+        LocalModelManager? localModelManager,
+        AvatarSpeechService? avatarSpeech,
         VisualSessionAggregator visualAggregator,
         IConfiguration config,
-        ILogger<InterviewsController> logger)
+        ILogger<InterviewsController> logger,
+        UserProfileService? userProfile = null)
     {
         _context = context;
         _aiService = aiService;
@@ -41,6 +44,7 @@ public class InterviewsController : ControllerBase
         _visualAggregator = visualAggregator;
         _config = config;
         _logger = logger;
+        _userProfile = userProfile;
     }
 
     [HttpPost]
@@ -76,7 +80,7 @@ public class InterviewsController : ControllerBase
             });
         }
 
-        if (!await _localModelManager.EnsureReadyForInterviewAsync())
+        if (_localModelManager != null && !await _localModelManager.EnsureReadyForInterviewAsync())
         {
             return BadRequest(new
             {
@@ -86,7 +90,10 @@ public class InterviewsController : ControllerBase
             });
         }
 
-        await _avatarSpeech.Ensure3DServersRunningAsync(forceRestart: false);
+        if (_avatarSpeech != null)
+        {
+            await _avatarSpeech.Ensure3DServersRunningAsync(forceRestart: false);
+        }
 
         var userId = User.GetUserId();
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
@@ -128,10 +135,12 @@ public class InterviewsController : ControllerBase
 
         var firstQuestion = await _aiService.GenerateFirstQuestionAsync(dto, seedQuestion?.Topic);
 
+        var firstKind = _aiService.FirstMessageKind;
         var initialTranscript = new List<InterviewMessageDto>
         {
-            new("assistant", firstQuestion, DateTime.UtcNow)
+            new("assistant", firstQuestion, DateTime.UtcNow, Kind: firstKind)
         };
+        var harnessSession = firstKind != null;
 
         var interview = new Interview
         {
@@ -143,7 +152,9 @@ public class InterviewsController : ControllerBase
             Stage = "hard_skills",
             Status = "active",
             Transcript = JsonSerializer.Serialize(initialTranscript),
-            QuestionCount = 1,
+            // With the harness the intro is not a technical question.
+            QuestionCount = harnessSession ? 0 : 1,
+            AdaptiveMode = _userProfile?.GetProfile().AdaptiveMode ?? false,
             CreatedAt = DateTime.UtcNow,
             UpdatedAt = DateTime.UtcNow
         };
@@ -158,7 +169,8 @@ public class InterviewsController : ControllerBase
             interview.Id,
             firstQuestion,
             Emotion: "smile",
-            ActionsSequence: ["Smile"]
+            ActionsSequence: ["Smile"],
+            TotalQuestions: harnessSession ? InterviewHarness.TechnicalQuestions(_config) : null
         ));
     }
 
@@ -175,7 +187,7 @@ public class InterviewsController : ControllerBase
             .Select(i => new InterviewSummaryDto(
                 i.Id, i.UserId, i.Direction, i.Level, i.Language, 
                 i.Stage, i.Status, i.Score, i.QuestionCount, 
-                i.CreatedAt, i.UpdatedAt
+                i.CreatedAt, i.UpdatedAt, i.AdaptiveMode ?? false
             ));
 
         var pagedResult = await query.ToPagedAsync(page, pageSize);
@@ -196,8 +208,8 @@ public class InterviewsController : ControllerBase
 
         if (string.Equals(interview.Status, "active", StringComparison.OrdinalIgnoreCase))
         {
-            _ = _localModelManager.EnsureReadyForInterviewAsync();
-            _ = _avatarSpeech.Ensure3DServersRunningAsync(forceRestart: false);
+            _ = _localModelManager?.EnsureReadyForInterviewAsync();
+            _ = _avatarSpeech?.Ensure3DServersRunningAsync(forceRestart: false);
         }
 
         var transcript = JsonSerializer.Deserialize<List<InterviewMessageDto>>(interview.Transcript)
@@ -207,6 +219,19 @@ public class InterviewsController : ControllerBase
         if (!string.IsNullOrWhiteSpace(interview.Feedback))
         {
             feedback = JsonSerializer.Deserialize<InterviewFeedbackDto>(interview.Feedback);
+        }
+
+        int? questionNumber = null, totalQuestions = null, answeredQuestions = null;
+        var awaitingNextAction = false;
+        List<string>? suggestedActions = null;
+        if (InterviewHarness.UsesKinds(transcript))
+        {
+            var progress = InterviewHarness.ReadProgress(transcript);
+            totalQuestions = InterviewHarness.TechnicalQuestions(_config);
+            questionNumber = progress.QuestionsAsked;
+            answeredQuestions = progress.QuestionsAnswered;
+            awaitingNextAction = progress.AwaitingFollowUp;
+            suggestedActions = InterviewHarness.FollowUpActions(progress, totalQuestions.Value);
         }
 
         return Ok(new InterviewDetailDto(
@@ -222,7 +247,13 @@ public class InterviewsController : ControllerBase
             transcript,
             feedback,
             interview.CreatedAt,
-            interview.UpdatedAt
+            interview.UpdatedAt,
+            interview.AdaptiveMode ?? false,
+            questionNumber,
+            totalQuestions,
+            answeredQuestions,
+            awaitingNextAction,
+            suggestedActions
         ));
     }
 
@@ -238,8 +269,8 @@ public class InterviewsController : ControllerBase
 
         if (string.Equals(interview.Status, "active", StringComparison.OrdinalIgnoreCase))
         {
-            _ = _localModelManager.EnsureReadyForInterviewAsync();
-            _ = _avatarSpeech.Ensure3DServersRunningAsync(forceRestart: false);
+            _ = _localModelManager?.EnsureReadyForInterviewAsync();
+            _ = _avatarSpeech?.Ensure3DServersRunningAsync(forceRestart: false);
         }
         if (interview.Status != "active")
         {
@@ -289,16 +320,40 @@ public class InterviewsController : ControllerBase
             visualContext);
 
         // Append AI response (preserving optional 4-criteria scores in transcript metadata)
-        transcript.Add(new InterviewMessageDto("assistant", outcome.Message, DateTime.UtcNow, outcome.StoredCriteria));
+        if (!string.IsNullOrWhiteSpace(outcome.Message))
+        {
+            transcript.Add(new InterviewMessageDto("assistant", outcome.Message, DateTime.UtcNow, outcome.StoredCriteria, outcome.Kind));
+        }
+        if (!string.IsNullOrWhiteSpace(outcome.FollowUpQuestion))
+        {
+            transcript.Add(new InterviewMessageDto("assistant", outcome.FollowUpQuestion, DateTime.UtcNow, Kind: InterviewHarness.Kinds.Question));
+        }
+
+        var replyText = string.IsNullOrWhiteSpace(outcome.FollowUpQuestion)
+            ? outcome.Message
+            : (string.IsNullOrWhiteSpace(outcome.Message) ? outcome.FollowUpQuestion : $"{outcome.Message}\n\n{outcome.FollowUpQuestion}");
+
+        int? questionNumber = null, totalQuestions = null, answeredQuestions = null;
+        if (InterviewHarness.UsesKinds(transcript))
+        {
+            var progress = InterviewHarness.ReadProgress(transcript);
+            totalQuestions = InterviewHarness.TechnicalQuestions(_config);
+            questionNumber = progress.QuestionsAsked;
+            answeredQuestions = progress.QuestionsAnswered;
+            interview.QuestionCount = progress.QuestionsAsked;
+        }
+        else
+        {
+            interview.QuestionCount = transcript.Count(m => m.Role == "user") + (outcome.AdvancesQuestion ? 1 : 0);
+        }
 
         interview.Transcript = JsonSerializer.Serialize(transcript);
-        interview.QuestionCount = transcript.Count(m => m.Role == "user") + (outcome.AdvancesQuestion ? 1 : 0);
         interview.UpdatedAt = DateTime.UtcNow;
 
         await _context.SaveChangesAsync();
 
         return Ok(new SendMessageResponseDto(
-            outcome.Message,
+            replyText,
             interview.QuestionCount,
             IsCompleted: false,
             AwaitingNextAction: outcome.AwaitingNextAction,
@@ -307,7 +362,10 @@ public class InterviewsController : ControllerBase
             SuggestedActions: outcome.SuggestedActions,
             Emotion: outcome.Emotion,
             ActionsSequence: outcome.ActionsSequence,
-            UiCommands: outcome.UiCommands
+            UiCommands: outcome.UiCommands,
+            QuestionNumber: questionNumber,
+            TotalQuestions: totalQuestions,
+            AnsweredQuestions: answeredQuestions
         ));
     }
 
@@ -326,10 +384,10 @@ public class InterviewsController : ControllerBase
 
         if (string.Equals(interview.Status, "active", StringComparison.OrdinalIgnoreCase))
         {
-            _ = _localModelManager.EnsureReadyForInterviewAsync();
-            _ = _avatarSpeech.Ensure3DServersRunningAsync(forceRestart: false);
+            _ = _localModelManager?.EnsureReadyForInterviewAsync();
+            _ = _avatarSpeech?.Ensure3DServersRunningAsync(forceRestart: false);
         }
-        if (interview.Status == "completed" && !string.IsNullOrWhiteSpace(interview.Feedback))
+        if (interview.Status is "completed" or "abandoned" && !string.IsNullOrWhiteSpace(interview.Feedback))
         {
             var existingFeedback = JsonSerializer.Deserialize<InterviewFeedbackDto>(interview.Feedback)!;
             return Ok(new CompleteInterviewResponseDto(interview.Score ?? existingFeedback.Score, existingFeedback));
@@ -345,9 +403,13 @@ public class InterviewsController : ControllerBase
             feedback = EnrichFeedbackWithVisual(feedback, resolvedVisual, interview.Language);
         }
 
-        interview.Status = "completed";
+        // A session with no answered technical question has nothing to score:
+        // it is kept as abandoned so it does not pull the statistics down.
+        var nothingAnswered = InterviewHarness.UsesKinds(transcript)
+                              && InterviewHarness.ReadProgress(transcript).QuestionsAnswered == 0;
+        interview.Status = nothingAnswered ? "abandoned" : "completed";
         interview.Feedback = JsonSerializer.Serialize(feedback);
-        interview.Score = feedback.Score;
+        interview.Score = nothingAnswered ? null : feedback.Score;
         interview.UpdatedAt = DateTime.UtcNow;
 
         await _context.SaveChangesAsync();

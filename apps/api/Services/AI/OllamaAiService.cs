@@ -73,30 +73,33 @@ public class OllamaAiService : IAiService
         };
 
         var systemPrompt = isUk
-            ? "Ти — Владислав, розумний український IT-інтерв'ювер.\n" +
-              "Перед технічними запитаннями познайомся з кандидатом: одним лаконічним вступним зверненням запитай, хто він, який має досвід, на яку посаду претендує та які саме технології/фреймворки використовує за обраним напрямком.\n" +
-              "Пиши коротко, природно, на «ти», БЕЗ емодзі та БЕЗ зайвої води. Поверни ТІЛЬКИ JSON: {\"emotion\":\"smile\",\"actions_sequence\":[\"Smile\"],\"reply\":\"...\"}."
-            : "You are Vladyslav, a smart IT interviewer.\n" +
-              "Before technical questions, briefly greet the candidate and ask about their background, experience, target role, and specific frameworks/tools they use for the selected track.\n" +
-              "Keep it concise and natural, no emojis. Return ONLY JSON: {\"emotion\":\"smile\",\"actions_sequence\":[\"Smile\"],\"reply\":\"...\"}.";
+            ? "Ти — Владислав, інтерв'ювер на технічній співбесіді. Це початок розмови.\n" +
+              "Привітайся одним коротким реченням, назви себе і попроси кандидата коротко розповісти про себе: досвід, на яку посаду йде і з якими технологіями працює за цим напрямком. Одне питання, 2-3 речення разом.\n" +
+              "Говори на «ти», як людина вголос. Без емодзі, списків, markdown і шаблонних фраз на кшталт «Чудово, що ти тут!». Поверни ТІЛЬКИ JSON: {\"reply\":\"...\"}."
+            : "You are Vladyslav, an interviewer in a technical interview. This is the start of the conversation.\n" +
+              "Greet in one short sentence, say your name and ask the candidate to briefly tell about themselves: experience, the role they're aiming for and the tech they use in this track. One question, 2-3 sentences in total.\n" +
+              "Talk like a person speaking out loud. No emojis, lists, markdown or stock phrases like \"Great to have you here!\". Return ONLY JSON: {\"reply\":\"...\"}.";
 
         var userPrompt = isUk
             ? $"Напрямок: {dir.ToUpperInvariant()}, рівень: {level}. Уточни про {domainExamplesUk}."
             : $"Track: {dir.ToUpperInvariant()}, level: {level}. Ask about their experience, role, and stack.";
 
         var json = await TryCallOllamaJsonAsync(systemPrompt, userPrompt, cancellationToken, numPredict: 180, temperature: 0.35);
-        var reply = TrimIncompleteTrailingSentence(ExtractJsonString(json, "reply"));
+        var reply = InterviewHarness.Humanize(TrimIncompleteTrailingSentence(ExtractJsonString(json, "reply")));
 
         if (!string.IsNullOrWhiteSpace(reply) &&
+            reply.Contains('?') &&
             !reply.StartsWith("текст привітання", StringComparison.OrdinalIgnoreCase))
         {
             return reply;
         }
 
         return isUk
-            ? $"Вітаю! Я Владислав. Перед технічними запитаннями розкажи коротко про себе: який маєш досвід, на яку посаду претендуєш у {dir.ToUpperInvariant()} ({level}) та з якими фреймворками й інструментами ({domainExamplesUk}) працюєш?"
-            : $"Hello! I'm Vladyslav. Before we dive into technical questions, briefly tell me about yourself: your experience, target role in {dir.ToUpperInvariant()} ({level}), and the main frameworks/tools you work with.";
+            ? $"Привіт, я Владислав. Розкажи коротко про себе: який у тебе досвід, на яку посаду в {dir.ToUpperInvariant()} ти йдеш і з якими технологіями працюєш?"
+            : $"Hi, I'm Vladyslav. Tell me briefly about yourself: your experience, the {dir.ToUpperInvariant()} role you're aiming for and the tech you work with?";
     }
+
+    public string? FirstMessageKind => InterviewHarness.Kinds.Intro;
 
     public async Task<string> GenerateNextResponseAsync(
         Interview interview,
@@ -116,29 +119,51 @@ public class OllamaAiService : IAiService
     {
         var normalizedAction = string.IsNullOrWhiteSpace(action) ? "answer" : action.Trim().ToLowerInvariant();
         var isUk = interview.Language.Equals("uk", StringComparison.OrdinalIgnoreCase);
-        var gradedTurnsCount = transcript.Count(m => m.Role == "assistant" && m.Criteria is { Count: > 0 });
-        var userMessagesCount = gradedTurnsCount + (normalizedAction == "answer" ? 1 : 0);
+        var totalQuestions = InterviewHarness.TechnicalQuestions(_config);
+        var progress = InterviewHarness.ReadProgress(transcript);
 
+        // Follow-up buttons only make sense right after a scored answer, and an answer
+        // only while a question is open; anything else changes nothing.
+        var answerOpen = !progress.AwaitingFollowUp && progress.QuestionsAnswered < totalQuestions;
         return normalizedAction switch
         {
-            "explain_reference" => await HandleExplainReferenceAsync(interview, transcript, isUk, userMessagesCount, cancellationToken),
-            "explain_answer" => await HandleExplainAnswerAsync(interview, transcript, isUk, userMessagesCount, cancellationToken),
-            "next_question" => await HandleNextQuestionAsync(interview, transcript, isUk, userMessagesCount, cancellationToken),
-            _ => await HandleEvaluateAnswerAsync(interview, transcript, isUk, userMessagesCount, visualContext, cancellationToken)
+            InterviewHarness.Actions.ExplainReference when progress.AwaitingFollowUp && !progress.ReferenceShown
+                => await HandleExplainReferenceAsync(interview, transcript, isUk, progress, totalQuestions, cancellationToken),
+            InterviewHarness.Actions.ExplainAnswer when progress.AwaitingFollowUp && !progress.ExplanationShown
+                => await HandleExplainAnswerAsync(interview, transcript, isUk, progress, totalQuestions, cancellationToken),
+            InterviewHarness.Actions.NextQuestion when progress.AwaitingFollowUp && progress.QuestionsAnswered < totalQuestions
+                => await HandleNextQuestionAsync(interview, transcript, cancellationToken),
+            "answer" when answerOpen
+                => await HandleEvaluateAnswerAsync(interview, transcript, isUk, progress, totalQuestions, visualContext, cancellationToken),
+            _ => NoReplyOutcome(progress, totalQuestions)
         };
+    }
+
+    private static AiTurnOutcome NoReplyOutcome(InterviewHarness.Progress progress, int totalQuestions)
+    {
+        var actions = InterviewHarness.FollowUpActions(progress, totalQuestions);
+        return new AiTurnOutcome(
+            Message: string.Empty,
+            AwaitingNextAction: actions.Count > 0,
+            SuggestedActions: actions,
+            AdvancesQuestion: false,
+            Emotion: "neutral",
+            ActionsSequence: new List<string>());
     }
 
     private async Task<AiTurnOutcome> HandleEvaluateAnswerAsync(
         Interview interview,
         List<InterviewMessageDto> transcript,
         bool isUk,
-        int userMessagesCount,
+        InterviewHarness.Progress progress,
+        int totalQuestions,
         VisualContextDto? visualContext,
         CancellationToken cancellationToken)
     {
         var lastUserAnswer = transcript.LastOrDefault(m => m.Role == "user")?.Content ?? string.Empty;
         var questionPromptMessage = FindQuestionMessageForLastUserAnswer(transcript);
-        var isIntroTurn = userMessagesCount == 1;
+        var isIntroTurn = !progress.IntroDone;
+        var adaptive = interview.AdaptiveMode == true;
 
         var askedReference = isIntroTurn
             ? null
@@ -179,8 +204,8 @@ public class OllamaAiService : IAiService
             if (visualContext is { CameraActive: true, IncludeInScore: true } && !visualContext.PersonPresent)
             {
                 reaction += isUk
-                    ? " До того ж у тебе увімкнена камера, але тебе зараз не видно в кадрі."
-                    : " Also, your camera is on, but you are currently not visible in the frame.";
+                    ? " І ще: камера увімкнена, але тебе зараз не видно в кадрі."
+                    : " Also, your camera is on, but you are not visible in the frame.";
             }
             reaction = EnsureRetryPromptSuffix(reaction, isUk);
             emotion = precheckEmotion;
@@ -197,7 +222,34 @@ public class OllamaAiService : IAiService
                 AdvancesQuestion: false,
                 Emotion: explicitActions.Count > 0 ? explicitActions[^1].ToLowerInvariant() : emotion,
                 ActionsSequence: sequence,
-                UiCommands: explicitUiCommands.Count > 0 ? explicitUiCommands : null
+                UiCommands: explicitUiCommands.Count > 0 ? explicitUiCommands : null,
+                Kind: InterviewHarness.Kinds.Retry
+            );
+        }
+
+        if (isIntroTurn)
+        {
+            // The introduction is not scored: a short human reply, then the first technical question.
+            var introReaction = await GenerateIntroReactionAsync(
+                interview.Direction,
+                interview.Level,
+                lastUserAnswer,
+                visualContext,
+                isUk,
+                cancellationToken);
+            var firstQuestion = await PickNextTechnicalQuestionAsync(interview, transcript, cancellationToken);
+            var introSequence = explicitActions.Count > 0 ? explicitActions : ["Smile"];
+
+            return new AiTurnOutcome(
+                Message: introReaction,
+                AwaitingNextAction: false,
+                SuggestedActions: new List<string>(),
+                AdvancesQuestion: true,
+                Emotion: explicitActions.Count > 0 ? explicitActions[^1].ToLowerInvariant() : "smile",
+                ActionsSequence: introSequence,
+                UiCommands: explicitUiCommands.Count > 0 ? explicitUiCommands : null,
+                Kind: InterviewHarness.Kinds.IntroReaction,
+                FollowUpQuestion: firstQuestion.QuestionText
             );
         }
 
@@ -208,8 +260,8 @@ public class OllamaAiService : IAiService
             if (visualContext is { CameraActive: true, IncludeInScore: true } && !visualContext.PersonPresent)
             {
                 reaction += isUk
-                    ? " До того ж у тебе увімкнена камера, але тебе зараз не видно в кадрі."
-                    : " Also, your camera is on, but you are currently not visible in the frame.";
+                    ? " І ще: камера увімкнена, але тебе зараз не видно в кадрі."
+                    : " Also, your camera is on, but you are not visible in the frame.";
             }
             emotion = precheck switch
             {
@@ -221,27 +273,6 @@ public class OllamaAiService : IAiService
             sequence = [ToClipName(emotion)];
             DebugTraceLog.Add("AI Precheck", $"{precheck} -> {evaluation.TotalScore}/100 for \"{TruncateSnippet(lastUserAnswer, 32)}\"");
         }
-        else if (isIntroTurn)
-        {
-            evaluation = await EvaluateIntroAnswerAsync(
-                interview.Direction,
-                interview.Level,
-                lastUserAnswer,
-                isUk,
-                visualContext,
-                cancellationToken);
-
-            reaction = await GenerateIntroReactionAsync(
-                interview.Direction,
-                interview.Level,
-                lastUserAnswer,
-                visualContext,
-                isUk,
-                cancellationToken);
-
-            emotion = "smile";
-            sequence = ["Smile"];
-        }
         else
         {
             evaluation = await EvaluateByCriteriaAsync(
@@ -250,6 +281,7 @@ public class OllamaAiService : IAiService
                 lastUserAnswer,
                 interview.Level,
                 isUk,
+                adaptive,
                 visualContext,
                 cancellationToken);
 
@@ -260,6 +292,7 @@ public class OllamaAiService : IAiService
                 evaluation,
                 visualContext,
                 isUk,
+                adaptive,
                 cancellationToken,
                 retryAttempt,
                 recentRetryReplies);
@@ -267,7 +300,6 @@ public class OllamaAiService : IAiService
 
             emotion = evaluation.Verdict == "nonsense"
                 ? (evalSuggestedEmotion ?? "skeptical")
-                : evaluation.TotalScore >= 90 ? "smile"
                 : evaluation.TotalScore >= 75 ? "smile"
                 : evaluation.TotalScore >= 40 ? "thinking"
                 : evaluation.TotalScore <= 15 ? "anger"
@@ -293,7 +325,8 @@ public class OllamaAiService : IAiService
                     AdvancesQuestion: false,
                     Emotion: retryEmo,
                     ActionsSequence: retrySeq,
-                    UiCommands: explicitUiCommands.Count > 0 ? explicitUiCommands : null
+                    UiCommands: explicitUiCommands.Count > 0 ? explicitUiCommands : null,
+                    Kind: InterviewHarness.Kinds.Retry
                 );
             }
         }
@@ -304,32 +337,35 @@ public class OllamaAiService : IAiService
             emotion = explicitActions[^1].ToLowerInvariant();
         }
 
-        // Do NOT announce or display the numeric score in chat — keep evaluation silent until the Final Report!
+        // The score stays out of the chat text: the interface shows it on request and in the report.
         var fullMessage = string.IsNullOrWhiteSpace(reaction)
-            ? (isUk ? "Дякую за відповідь, зафіксував." : "Thanks for your answer, noted.")
+            ? (isUk ? "Зрозумів, фіксую." : "Got it, noted.")
             : reaction.Trim();
 
         DebugTraceLog.Add(
             "AI Evaluation",
             $"Verdict={evaluation.Verdict}, Emotion={emotion}, StoredTotal={evaluation.TotalScore}/100 (acc={evaluation.CriteriaMap["accuracy"]}, comp={evaluation.CriteriaMap["completeness"]}, term={evaluation.CriteriaMap["terminology"]}, clar={evaluation.CriteriaMap["clarity"]})");
 
-        var actions = isIntroTurn
-            ? new List<string> { "next_question" }
-            : (userMessagesCount >= 5
-                ? new List<string> { "explain_reference", "explain_answer" }
-                : new List<string> { "explain_reference", "explain_answer", "next_question" });
+        var afterThisAnswer = progress with
+        {
+            QuestionsAnswered = progress.QuestionsAnswered + 1,
+            AwaitingFollowUp = true,
+            ReferenceShown = false,
+            ExplanationShown = false
+        };
 
         return new AiTurnOutcome(
             Message: fullMessage,
             AwaitingNextAction: true,
             Score: evaluation.TotalScore,
             CriteriaBreakdown: evaluation.Breakdown,
-            SuggestedActions: actions,
+            SuggestedActions: InterviewHarness.FollowUpActions(afterThisAnswer, totalQuestions),
             StoredCriteria: evaluation.CriteriaMap,
             AdvancesQuestion: false,
             Emotion: emotion,
             ActionsSequence: sequence,
-            UiCommands: explicitUiCommands.Count > 0 ? explicitUiCommands : null
+            UiCommands: explicitUiCommands.Count > 0 ? explicitUiCommands : null,
+            Kind: InterviewHarness.Kinds.Evaluation
         );
     }
 
@@ -337,7 +373,8 @@ public class OllamaAiService : IAiService
         Interview interview,
         List<InterviewMessageDto> transcript,
         bool isUk,
-        int userMessagesCount,
+        InterviewHarness.Progress progress,
+        int totalQuestions,
         CancellationToken cancellationToken)
     {
         var questionMsg = FindQuestionMessageForLastUserAnswer(transcript);
@@ -351,36 +388,38 @@ public class OllamaAiService : IAiService
         var questionText = askedReference?.QuestionText ?? questionMsg;
         var expected = askedReference?.ExpectedAnswer ?? string.Empty;
 
-        var systemPrompt = isUk
-            ? "Ти — Владислав, дружній бот-інтерв'ювер. Поясни кандидату еталонну відповідь простою, живою українською мовою (2-3 речення, без емодзі), спираючись строго на наданий Еталон.\n" +
-              "Поверни ТІЛЬКИ JSON: {\"emotion\":\"thinking\",\"reply\":\"пояснення еталонної відповіді\"}."
-            : "You are Vladyslav, a friendly technical interviewer. Explain the reference answer clearly in 2-3 sentences (no emojis) based strictly on the provided Reference.\n" +
-              "Return ONLY JSON: {\"emotion\":\"thinking\",\"reply\":\"reference explanation\"}.";
+        var systemPrompt = (isUk
+            ? "Ти — Владислав, інтерв'ювер на технічній співбесіді. Кандидат попросив розповісти, яку відповідь ти чекав. " +
+              "Розкажи це своїми словами, як колега пояснює вголос, спираючись тільки на Еталон. Не починай з «Еталонна відповідь».\n" +
+              "Поверни ТІЛЬКИ JSON: {\"reply\":\"...\"}."
+            : "You are Vladyslav, the interviewer. The candidate asked what answer you were expecting. " +
+              "Tell them in your own words, the way a colleague explains out loud, based only on the Reference. Don't start with \"Reference answer\".\n" +
+              "Return ONLY JSON: {\"reply\":\"...\"}.") + InterviewHarness.StyleRules(isUk);
 
         var userPrompt = isUk
             ? $"Питання: {questionText}\nЕталон: {expected}"
             : $"Question: {questionText}\nReference: {expected}";
 
-        var json = await TryCallOllamaJsonAsync(systemPrompt, userPrompt, cancellationToken, numPredict: 260);
-        var explanation = ExtractJsonString(json, "reply");
+        var json = await TryCallOllamaJsonAsync(systemPrompt, userPrompt, cancellationToken, numPredict: 260, temperature: 0.3);
+        var explanation = InterviewHarness.Humanize(TrimIncompleteTrailingSentence(ExtractJsonString(json, "reply")));
 
         if (string.IsNullOrWhiteSpace(explanation))
         {
             explanation = !string.IsNullOrWhiteSpace(expected)
-                ? expected
-                : (isUk ? "Ключова суть полягає в коректному поясненні механізму та практичних компромісів." : "The ideal answer explains the core mechanism and practical trade-offs.");
+                ? InterviewHarness.Humanize((isUk ? "Я чекав приблизно такого: " : "I was expecting something like this: ") + expected)
+                : (isUk ? "Я чекав, що ти поясниш сам механізм і де його варто, а де не варто застосовувати." : "I was expecting the core mechanism and when it is or isn't worth using.");
         }
 
-        var header = isUk ? "Еталонна відповідь:" : "Reference answer:";
-        var remaining = BuildRemainingActions(transcript, userMessagesCount, justRan: "explain_reference");
+        var remaining = InterviewHarness.FollowUpActions(progress with { ReferenceShown = true }, totalQuestions);
 
         return new AiTurnOutcome(
-            Message: $"{header}\n{explanation}",
+            Message: explanation,
             AwaitingNextAction: true,
             SuggestedActions: remaining,
             AdvancesQuestion: false,
             Emotion: "thinking",
-            ActionsSequence: ["Thinking"]
+            ActionsSequence: ["Thinking"],
+            Kind: InterviewHarness.Kinds.Reference
         );
     }
 
@@ -388,7 +427,8 @@ public class OllamaAiService : IAiService
         Interview interview,
         List<InterviewMessageDto> transcript,
         bool isUk,
-        int userMessagesCount,
+        InterviewHarness.Progress progress,
+        int totalQuestions,
         CancellationToken cancellationToken)
     {
         var lastUserIdx = transcript.FindLastIndex(m => m.Role == "user");
@@ -402,9 +442,9 @@ public class OllamaAiService : IAiService
             cancellationToken);
 
         Dictionary<string, int>? criteria = null;
-        for (int i = lastUserIdx + 1; i < transcript.Count; i++)
+        for (int i = transcript.Count - 1; i > lastUserIdx; i--)
         {
-            if (transcript[i].Role == "assistant" && transcript[i].Criteria is { Count: > 0 })
+            if (transcript[i].Kind == InterviewHarness.Kinds.Evaluation && transcript[i].Criteria is { Count: > 0 })
             {
                 criteria = transcript[i].Criteria;
                 break;
@@ -413,7 +453,6 @@ public class OllamaAiService : IAiService
 
         var questionText = askedReference?.QuestionText ?? questionMsg;
         var expected = askedReference?.ExpectedAnswer ?? string.Empty;
-        var criteriaSummary = BuildCriteriaSummaryLine(criteria, isUk);
         var precheck = AssessCandidateAnswerQuality(userAnswer, expected);
         var total = criteria?.GetValueOrDefault("total") ?? 0;
         var acc = criteria?.GetValueOrDefault("accuracy") ?? 0;
@@ -429,69 +468,119 @@ public class OllamaAiService : IAiService
         }
         else
         {
-            var systemPrompt = isUk
-                ? "Ти — Владислав, живий український технічний інтерв'ювер. Спілкуйся на «ти» природною мовою (без слова «Кандидат»).\n" +
-                  "У 2 чітких реченнях поясни кандидату саме за його відповіддю, що було вірно, а чого саме бракувало до вищого балу порівняно з Еталоном.\n" +
-                  "Спирайся ТІЛЬКИ на реальний текст відповіді користувача і НЕ вигадуй того, чого він не писав. Поверни ТІЛЬКИ JSON: {\"reply\":\"...\"}."
-                : "You are Vladyslav, a real technical interviewer. Address the candidate directly as 'you' in 2 crisp sentences.\n" +
-                  "Explain strictly what was accurate in the candidate's actual words and what was missing compared to the Reference. Never invent points they didn't mention.\n" +
-                  "Return ONLY JSON: {\"reply\":\"...\"}.";
-
-            var scoreInfo = criteria != null
-                ? $"Бал: {total}/100 (Точність {acc}, Повнота {criteria.GetValueOrDefault("completeness")}, Термінологія {criteria.GetValueOrDefault("terminology")}, Структура {criteria.GetValueOrDefault("clarity")})"
-                : string.Empty;
+            var systemPrompt = (isUk
+                ? "Ти — Владислав, інтерв'ювер на технічній співбесіді. Кандидат питає, як ти оцінив його відповідь. " +
+                  "Скажи простими словами, що в ній було по суті правильно і чого саме не вистачило порівняно з Еталоном. " +
+                  "Спирайся тільки на реальний текст відповіді й не вигадуй того, чого він не казав. Поверни ТІЛЬКИ JSON: {\"reply\":\"...\"}."
+                : "You are Vladyslav, the interviewer. The candidate asks how you rated their answer. " +
+                  "Say in plain words what was right in substance and what exactly was missing compared to the Reference. " +
+                  "Rely only on their actual words and never invent points they didn't make. Return ONLY JSON: {\"reply\":\"...\"}.")
+                + InterviewHarness.StyleRules(isUk);
 
             var userPrompt = isUk
-                ? $"Питання: {questionText}\nЕталон: {expected}\nВідповідь користувача: {userAnswer}\n{scoreInfo}"
-                : $"Question: {questionText}\nReference: {expected}\nCandidate answer: {userAnswer}\n{scoreInfo}";
+                ? $"Питання: {questionText}\nЕталон: {expected}\nВідповідь кандидата: {userAnswer}\nЗагальне враження: {DescribeScoreBand(total, true)}"
+                : $"Question: {questionText}\nReference: {expected}\nCandidate answer: {userAnswer}\nOverall impression: {DescribeScoreBand(total, false)}";
 
             var json = await TryCallOllamaJsonAsync(systemPrompt, userPrompt, cancellationToken, numPredict: 260, temperature: 0.35);
-            comment = TrimIncompleteTrailingSentence(ExtractJsonString(json, "reply"));
+            comment = InterviewHarness.Humanize(TrimIncompleteTrailingSentence(ExtractJsonString(json, "reply")));
 
             if (string.IsNullOrWhiteSpace(comment))
             {
                 comment = isUk
-                    ? "Оцінка відображає те, наскільки твоя відповідь покрила ключові тези та термінологію еталону."
-                    : "The score reflects how well your answer covered the core points and terminology of the reference.";
+                    ? "Суть ти схопив, але бракувало деталей і прикладів, які я чекав почути."
+                    : "You got the gist, but the details and examples I was looking for were missing.";
             }
         }
 
-        var fullMessage = string.IsNullOrWhiteSpace(criteriaSummary)
-            ? comment
-            : $"{criteriaSummary}\n\n{comment}";
-
-        var remaining = BuildRemainingActions(transcript, userMessagesCount, justRan: "explain_answer");
+        var remaining = InterviewHarness.FollowUpActions(progress with { ExplanationShown = true }, totalQuestions);
         var explainEmotion = total >= 75 ? "smile" : (total >= 35 ? "thinking" : "skeptical");
 
         return new AiTurnOutcome(
-            Message: fullMessage,
+            Message: comment,
             AwaitingNextAction: true,
+            Score: criteria != null ? total : null,
+            CriteriaBreakdown: BuildBreakdownFromStoredCriteria(criteria, isUk),
             SuggestedActions: remaining,
             AdvancesQuestion: false,
             Emotion: explainEmotion,
-            ActionsSequence: [ToClipName(explainEmotion)]
+            ActionsSequence: [ToClipName(explainEmotion)],
+            Kind: InterviewHarness.Kinds.Explanation
         );
+    }
+
+    private static string DescribeScoreBand(int total, bool isUk) => total switch
+    {
+        >= 80 => isUk ? "сильна відповідь" : "strong answer",
+        >= 60 => isUk ? "непогано, але з прогалинами" : "decent, with gaps",
+        >= 35 => isUk ? "частково правильно" : "partly right",
+        _ => isUk ? "слабко" : "weak"
+    };
+
+    /// <summary>Criteria of a scored answer for the interface (the chat text never carries numbers).</summary>
+    private static List<CriterionScoreDto>? BuildBreakdownFromStoredCriteria(Dictionary<string, int>? criteria, bool isUk)
+    {
+        if (criteria is not { Count: > 0 } || !criteria.ContainsKey("total"))
+        {
+            return null;
+        }
+
+        var withCamera = criteria.ContainsKey("visual");
+        var list = new List<CriterionScoreDto>
+        {
+            new(isUk ? "Точність" : "Accuracy", criteria.GetValueOrDefault("accuracy"), withCamera ? 0.38 : WeightAccuracy),
+            new(isUk ? "Повнота" : "Completeness", criteria.GetValueOrDefault("completeness"), withCamera ? 0.22 : WeightCompleteness),
+            new(isUk ? "Термінологія" : "Terminology", criteria.GetValueOrDefault("terminology"), withCamera ? 0.13 : WeightTerminology),
+            new(isUk ? "Структура" : "Clarity", criteria.GetValueOrDefault("clarity"), withCamera ? 0.12 : WeightClarity)
+        };
+        if (withCamera)
+        {
+            list.Add(new(isUk ? "Камера та невербаліка" : "Camera & Demeanor", criteria.GetValueOrDefault("visual"), 0.15));
+        }
+        return list;
     }
 
     private async Task<AiTurnOutcome> HandleNextQuestionAsync(
         Interview interview,
         List<InterviewMessageDto> transcript,
-        bool isUk,
-        int userMessagesCount,
         CancellationToken cancellationToken)
     {
-        if (userMessagesCount >= 5)
+        var nextQuestion = await PickNextTechnicalQuestionAsync(interview, transcript, cancellationToken);
+
+        // Only the question itself: no filler lead-in.
+        return new AiTurnOutcome(
+            Message: nextQuestion.QuestionText,
+            AwaitingNextAction: false,
+            SuggestedActions: new List<string>(),
+            AdvancesQuestion: true,
+            Emotion: "thinking",
+            ActionsSequence: ["Thinking"],
+            Kind: InterviewHarness.Kinds.Question
+        );
+    }
+
+    /// <summary>
+    /// Next technical question. Without adaptive mode: the chosen level, any topic.
+    /// With adaptive mode: the level moves with the previous scores, and topics from the
+    /// profile's known stack are preferred while the stack it marks as unknown is avoided.
+    /// </summary>
+    private async Task<SelectedQuestion> PickNextTechnicalQuestionAsync(
+        Interview interview,
+        List<InterviewMessageDto> transcript,
+        CancellationToken cancellationToken)
+    {
+        var adaptive = interview.AdaptiveMode == true;
+        var level = InterviewHarness.NextQuestionLevel(interview.Level, InterviewHarness.AnsweredScores(transcript), adaptive);
+
+        IReadOnlyCollection<string>? preferredSkills = null;
+        IReadOnlyCollection<string>? avoidedSkills = null;
+        if (adaptive && _userProfile != null)
         {
-            var closing = isUk
-                ? "Дякую! Ви відповіли на всі 5 запитань цієї сесії. Натисніть «Finish & get report» («Завершити співбесіду»), щоб отримати підсумковий звіт."
-                : "Thank you! You have answered all 5 questions for this session. Click 'Finish & get report' to get your summary.";
-            return new AiTurnOutcome(
-                Message: closing,
-                AwaitingNextAction: false,
-                AdvancesQuestion: false,
-                Emotion: "smile",
-                ActionsSequence: ["Smile"]
-            );
+            var profile = _userProfile.GetProfile();
+            if (profile.HasProfile)
+            {
+                preferredSkills = profile.KnownSkills;
+                avoidedSkills = profile.UnknownSkills;
+            }
         }
 
         var askedTexts = transcript
@@ -499,25 +588,20 @@ public class OllamaAiService : IAiService
             .Select(m => m.Content)
             .ToList();
 
-        var nextQuestion = await QuestionBankSelector.PickNextQuestionAsync(
+        var picked = await QuestionBankSelector.PickNextQuestionAsync(
             _scopeFactory,
             interview.Direction,
-            interview.Level,
+            level,
             interview.Language,
             null,
             askedTexts,
-            userMessagesCount,
-            cancellationToken);
+            InterviewHarness.ReadProgress(transcript).QuestionsAsked,
+            cancellationToken,
+            preferredSkills,
+            avoidedSkills);
 
-        // Return ONLY the question itself — no filler phrases ("давай перейдемо до наступного" etc.)
-        return new AiTurnOutcome(
-            Message: nextQuestion.QuestionText,
-            AwaitingNextAction: false,
-            SuggestedActions: new List<string>(),
-            AdvancesQuestion: true,
-            Emotion: "thinking",
-            ActionsSequence: ["Thinking"]
-        );
+        DebugTraceLog.Add("Harness", $"Next question: level={level}, adaptive={adaptive}, topic='{picked.Topic}'");
+        return picked;
     }
 
     public async Task<InterviewFeedbackDto> GenerateFeedbackAsync(
@@ -584,6 +668,7 @@ public class OllamaAiService : IAiService
         string userAnswer,
         string level,
         bool isUk,
+        bool adaptive,
         VisualContextDto? visualContext,
         CancellationToken cancellationToken)
     {
@@ -591,8 +676,9 @@ public class OllamaAiService : IAiService
         var levelNorm = (level ?? "junior").Trim().ToLowerInvariant();
 
         var systemPrompt = isUk
-            ? "Ти — Владислав, глибокий, розумний і справедливий український технічний інтерв'ювер.\n" +
-              $"Рівень кандидата: {levelNorm.ToUpperInvariant()}. Оціни відповідь за змістом (verdict) та 4 технічними критеріями від 0 до 100:\n" +
+            ? "Ти — Владислав, вимогливий і справедливий український технічний інтерв'ювер.\n" +
+              $"Рівень кандидата: {levelNorm.ToUpperInvariant()}. {InterviewHarness.LevelRubric(levelNorm, true)}\n" +
+              "Оціни відповідь за змістом (verdict) та 4 технічними критеріями від 0 до 100:\n" +
               "- accuracy: технічна правильність суті та відсутність фактичних помилок.\n" +
               "- completeness: наскільки повно розкрито ключові механізми, сценарії та компроміси з Еталону.\n" +
               "- terminology: точне й доречне використання професійних термінів.\n" +
@@ -600,18 +686,20 @@ public class OllamaAiService : IAiService
               "Класифікація verdict:\n" +
               "- \"nonsense\": спам, оффтоп або абсурд -> ВСІ 4 критерії став 0!\n" +
               "- \"refusal\": відмова відповідати -> ВСІ 4 критерії став 0!\n" +
-              "- \"wrong\": спроба по темі, але суть невірна -> accuracy 5-20.\n" +
-              "- \"partial\": базова ідея вірна, але бракує важливих деталей з Еталону -> accuracy 45-75.\n" +
-              "- \"solid\": глибока, точна й структурована відповідь -> усі 4 критерії став у діапазоні 78-96.\n" +
+              "- \"wrong\": спроба по темі, але суть невірна -> accuracy 5-25.\n" +
+              "- \"partial\": базова ідея вірна, але бракує важливих деталей з Еталону -> accuracy 40-70.\n" +
+              "- \"solid\": точна відповідь, що відповідає вимогам рівня -> accuracy 75-95.\n" +
+              "Не завищуй: загальні слова без механізму — це partial, а не solid.\n" +
               "Обов'язково заповни ВСІ 4 числові поля (не залишай нулями, якщо відповідь змістовна). Поверни ТІЛЬКИ JSON: {\"verdict\":\"solid\",\"accuracy\":86,\"completeness\":82,\"terminology\":88,\"clarity\":84}"
-            : "You are Vladyslav, a senior and fair technical interviewer.\n" +
-              $"Candidate level: {levelNorm.ToUpperInvariant()}. Classify verdict ('nonsense'|'refusal'|'wrong'|'partial'|'solid') and score accuracy, completeness, terminology, clarity (0..100).\n" +
-              "If verdict is 'nonsense' or 'refusal', all 4 scores MUST be 0. Otherwise score all 4 fields realistically. Return ONLY JSON: {\"verdict\":\"solid\",\"accuracy\":86,\"completeness\":82,\"terminology\":88,\"clarity\":84}.";
+            : "You are Vladyslav, a demanding but fair technical interviewer.\n" +
+              $"Candidate level: {levelNorm.ToUpperInvariant()}. {InterviewHarness.LevelRubric(levelNorm, false)}\n" +
+              "Classify verdict ('nonsense'|'refusal'|'wrong'|'partial'|'solid') and score accuracy (technical correctness), completeness (key points of the Reference), terminology, clarity (0..100).\n" +
+              "'wrong' -> accuracy 5-25; 'partial' -> accuracy 40-70; 'solid' -> accuracy 75-95. Vague words without the mechanism are 'partial'.\n" +
+              "If verdict is 'nonsense' or 'refusal', all 4 scores MUST be 0. Return ONLY JSON: {\"verdict\":\"solid\",\"accuracy\":86,\"completeness\":82,\"terminology\":88,\"clarity\":84}.";
 
-        var adaptiveBg = _userProfile?.BuildInterviewBackgroundPrompt(isUk);
-        if (!string.IsNullOrWhiteSpace(adaptiveBg))
+        if (adaptive)
         {
-            systemPrompt += adaptiveBg;
+            systemPrompt += _userProfile?.BuildInterviewBackgroundPrompt(isUk) ?? string.Empty;
         }
 
         var userPrompt = $"Питання ({levelNorm}): {questionText}\nЕталон: {expectedAnswer}\nВідповідь кандидата: {userAnswer}";
@@ -646,11 +734,14 @@ public class OllamaAiService : IAiService
                 clar = (int)Math.Round(clar * 0.62 + heuristic.clar * 0.38);
             }
 
-            return BuildCriteriaResult(acc, comp, term, clar, isUk, string.IsNullOrWhiteSpace(verdict) ? "evaluated" : verdict, visualContext);
+            var calibrated = InterviewHarness.Calibrate(verdict, new(acc, comp, term, clar), levelNorm, userAnswer);
+            return BuildCriteriaResult(calibrated.Accuracy, calibrated.Completeness, calibrated.Terminology, calibrated.Clarity,
+                isUk, string.IsNullOrWhiteSpace(verdict) ? "evaluated" : verdict, visualContext);
         }
 
         var fbVerdict = heuristic.acc == 0 && heuristic.comp == 0 ? "nonsense" : (heuristic.acc >= 75 ? "solid" : "partial");
-        return BuildCriteriaResult(heuristic.acc, heuristic.comp, heuristic.term, heuristic.clar, isUk, fbVerdict, visualContext);
+        var fbScores = InterviewHarness.Calibrate(fbVerdict, new(heuristic.acc, heuristic.comp, heuristic.term, heuristic.clar), levelNorm, userAnswer);
+        return BuildCriteriaResult(fbScores.Accuracy, fbScores.Completeness, fbScores.Terminology, fbScores.Clarity, isUk, fbVerdict, visualContext);
     }
 
     private async Task<string> GenerateEvaluationReactionAsync(
@@ -665,7 +756,7 @@ public class OllamaAiService : IAiService
         IReadOnlyList<string>? recentAssistantReplies = null)
     {
         var (text, _) = await GenerateEvaluationReactionStyledAsync(
-            questionText, expectedAnswer, userAnswer, evaluation, visualContext, isUk, cancellationToken, retryAttempt, recentAssistantReplies);
+            questionText, expectedAnswer, userAnswer, evaluation, visualContext, isUk, false, cancellationToken, retryAttempt, recentAssistantReplies);
         return text;
     }
 
@@ -676,6 +767,7 @@ public class OllamaAiService : IAiService
         CriteriaEvaluationResult evaluation,
         VisualContextDto? visualContext,
         bool isUk,
+        bool adaptive,
         CancellationToken cancellationToken,
         int retryAttempt = 1,
         IReadOnlyList<string>? recentAssistantReplies = null)
@@ -704,25 +796,27 @@ public class OllamaAiService : IAiService
                 : $"\nWebcam telemetry (included in score): present={(visualContext.PersonPresent ? $"{visualContext.PresenceScore}%" : "NOT IN FRAME")}, lighting={visualContext.LightingScore}/100, posture={visualContext.PostureScore}/100, emotion={visualContext.Emotion}.";
         }
 
-        var systemPrompt = isUk
-            ? "Ти — Владислав, розумний і уважний український технічний інтерв'ювер. Спілкуйся на «ти», живо й професійно (БЕЗ слова «Кандидат»).\n" +
-              "Напиши 2 конкретних речення: 1) що саме у відповіді розкрито влучно та якої ключової деталі з Еталону не вистачило; 2) якщо передано Дані вебкамери й кандидата не видно або слабке світло/напруженість — коротко й тактовно згадай це.\n" +
-              "СУВОРО ЗАБОРОНЕНО називати будь-які бали чи цифри оцінки (наприклад 80/100 або 0/100) — оцінку буде показано лише у фінальному звіті! Тільки JSON: {\"reply\":\"...\"}."
-            : "You are Vladyslav, a smart technical interviewer. Speak directly as 'you' in 2 crisp sentences: 1) what concept they nailed and what specific point from the Reference was missed; 2) if Webcam telemetry is provided, briefly note their camera presence/lighting/demeanor.\n" +
-              "STRICTLY FORBIDDEN to mention numeric scores (like 80/100) — scores are only shown in the final report! Return ONLY JSON: {\"reply\":\"...\"}.";
+        var systemPrompt = (isUk
+            ? "Ти — Владислав, інтерв'ювер на технічній співбесіді, говориш з кандидатом на «ти» (не називай його «кандидат»).\n" +
+              "Кандидат щойно відповів. Відреагуй як людина: коротко скажи, що в його словах по суті правильно або неправильно, і якої ключової думки з Еталону бракує. " +
+              "Якщо відповідь сильна — просто коротко визнай це без захвату. Якщо передано Дані вебкамери і кандидата не видно або погане світло — згадай це одним реченням.\n" +
+              "Тільки JSON: {\"reply\":\"...\"}."
+            : "You are Vladyslav, an interviewer in a technical interview, talking to the candidate as 'you'.\n" +
+              "The candidate just answered. React like a person: briefly say what in their words is right or wrong in substance and which key point from the Reference is missing. " +
+              "If the answer is strong, just acknowledge it briefly without excitement. If Webcam telemetry shows they are not visible or the lighting is poor, mention it in one sentence.\n" +
+              "Return ONLY JSON: {\"reply\":\"...\"}.") + InterviewHarness.StyleRules(isUk);
 
-        var adaptiveBg = _userProfile?.BuildInterviewBackgroundPrompt(isUk);
-        if (!string.IsNullOrWhiteSpace(adaptiveBg))
+        if (adaptive)
         {
-            systemPrompt += adaptiveBg;
+            systemPrompt += _userProfile?.BuildInterviewBackgroundPrompt(isUk) ?? string.Empty;
         }
 
         var userPrompt = isUk
-            ? $"Питання: {questionText}\nЕталон: {expectedAnswer}\nВідповідь користувача: {userAnswer}\nОцінка: {evaluation.TotalScore}/100 ({evaluation.Verdict}){camContextPrompt}"
-            : $"Question: {questionText}\nReference: {expectedAnswer}\nCandidate answer: {userAnswer}\nScore: {evaluation.TotalScore}/100 ({evaluation.Verdict}){camContextPrompt}";
+            ? $"Питання: {questionText}\nЕталон: {expectedAnswer}\nВідповідь кандидата: {userAnswer}\nЗагальне враження: {DescribeScoreBand(evaluation.TotalScore, true)}{camContextPrompt}"
+            : $"Question: {questionText}\nReference: {expectedAnswer}\nCandidate answer: {userAnswer}\nOverall impression: {DescribeScoreBand(evaluation.TotalScore, false)}{camContextPrompt}";
 
         var json = await TryCallOllamaJsonAsync(systemPrompt, userPrompt, cancellationToken, numPredict: 250, temperature: 0.3);
-        var reply = TrimIncompleteTrailingSentence(ExtractJsonString(json, "reply"));
+        var reply = InterviewHarness.Humanize(TrimIncompleteTrailingSentence(ExtractJsonString(json, "reply")));
 
         var echoedUser = !string.IsNullOrWhiteSpace(reply)
             && !string.IsNullOrWhiteSpace(userAnswer)
@@ -768,21 +862,21 @@ public class OllamaAiService : IAiService
         if (isUk)
         {
             var coveredPart = covered.Count > 0
-                ? $"Ти влучно розкрив ключові поняття ({string.Join(", ", covered)})."
-                : "Базовий напрямок думки вірний.";
+                ? $"Ти згадав {string.Join(", ", covered)}, це по суті."
+                : "Напрямок думки правильний, але конкретики мало.";
             var missedPart = missed.Count > 0 && evaluation.TotalScore < 88
-                ? $" Для ще повнішої відповіді варто було також згадати: {string.Join(", ", missed)}."
-                : " Механізм і практичні сценарії пояснено чітко та структуровано.";
+                ? $" Я ще чекав почути про {string.Join(", ", missed)}."
+                : " Тут мені додати нічого.";
             return coveredPart + missedPart;
         }
         else
         {
             var coveredPart = covered.Count > 0
-                ? $"You accurately covered the key concepts ({string.Join(", ", covered)})."
-                : "Your core reasoning is on the right track.";
+                ? $"You mentioned {string.Join(", ", covered)}, that's the substance."
+                : "The direction is right, but there are few specifics.";
             var missedPart = missed.Count > 0 && evaluation.TotalScore < 88
-                ? $" To make the answer even stronger, also mention: {string.Join(", ", missed)}."
-                : " The mechanism and practical trade-offs are explained clearly.";
+                ? $" I was also expecting {string.Join(", ", missed)}."
+                : " Nothing to add here.";
             return coveredPart + missedPart;
         }
     }
@@ -803,48 +897,18 @@ public class OllamaAiService : IAiService
         if (!vc.PersonPresent || vc.PresenceScore < 28)
         {
             return text + (isUk
-                ? " (Зверни увагу: камера увімкнена, але тебе зараз не видно в кадрі)."
-                : " (Note: your camera is on, but you aren't visible in the frame).");
+                ? " І ще: камера увімкнена, але тебе зараз не видно в кадрі."
+                : " Also, your camera is on, but you aren't visible in the frame.");
         }
 
         if (vc.LightingScore < 45)
         {
             return text + (isUk
-                ? " (По камері: варто додати трохи фронтального освітлення)."
-                : " (Camera note: front lighting could be a bit brighter).");
+                ? " І світла на обличчі замало, варто додати лампу спереду."
+                : " Also, there's too little light on your face; a lamp in front would help.");
         }
 
         return text;
-    }
-
-    private async Task<CriteriaEvaluationResult> EvaluateIntroAnswerAsync(
-        string direction,
-        string level,
-        string userAnswer,
-        bool isUk,
-        VisualContextDto? visualContext,
-        CancellationToken cancellationToken)
-    {
-        var systemPrompt = isUk
-            ? "Ти — Владислав, IT-інтерв'ювер. Оціни вступну розповідь кандидата про себе, досвід, посаду та стек технологій за 4 критеріями від 0 до 100 (accuracy: релевантність досвіду напрямку, completeness: чи названо досвід, роль та фреймворки, terminology: доречність назв технологій, clarity: чіткість викладу).\n" +
-              "Поверни ТІЛЬКИ JSON: {\"accuracy\":85,\"completeness\":82,\"terminology\":84,\"clarity\":86}."
-            : "You are Vladyslav, an IT interviewer. Score the candidate's intro (background, role, experience, frameworks) across accuracy, completeness, terminology, clarity (0..100). Return ONLY JSON: {\"accuracy\":85,\"completeness\":82,\"terminology\":84,\"clarity\":86}.";
-
-        var userPrompt = $"Напрямок: {direction}, рівень: {level}.\nВідповідь кандидата: {userAnswer}";
-        var json = await TryCallOllamaJsonAsync(systemPrompt, userPrompt, cancellationToken, numPredict: 100, temperature: 0.2);
-
-        if (json.HasValue
-            && TryReadScore(json.Value, "accuracy", out var acc)
-            && TryReadScore(json.Value, "completeness", out var comp)
-            && TryReadScore(json.Value, "terminology", out var term)
-            && TryReadScore(json.Value, "clarity", out var clar))
-        {
-            return BuildCriteriaResult(acc, comp, term, clar, isUk, "intro", visualContext);
-        }
-
-        var len = (userAnswer ?? string.Empty).Trim().Length;
-        var baseScore = Math.Clamp(60 + Math.Min(32, len / 6), 60, 92);
-        return BuildCriteriaResult(baseScore, baseScore - 2, baseScore, baseScore + 2, isUk, "intro", visualContext);
     }
 
     private async Task<string> GenerateIntroReactionAsync(
@@ -855,24 +919,25 @@ public class OllamaAiService : IAiService
         bool isUk,
         CancellationToken cancellationToken)
     {
-        var systemPrompt = isUk
-            ? "Ти — Владислав, розумний український IT-інтерв'ювер. Кандидат щойно коротко розповів про себе, свій досвід і стек.\n" +
-              "Дай коротку, живу й поважну реакцію (1-2 речення на «ти»): покажи, що почув його досвід та названі технології, і скажи, що переходите до технічних питань. СУВОРО БЕЗ жодних балів чи оцінок (жодних цифр X/100)! Тільки JSON: {\"reply\":\"...\"}."
-            : "You are Vladyslav, a smart IT interviewer. The candidate just introduced themselves, their experience, and tech stack.\n" +
-              "Respond warmly and concisely in 1-2 sentences ('you'), acknowledging their stated stack and experience without mentioning any numeric score. Return ONLY JSON: {\"reply\":\"...\"}.";
+        var systemPrompt = (isUk
+            ? "Ти — Владислав, інтерв'ювер на технічній співбесіді. Кандидат щойно розповів про себе, досвід і стек.\n" +
+              "Дай коротку реакцію (1-2 речення на «ти»): покажи, що почув щось конкретне з його розповіді, і скажи, що переходиш до технічних питань. Саме питання не став, його додадуть окремо. Тільки JSON: {\"reply\":\"...\"}."
+            : "You are Vladyslav, an interviewer in a technical interview. The candidate just told you about themselves, their experience and stack.\n" +
+              "Reply briefly (1-2 sentences, 'you'): show you heard something specific from their story and say you're moving on to technical questions. Don't ask the question itself, it is added separately. Return ONLY JSON: {\"reply\":\"...\"}.")
+            + InterviewHarness.StyleRules(isUk);
 
         var userPrompt = $"Напрямок: {direction} ({level}).\nРозповідь кандидата: {userAnswer}";
         var json = await TryCallOllamaJsonAsync(systemPrompt, userPrompt, cancellationToken, numPredict: 160, temperature: 0.35);
-        var reply = TrimIncompleteTrailingSentence(ExtractJsonString(json, "reply"));
+        var reply = InterviewHarness.Humanize(TrimIncompleteTrailingSentence(ExtractJsonString(json, "reply")), maxSentences: 2);
 
-        if (!string.IsNullOrWhiteSpace(reply))
+        if (!string.IsNullOrWhiteSpace(reply) && !reply.Contains('?'))
         {
             return AppendCameraFeedbackIfActive(reply, visualContext, isUk);
         }
 
         var fallback = isUk
-            ? "Чудово, приємно познайомитися і бачити твій стек. Переходимо до технічних запитань."
-            : "Great, nice to meet you and see your stack. Let's move on to the technical questions.";
+            ? "Зрозумів, дякую. Тоді перейдемо до технічних питань."
+            : "Got it, thanks. Let's move on to the technical questions.";
         return AppendCameraFeedbackIfActive(fallback, visualContext, isUk);
     }
 
@@ -954,9 +1019,10 @@ public class OllamaAiService : IAiService
             ? $"Питання: {questionText}\nВідповідь користувача: {snippet}"
             : $"Question: {questionText}\nCandidate input: {snippet}";
 
-        var temp = explainMode ? 0.35 : 0.88;
+        systemPrompt += InterviewHarness.StyleRules(isUk);
+        var temp = explainMode ? 0.35 : 0.7;
         var json = await TryCallOllamaJsonAsync(systemPrompt, userPrompt, cancellationToken, numPredict: 180, temperature: temp);
-        var reply = TrimIncompleteTrailingSentence(ExtractJsonString(json, "reply"));
+        var reply = InterviewHarness.Humanize(TrimIncompleteTrailingSentence(ExtractJsonString(json, "reply")), maxSentences: 2);
         var llmEmotion = ExtractJsonString(json, "emotion");
 
         if (!string.IsNullOrWhiteSpace(reply)
@@ -1028,11 +1094,12 @@ public class OllamaAiService : IAiService
         }
 
         var userPrompt = isUk
-            ? $"Питання: {questionText}\nВідповідь користувача: {TruncateSnippet(userAnswer, 180)}" + (retryMode ? string.Empty : $"\nОцінка: {totalScore}/100")
-            : $"Question: {questionText}\nCandidate answer: {TruncateSnippet(userAnswer, 180)}" + (retryMode ? string.Empty : $"\nScore: {totalScore}/100");
+            ? $"Питання: {questionText}\nВідповідь користувача: {TruncateSnippet(userAnswer, 180)}"
+            : $"Question: {questionText}\nCandidate answer: {TruncateSnippet(userAnswer, 180)}";
 
-        var json = await TryCallOllamaJsonAsync(systemPrompt, userPrompt, cancellationToken, numPredict: 200, temperature: retryMode ? 0.88 : 0.45);
-        var reply = TrimIncompleteTrailingSentence(ExtractJsonString(json, "reply"));
+        systemPrompt += InterviewHarness.StyleRules(isUk);
+        var json = await TryCallOllamaJsonAsync(systemPrompt, userPrompt, cancellationToken, numPredict: 200, temperature: retryMode ? 0.7 : 0.45);
+        var reply = InterviewHarness.Humanize(TrimIncompleteTrailingSentence(ExtractJsonString(json, "reply")), maxSentences: 2);
         var llmEmotion = ExtractJsonString(json, "emotion");
 
         if (!string.IsNullOrWhiteSpace(reply)
@@ -1188,56 +1255,14 @@ public class OllamaAiService : IAiService
         return new CriteriaEvaluationResult(total, breakdown, map, verdict);
     }
 
-    private static string BuildCriteriaSummaryLine(Dictionary<string, int>? criteria, bool isUk)
-    {
-        if (criteria == null || criteria.Count == 0)
-        {
-            return string.Empty;
-        }
-
-        var acc = criteria.GetValueOrDefault("accuracy");
-        var comp = criteria.GetValueOrDefault("completeness");
-        var term = criteria.GetValueOrDefault("terminology");
-        var clar = criteria.GetValueOrDefault("clarity");
-        var total = criteria.GetValueOrDefault("total");
-
-        if (criteria.TryGetValue("visual", out var vis))
-        {
-            var pres = criteria.GetValueOrDefault("presence", vis);
-            var light = criteria.GetValueOrDefault("lighting", vis);
-            var emo = criteria.GetValueOrDefault("emotion_score", vis);
-            return isUk
-                ? $"Розбір балу з урахуванням камери ({total}/100):\n• Точність (38%): {acc}/100\n• Повнота (22%): {comp}/100\n• Термінологія (13%): {term}/100\n• Структура (12%): {clar}/100\n• Камера та невербаліка (15%): {vis}/100 (присутність {pres}%, освітлення {light}%, емоції {emo}%)"
-                : $"Score breakdown with camera ({total}/100):\n• Accuracy (38%): {acc}/100\n• Completeness (22%): {comp}/100\n• Terminology (13%): {term}/100\n• Clarity (12%): {clar}/100\n• Camera & Demeanor (15%): {vis}/100 (presence {pres}%, lighting {light}%, emotion {emo}%)";
-        }
-
-        return isUk
-            ? $"Розбір балу ({total}/100):\n• Точність (45%): {acc}/100\n• Повнота (25%): {comp}/100\n• Термінологія (15%): {term}/100\n• Структура (15%): {clar}/100"
-            : $"Score breakdown ({total}/100):\n• Accuracy (45%): {acc}/100\n• Completeness (25%): {comp}/100\n• Terminology (15%): {term}/100\n• Clarity (15%): {clar}/100";
-    }
-
-    private static List<string> BuildRemainingActions(List<InterviewMessageDto> transcript, int userMessagesCount, string justRan)
-    {
-        var actions = new List<string>();
-        var lastUserIdx = transcript.FindLastIndex(m => m.Role == "user");
-        var recentReplies = lastUserIdx >= 0
-            ? transcript.Skip(lastUserIdx + 1).Select(m => m.Content).ToList()
-            : new List<string>();
-
-        var refAlreadyShown = justRan == "explain_reference"
-            || recentReplies.Any(r => r.StartsWith("Еталонна відповідь:", StringComparison.Ordinal) || r.StartsWith("Reference answer:", StringComparison.Ordinal));
-        var ansAlreadyShown = justRan == "explain_answer"
-            || recentReplies.Any(r => r.StartsWith("Розбір балу", StringComparison.Ordinal) || r.StartsWith("Score breakdown", StringComparison.Ordinal));
-
-        if (!refAlreadyShown) actions.Add("explain_reference");
-        if (!ansAlreadyShown) actions.Add("explain_answer");
-        if (userMessagesCount < 5) actions.Add("next_question");
-        return actions;
-    }
-
     private static string FindQuestionMessageForLastUserAnswer(List<InterviewMessageDto> transcript)
     {
         var lastUserIdx = transcript.FindLastIndex(m => m.Role == "user");
+        if (InterviewHarness.UsesKinds(transcript))
+        {
+            var questionIdx = InterviewHarness.FindQuestionIndexBefore(transcript, lastUserIdx >= 0 ? lastUserIdx : transcript.Count);
+            return questionIdx >= 0 ? transcript[questionIdx].Content : string.Empty;
+        }
         if (lastUserIdx <= 0)
         {
             return transcript.LastOrDefault(m => m.Role == "assistant")?.Content ?? string.Empty;
@@ -1747,76 +1772,59 @@ public class OllamaAiService : IAiService
         {
             (AnswerPrecheckKind.Gibberish, true) =>
             [
-                ($"Ха, «{snippet}» — виглядає так, ніби кіт вирішив пройти співбесіду замість тебе. Давай все ж спробуємо по суті питання!", "laugh"),
-                ($"Цікава спроба закодувати відповідь у «{snippet}», але мій дешифратор сьогодні у відпустці. Напиши людською мовою нижче!", "wink"),
-                ($"Ого, «{snippet}» — це якийсь секретний шифр чи новий фреймворк? Повернімось до теми й спробуй відповісти по суті.", "surprise"),
-                ($"«{snippet}» — це ти просто перевіряєш, чи я не заснув? Запевняю, я тут — чекаю на технічну відповідь нижче.", "smirk"),
-                ($"«{snippet}» я розшифрувати як технічне пояснення точно не зможу. Напиши, будь ласка, нормальну відповідь нижче.", "skeptical"),
-                ($"Слухай, із «{snippet}» я точно не зрозумію твій хід думок. Зберись і розпиши, як це працює, ще раз.", "thinking"),
-                ($"Не впевнений, що «{snippet}» допоможе на співбесіді. Спробуй сформулювати адекватну відповідь по темі ще раз.", "skeptical"),
-                ($"Симпатичний набір клавіш «{snippet}», але до питання це не наближає. Опиши суть своїми словами в полі нижче.", "smirk"),
-                ($"Трохи схоже на випадковий тест клавіатури («{snippet}»). Давай ще одну спробу — уже з реальним поясненням.", "thinking"),
-                ($"Без конкретики замість «{snippet}» ми це питання не пройдемо. Опиши своїми словами, як це працює, у полі нижче.", "skeptical"),
-                ($"Набір символів «{snippet}» не зараховується — навіть найлояльніший техлід тут розвів би руками. Чекаю нормальну відповідь ще раз.", "anger"),
-                ($"Вже не до жартів із «{snippet}»: без адекватної технічної відповіді далі не підемо. Напиши по суті в полі нижче.", "anger")
+                ($"«{snippet}» я не можу прочитати як відповідь. Спробуй ще раз своїми словами.", "smirk"),
+                ($"Схоже, випадково натиснулись клавіші. Розкажи своїми словами, як це працює.", "thinking"),
+                ($"З «{snippet}» я не зрозумію твій хід думок. Спробуй пояснити ще раз.", "skeptical"),
+                ($"Це не схоже на відповідь. Напиши, будь ласка, по суті питання.", "skeptical"),
+                ($"Набір символів я не зарахую. Давай нормальну відповідь, і йдемо далі.", "anger"),
+                ($"Без відповіді по суті ми далі не підемо. Спробуй ще раз.", "anger")
             ],
             (AnswerPrecheckKind.Gibberish, false) =>
             [
-                ($"Haha, \"{snippet}\" looks like a cat walked across your keyboard to take the interview for you. Give it a real shot below!", "laugh"),
-                ($"Nice attempt at encrypting your answer in \"{snippet}\", though my decoder is off duty today. Try plain technical terms below!", "wink"),
-                ($"Whoa, \"{snippet}\" — is that a secret cipher or a brand-new framework? Let's steer back to the question and try again.", "surprise"),
-                ($"Testing whether I'm awake with \"{snippet}\"? I'm wide awake — drop your actual answer in the box below.", "smirk"),
-                ($"I can't decode \"{snippet}\" into a real answer on this topic. Please write a proper response and try again.", "skeptical"),
-                ($"Honestly, \"{snippet}\" doesn't show your reasoning at all. Take a breath and explain the concept properly.", "thinking"),
-                ($"Random characters like \"{snippet}\" won't get us past this question. Give it another shot in plain technical terms.", "skeptical"),
-                ($"We're stuck on this question until there's a real answer instead of \"{snippet}\". Write what you know in the box below.", "anger"),
-                ($"Seriously, \"{snippet}\" won't cut it at an interview. Write a real technical answer below so we can continue.", "anger")
+                ($"I can't read \"{snippet}\" as an answer. Try again in your own words.", "smirk"),
+                ($"Looks like some keys got pressed by accident. Tell me in your own words how it works.", "thinking"),
+                ($"\"{snippet}\" doesn't show me how you think. Try explaining it again.", "skeptical"),
+                ($"That doesn't look like an answer. Please answer the question itself.", "skeptical"),
+                ($"I can't count random characters. Give me a real answer and we'll move on.", "anger"),
+                ($"We can't move on without a real answer. Try again.", "anger")
             ],
             (AnswerPrecheckKind.Refusal, true) =>
             [
-                ($"Окей, бачу що відповіді на це питання поки немає («{snippet}»). Можеш відкрити еталонну відповідь або перейти далі.", "sad"),
-                ($"Зрозумів, зараз без підказки складно («{snippet}»). Зазирни в еталонну відповідь нижче або переходь до наступного питання.", "thinking"),
-                ($"Добре, приймаю чесну відповідь («{snippet}»). Раджу глянути еталон нижче, щоб швидко освіжити тему.", "smile"),
-                ($"Буває, усе тримати в голові неможливо («{snippet}»). Переглянь еталонну відповідь або рухаймось далі.", "thinking")
+                ("Добре, буває. Можеш глянути, яку відповідь я чекав, або йдемо далі.", "sad"),
+                ("Зрозумів, без підказки зараз складно. Можу розповісти, що я хотів почути.", "thinking"),
+                ("Окей, чесно. Подивись, яку відповідь я чекав, це швидко освіжить тему.", "thinking")
             ],
             (AnswerPrecheckKind.Refusal, false) =>
             [
-                ($"Got it, no answer here (\"{snippet}\"). Feel free to check the reference answer below or continue.", "sad"),
-                ($"Fair enough (\"{snippet}\"). You can inspect the reference answer below or move on to the next question.", "thinking"),
-                ($"No problem if that slipped your mind (\"{snippet}\"). Take a look at the reference answer below when you're ready.", "smile"),
-                ($"Understood (\"{snippet}\"). Review the reference answer below to refresh the concept or continue forward.", "thinking")
+                ("Okay, that happens. You can see what answer I expected, or we move on.", "sad"),
+                ("Got it, hard without a hint right now. I can tell you what I wanted to hear.", "thinking"),
+                ("Fair enough. Look at the answer I expected, it will refresh the topic quickly.", "thinking")
             ],
             (AnswerPrecheckKind.CasualOrJunk, true) =>
             [
-                ($"Залишмо «{snippet}» для кави після інтерв'ю, а поки давай по питанню. Напиши свою технічну відповідь ще раз.", "wink"),
-                ($"«{snippet}» звучить непогано поза співбесідою, але зараз потрібна технічна відповідь. Спробуй відповісти по суті в полі нижче.", "smirk"),
-                ($"Ого, несподівано — «{snippet}». Повернімось до суті запитання й напиши, як ти це розумієш, ще раз.", "surprise"),
-                ($"Бачу «{snippet}», та очікував почути розбір самого запитання. Сформулюй, будь ласка, нормальну відповідь нижче.", "skeptical"),
-                ($"Короткий офтоп «{snippet}» не розкриває питання. Давай ще одну спробу з конкретними аргументами по темі.", "thinking"),
-                ($"Сміливо, але «{snippet}» — не те, що хоче почути інтерв'ювер на це запитання. Спробуй написати відповідь знову.", "anger")
+                ($"«{snippet}» залишимо на потім. Що скажеш саме по питанню?", "smirk"),
+                ("Це не про питання. Спробуй відповісти по темі.", "skeptical"),
+                ("Давай повернемось до питання. Як ти це розумієш?", "thinking"),
+                ("Без відповіді по темі я не зможу оцінити. Спробуй ще раз.", "anger")
             ],
             (AnswerPrecheckKind.CasualOrJunk, false) =>
             [
-                ($"Let's save \"{snippet}\" for coffee after the interview and focus on the question. Write your technical explanation again.", "wink"),
-                ($"\"{snippet}\" might work in casual chat, but I need a technical answer here. Please try answering the question below.", "smirk"),
-                ($"Well, \"{snippet}\" caught me off guard. Bring it back on topic and try answering the question again.", "surprise"),
-                ($"I see \"{snippet}\", though I was hoping for an explanation of the actual topic. Give it another shot below.", "skeptical"),
-                ($"Nice try, but \"{snippet}\" doesn't address what was asked. Please write a concrete answer in the input box.", "anger")
+                ($"Let's leave \"{snippet}\" for later. What do you say about the question itself?", "smirk"),
+                ("That's not about the question. Try answering on topic.", "skeptical"),
+                ("Let's get back to the question. How do you understand it?", "thinking"),
+                ("I can't rate it without an answer on topic. Try again.", "anger")
             ],
             (_, true) =>
             [
-                ("Повідомлення занадто коротке і без технічної суті. Спробуй написати розгорнуту відповідь ще раз.", "skeptical"),
-                ("Тут замало деталей, щоб зрозуміти твою думку. Додай кілька речень по темі й надішли відповідь знову.", "thinking"),
-                ("Одним-двома символами тему не розкриєш. Напиши, будь ласка, повноцінну відповідь у полі нижче.", "smirk"),
-                ("Не вистачає змісту — розпиши трохи детальніше своїми словами і спробуй ще раз.", "thinking"),
-                ("Дуже стисло, буквально ні про що судити. Дай розгорнутішу відповідь по суті питання знову.", "anger")
+                ("Замало, щоб зрозуміти твою думку. Розкажи трохи детальніше.", "thinking"),
+                ("Тут майже нічого немає. Спробуй пояснити своїми словами.", "skeptical"),
+                ("Дуже коротко. Додай кілька речень по суті.", "anger")
             ],
             (_, false) =>
             [
-                ("Too short and lacking technical substance. Please try writing a fuller answer again.", "skeptical"),
-                ("There isn't enough detail here to evaluate your thought process. Write a clearer answer and try again.", "thinking"),
-                ("A couple of characters won't cut it — expand a bit on the topic and send your answer again.", "smirk"),
-                ("Way too brief to assess. Take another shot below with a more complete explanation.", "anger")
+                ("That's too little to follow your thinking. Tell me a bit more.", "thinking"),
+                ("There's almost nothing here. Try explaining it in your own words.", "skeptical"),
+                ("Very short. Add a few sentences on the substance.", "anger")
             ]
         };
 
@@ -1836,34 +1844,28 @@ public class OllamaAiService : IAiService
         {
             IReadOnlyList<(string Text, string Emotion)> explainTemplates = isUk
                 ? [
-                    ($"Твоя відповідь «{snippet}» не відповідає на поставлене технічне питання — відкрий еталонну відповідь нижче.", "skeptical"),
-                    ($"Фраза «{snippet}» зовсім не стосується суті запитання. Переглянь еталонну відповідь нижче, щоб звіритися з очікуваним розбором.", "thinking"),
-                    ($"У «{snippet}» немає зв'язку з технічною темою питання, тому варто відкрити еталон нижче.", "anger")
+                    ($"«{snippet}» не відповідає на питання, тому я її не зарахував. Подивись, яку відповідь я чекав.", "skeptical"),
+                    ($"У «{snippet}» немає того, про що я питав. Порівняй з відповіддю, яку я чекав.", "thinking")
                 ]
                 : [
-                    ($"Your answer \"{snippet}\" is off-topic and does not answer the technical question. Check the reference answer below.", "skeptical"),
-                    ($"\"{snippet}\" doesn't address the technical question being asked. Open the reference answer below to compare.", "thinking"),
-                    ($"There's no relevant technical substance in \"{snippet}\". Review the reference answer below.", "anger")
+                    ($"\"{snippet}\" doesn't answer the question, so I didn't count it. See what answer I expected.", "skeptical"),
+                    ($"\"{snippet}\" doesn't touch what I asked. Compare it with the answer I expected.", "thinking")
                 ];
             return PickDistinctStyledTemplate(explainTemplates, snippet, recentAssistantReplies, retryAttempt, preferredStyleIdx);
         }
 
         IReadOnlyList<(string Text, string Emotion)> retryTemplates = isUk
             ? [
-                ($"Цікавий поворот із «{snippet}», але на технічній співбесіді так не вийде. Відповідай по суті запитання в полі нижче.", "smirk"),
-                ($"Ха, «{snippet}» — веселий захід, та мені потрібне реальне пояснення. Спробуй відповісти серйозніше нижче!", "laugh"),
-                ($"Ого, не очікував почути «{snippet}» на цьому питанні. Давай все ж повернемось до технічної суті ще раз.", "surprise"),
-                ($"Не впевнений, до чого тут «{snippet}». Повернімось до теми питання — чекаю на нормальну відповідь ще раз.", "skeptical"),
-                ($"Твоє повідомлення «{snippet}» зовсім не про те, що я запитав. Зосередься на темі питання й напиши відповідь ще раз.", "thinking"),
-                ($"«{snippet}» — повз касу для цього питання. Спробуй сформулювати думку саме за темою в полі нижче.", "anger")
+                ($"Не бачу, як «{snippet}» стосується питання. Спробуй ще раз по темі.", "skeptical"),
+                ($"Це не те, про що я питав. Як ти розумієш саме це питання?", "thinking"),
+                ($"«{snippet}» тут не підходить. Відповідай по суті, і підемо далі.", "smirk"),
+                ("Ми знову не про питання. Без відповіді по темі далі не підемо.", "anger")
             ]
             : [
-                ($"Interesting take with \"{snippet}\", though it won't fly in a technical interview. Answer the question on topic again.", "smirk"),
-                ($"Haha, \"{snippet}\" is a fun detour, but I need a real technical explanation. Give it a proper try below!", "laugh"),
-                ($"Whoa, wasn't expecting \"{snippet}\" for this question. Let's steer back to the technical topic and try again.", "surprise"),
-                ($"Not sure how \"{snippet}\" relates to what was asked. Steer back to the question and try again below.", "skeptical"),
-                ($"\"{snippet}\" misses what I actually asked. Refocus on the question topic and write your answer again.", "thinking"),
-                ($"That off-topic reply (\"{snippet}\") won't move us forward. Write a proper technical answer below.", "anger")
+                ($"I don't see how \"{snippet}\" relates to the question. Try again on topic.", "skeptical"),
+                ("That's not what I asked. How do you understand this question?", "thinking"),
+                ($"\"{snippet}\" doesn't fit here. Answer the substance and we'll move on.", "smirk"),
+                ("We're off topic again. We can't move on without an answer to the question.", "anger")
             ];
         return PickDistinctStyledTemplate(retryTemplates, snippet, recentAssistantReplies, retryAttempt, preferredStyleIdx);
     }
@@ -2062,17 +2064,17 @@ public class OllamaAiService : IAiService
         return kind switch
         {
             AnswerPrecheckKind.Gibberish => isUk
-                ? $"Ти написав «{snippet}» — це беззмістовний набір символів (повний шлак), а не відповідь на технічне запитання. Жодної тези чи терміну по суті тут немає, тому по всіх чотирьох критеріях стоїть 0/100."
-                : $"You entered \"{snippet}\", which is meaningless characters rather than a technical answer. Because there is no relevant substance, all four criteria are 0/100.",
+                ? $"«{snippet}» — це набір символів, а не відповідь, тому зараховувати тут нічого."
+                : $"\"{snippet}\" is random characters, not an answer, so there's nothing to count.",
             AnswerPrecheckKind.Refusal => isUk
-                ? $"У повідомленні «{snippet}» ти фактично відмовився від відповіді. Тому за точністю, повнотою, термінологією та структурою виставлено 0/100."
-                : $"In \"{snippet}\" you skipped answering the question, so all four criteria are scored 0/100.",
+                ? "Ти не відповів на питання, тому тут і оцінювати нічого. Це нормально, краще чесно, ніж вигадувати."
+                : "You didn't answer the question, so there's nothing to rate. That's fine, honesty beats making things up.",
             AnswerPrecheckKind.CasualOrJunk => isUk
-                ? $"«{snippet}» не має стосунку до технічної суті запитання і не містить пояснення теми. Через це за всіма критеріями виставлено 0/100."
-                : $"\"{snippet}\" is unrelated to the technical question and contains no explanation, resulting in 0/100 across all criteria.",
+                ? $"«{snippet}» не стосується питання, тому я цю відповідь не зарахував."
+                : $"\"{snippet}\" isn't about the question, so I didn't count it.",
             _ => isUk
-                ? "Повідомлення занадто коротке і не розкриває питання, тому за всіма критеріями виставлено 0/100."
-                : "Your message was too short to evaluate against the question, so all criteria are 0/100."
+                ? "Відповідь надто коротка, з неї не зрозуміло, що ти знаєш про тему."
+                : "The answer is too short to tell what you know about the topic."
         };
     }
 
@@ -2118,6 +2120,7 @@ public class OllamaAiService : IAiService
     private static List<QuestionScoreDto> ExtractTurnScoresFromTranscript(List<InterviewMessageDto> transcript, bool isUk)
     {
         var results = new List<QuestionScoreDto>();
+        var usesKinds = InterviewHarness.UsesKinds(transcript);
         for (int i = 0; i < transcript.Count; i++)
         {
             if (transcript[i].Role != "user")
@@ -2127,7 +2130,18 @@ public class OllamaAiService : IAiService
 
             string? questionText = null;
             DateTime questionTime = transcript[i].Timestamp;
-            for (int qIdx = i - 1; qIdx >= 0; qIdx--)
+            if (usesKinds)
+            {
+                // Only answers to technical questions count; the introduction is not scored.
+                var askedIdx = InterviewHarness.FindQuestionIndexBefore(transcript, i);
+                if (askedIdx < 0 || transcript[askedIdx].Kind != InterviewHarness.Kinds.Question)
+                {
+                    continue;
+                }
+                questionText = transcript[askedIdx].Content.Trim();
+                questionTime = transcript[askedIdx].Timestamp;
+            }
+            for (int qIdx = i - 1; questionText is null && qIdx >= 0; qIdx--)
             {
                 if (transcript[qIdx].Role == "assistant" && (qIdx == 0 || transcript[qIdx - 1].Role != "user"))
                 {
@@ -2259,10 +2273,12 @@ public class OllamaAiService : IAiService
               "Поверни ТІЛЬКИ JSON: {\"summary\":\"...\"}"
             : "You are Vladyslav, a senior technical interviewer. Write an honest 2-3 sentence overall assessment addressing the candidate as 'you' based on their answers, scores, and pacing. Return ONLY JSON: {\"summary\":\"...\"}.";
 
-        var adaptiveBg = _userProfile?.BuildInterviewBackgroundPrompt(isUk);
-        if (!string.IsNullOrWhiteSpace(adaptiveBg))
+        systemPrompt += isUk
+            ? "\nБез списків, markdown, емодзі і шаблонних фраз. Не прощайся."
+            : "\nNo lists, markdown, emojis or stock phrases. Don't say goodbye.";
+        if (interview.AdaptiveMode == true)
         {
-            systemPrompt += adaptiveBg;
+            systemPrompt += _userProfile?.BuildInterviewBackgroundPrompt(isUk) ?? string.Empty;
         }
 
         var userPrompt = isUk

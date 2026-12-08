@@ -250,6 +250,16 @@ public static class QuestionBankSelector
                 "What practices do you recommend for Infrastructure as Code (IaC) governance?",
                 "IaC Governance",
                 "Version control with PR reviews, remote locked state, modular reusable templates, automated drift detection, and policy-as-code checks before apply."
+            ),
+            new(
+                "How would you build a secure CI/CD pipeline with tests and secret protection?",
+                "CI/CD Security",
+                "Run automated tests and static analysis (SAST) before the build, keep secrets only in the CI secret store (never in code), apply least privilege, scan images for vulnerabilities and require approval for production deploys."
+            ),
+            new(
+                "Which metrics and tools do you use to monitor system load and health?",
+                "Observability",
+                "The golden signals: latency, traffic, errors and saturation (CPU, RAM, disk I/O), plus centralized logs and tracing with tools like Prometheus, Grafana, OpenTelemetry or the ELK stack."
             )
         },
         ["qa"] = new()
@@ -263,6 +273,21 @@ public static class QuestionBankSelector
                 "How do you design an automated integration test suite for REST APIs?",
                 "API Automation",
                 "Test contracts, status codes, auth, validation, and DB persistence using isolated test databases/containers, deterministic seed data, and cleanup between tests."
+            ),
+            new(
+                "What is the difference between regression, smoke and sanity testing?",
+                "Testing Types",
+                "Smoke checks that a build basically works; sanity is a narrow check after a specific fix or feature; regression testing checks that changes did not break existing functionality."
+            ),
+            new(
+                "Explain equivalence partitioning and boundary value analysis.",
+                "Test Design",
+                "Equivalence partitioning splits inputs into classes that behave the same; boundary value analysis tests the edges of those classes (min-1, min, min+1, max-1, max, max+1), where defects cluster."
+            ),
+            new(
+                "How do you write a good bug report, and what is the difference between severity and priority?",
+                "Bug Reporting",
+                "A bug report has a title, steps to reproduce, actual and expected results, environment and logs or screenshots. Severity is the technical impact on the system; priority is how urgently the business needs the fix."
             )
         },
         ["pm"] = new()
@@ -276,6 +301,21 @@ public static class QuestionBankSelector
                 "How do you identify and mitigate technical debt during rapid iteration cycles?",
                 "Tech Debt Management",
                 "Track debt explicitly in the backlog with business impact (velocity drag, outages), allocate a consistent capacity percentage (e.g., 15-20%) per sprint, and pair refactoring with related features."
+            ),
+            new(
+                "What is the difference between Scrum and Kanban, and when would you choose each?",
+                "Agile Methodologies",
+                "Scrum works in fixed sprints with roles and ceremonies, which suits product development; Kanban is a continuous flow with WIP limits and no sprints, which suits support, operations and unpredictable requests."
+            ),
+            new(
+                "How do you manage risk when the team is about to miss a deadline?",
+                "Risk Management",
+                "Spot blockers early, check the critical path, cut scope by priority (MoSCoW or MVP), tell stakeholders openly, and rebalance people or agree on a new plan."
+            ),
+            new(
+                "Which metrics do you use to judge sprint progress and health?",
+                "Agile Metrics",
+                "Velocity, sprint burndown or burnup, cycle time and lead time, WIP, the share of committed work finished, and escaped defects or rework."
             )
         }
     };
@@ -350,7 +390,9 @@ public static class QuestionBankSelector
         string? topicHint,
         IReadOnlyCollection<string> askedAssistantTexts,
         int fallbackIndex,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IReadOnlyCollection<string>? preferredSkills = null,
+        IReadOnlyCollection<string>? avoidedSkills = null)
     {
         var directionKey = direction.ToLowerInvariant();
         var levelKey = level.ToLowerInvariant();
@@ -369,15 +411,22 @@ public static class QuestionBankSelector
                         .Where(q => q.IsActive && q.Direction == directionKey)
                         .ToListAsync(cancellationToken);
 
+                    // The bank has no language column: tell the language by the script,
+                    // so an English interview never gets a Ukrainian question.
                     var unused = candidates
                         .Where(q => !string.IsNullOrWhiteSpace(q.QuestionText)
+                            && IsInLanguage(q.QuestionText, isUk)
                             && !askedAssistantTexts.Any(asked => asked.Contains(q.QuestionText, StringComparison.OrdinalIgnoreCase)))
                         .ToList();
 
                     if (unused.Count > 0)
                     {
                         var levelMatched = unused.Where(q => q.Level == levelKey).ToList();
-                        var poolToPickFrom = levelMatched.Count > 0 ? levelMatched : unused;
+                        var poolToPickFrom = PreferBySkills(
+                            levelMatched.Count > 0 ? levelMatched : unused,
+                            q => q.Topic + " " + q.QuestionText,
+                            preferredSkills,
+                            avoidedSkills);
 
                         QuestionBank picked;
                         if (!string.IsNullOrWhiteSpace(topicHint))
@@ -408,9 +457,11 @@ public static class QuestionBankSelector
         }
 
         var pool = GetFallbackPool(directionKey, isUk);
-        var unusedPool = pool
-            .Where(q => !askedAssistantTexts.Any(asked => asked.Contains(q.QuestionText, StringComparison.OrdinalIgnoreCase)))
-            .ToList();
+        var unusedPool = PreferBySkills(
+            pool.Where(q => !askedAssistantTexts.Any(asked => asked.Contains(q.QuestionText, StringComparison.OrdinalIgnoreCase))).ToList(),
+            q => q.Topic + " " + q.QuestionText,
+            preferredSkills,
+            avoidedSkills);
 
         var chosen = unusedPool.Count > 0
             ? unusedPool[Random.Shared.Next(unusedPool.Count)]
@@ -470,6 +521,38 @@ public static class QuestionBankSelector
         var pool = GetFallbackPool(directionKey, isUk);
         return pool.FirstOrDefault(q =>
             lastAssistantMessage.Contains(q.QuestionText, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>True when the text is written in the interview language (Cyrillic for "uk", Latin otherwise).</summary>
+    public static bool IsInLanguage(string text, bool isUk)
+    {
+        var hasCyrillic = text.Any(c => c is >= 'Ѐ' and <= 'ӿ');
+        return isUk ? hasCyrillic : !hasCyrillic;
+    }
+
+    /// <summary>
+    /// Narrows a pool by the candidate's skills: drops questions about skills the
+    /// candidate does not know (unless nothing would be left) and keeps only the
+    /// questions about known skills when there are any. Without skills the pool is unchanged.
+    /// </summary>
+    public static List<T> PreferBySkills<T>(
+        List<T> pool,
+        Func<T, string> textOf,
+        IReadOnlyCollection<string>? preferredSkills,
+        IReadOnlyCollection<string>? avoidedSkills)
+    {
+        static bool Mentions(string text, IReadOnlyCollection<string>? skills)
+            => skills != null && skills.Any(s => !string.IsNullOrWhiteSpace(s)
+                && text.Contains(s.Trim(), StringComparison.OrdinalIgnoreCase));
+
+        var result = pool;
+        var withoutAvoided = result.Where(q => !Mentions(textOf(q), avoidedSkills)).ToList();
+        if (withoutAvoided.Count > 0)
+        {
+            result = withoutAvoided;
+        }
+        var preferred = result.Where(q => Mentions(textOf(q), preferredSkills)).ToList();
+        return preferred.Count > 0 ? preferred : result;
     }
 
     private static List<SelectedQuestion> GetFallbackPool(string directionKey, bool isUk)

@@ -26,6 +26,8 @@ public sealed class RuntimeAiServiceRouter : IAiService
 
     private IAiService ActiveService => _modeState.IsMock ? _mockService : _harnessService;
 
+    public string? FirstMessageKind => ActiveService.FirstMessageKind;
+
     public Task<string> GenerateFirstQuestionAsync(
         CreateInterviewDto dto,
         string? topicHint,

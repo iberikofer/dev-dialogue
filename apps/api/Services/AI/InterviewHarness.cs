@@ -1,0 +1,331 @@
+using System.Text.RegularExpressions;
+using DevDialogue.Api.Models.Dtos;
+
+namespace DevDialogue.Api.Services.AI;
+
+/// <summary>
+/// Rules of one interview session: how many questions, where the session is now,
+/// which follow-up buttons to offer, how strict a score is for a level, how the
+/// difficulty moves in adaptive mode, and how a reply must sound.
+/// Pure logic without I/O, so it can be unit-tested.
+/// </summary>
+public static class InterviewHarness
+{
+    public const int DefaultTechnicalQuestions = 5;
+
+    /// <summary>Kind of a transcript message, stored in <see cref="InterviewMessageDto.Kind"/>.</summary>
+    public static class Kinds
+    {
+        public const string Intro = "intro";                  // greeting: "tell me about yourself"
+        public const string IntroReaction = "intro_reaction"; // short reply to the intro, not scored
+        public const string Question = "question";            // technical question
+        public const string Evaluation = "evaluation";        // reply to a scored answer (criteria with "total")
+        public const string Retry = "retry";                  // answer not accepted, asks again
+        public const string Reference = "reference";          // reference answer in plain words
+        public const string Explanation = "explanation";      // why the answer got its score
+    }
+
+    public static class Actions
+    {
+        public const string ExplainReference = "explain_reference";
+        public const string ExplainAnswer = "explain_answer";
+        public const string NextQuestion = "next_question";
+        public const string Finish = "finish";
+    }
+
+    public static readonly string[] Levels = ["junior", "middle", "senior"];
+
+    public static int TechnicalQuestions(IConfiguration? config)
+    {
+        var configured = config?.GetValue<int?>("Interview:TechnicalQuestions") ?? DefaultTechnicalQuestions;
+        return Math.Clamp(configured, 1, 15);
+    }
+
+    // ---------- Session progress ----------
+
+    public sealed record Progress(
+        bool IntroDone,
+        int QuestionsAsked,
+        int QuestionsAnswered,
+        bool AwaitingFollowUp,
+        bool ReferenceShown,
+        bool ExplanationShown);
+
+    /// <summary>True when the transcript was written by this harness (messages carry a kind).</summary>
+    public static bool UsesKinds(IReadOnlyList<InterviewMessageDto> transcript)
+        => transcript.Any(m => !string.IsNullOrEmpty(m.Kind));
+
+    public static Progress ReadProgress(IReadOnlyList<InterviewMessageDto> transcript)
+    {
+        var introDone = transcript.Any(m => m.Kind == Kinds.IntroReaction);
+        var asked = transcript.Count(m => m.Kind == Kinds.Question);
+        var answered = transcript.Count(m => m.Kind == Kinds.Evaluation);
+
+        // Follow-up buttons stay open from the last evaluation until the next question.
+        var lastEvaluation = LastIndexOfKind(transcript, Kinds.Evaluation);
+        var lastQuestion = LastIndexOfKind(transcript, Kinds.Question);
+        var awaiting = lastEvaluation >= 0 && lastEvaluation > lastQuestion;
+        var referenceShown = false;
+        var explanationShown = false;
+        if (awaiting)
+        {
+            for (var i = lastEvaluation + 1; i < transcript.Count; i++)
+            {
+                referenceShown |= transcript[i].Kind == Kinds.Reference;
+                explanationShown |= transcript[i].Kind == Kinds.Explanation;
+            }
+        }
+
+        return new Progress(introDone, asked, answered, awaiting, referenceShown, explanationShown);
+    }
+
+    /// <summary>Buttons offered after an answer was scored.</summary>
+    public static List<string> FollowUpActions(Progress progress, int totalQuestions)
+    {
+        var actions = new List<string>();
+        if (!progress.AwaitingFollowUp)
+        {
+            return actions;
+        }
+        if (!progress.ReferenceShown) actions.Add(Actions.ExplainReference);
+        if (!progress.ExplanationShown) actions.Add(Actions.ExplainAnswer);
+        actions.Add(progress.QuestionsAnswered >= totalQuestions ? Actions.Finish : Actions.NextQuestion);
+        return actions;
+    }
+
+    /// <summary>Index of the question (or intro) the user message at <paramref name="userIndex"/> answers, or -1.</summary>
+    public static int FindQuestionIndexBefore(IReadOnlyList<InterviewMessageDto> transcript, int userIndex)
+    {
+        for (var i = userIndex - 1; i >= 0; i--)
+        {
+            if (transcript[i].Kind is Kinds.Question or Kinds.Intro)
+            {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /// <summary>Scores of all answered technical questions, in order.</summary>
+    public static List<int> AnsweredScores(IReadOnlyList<InterviewMessageDto> transcript)
+        => transcript
+            .Where(m => m.Kind == Kinds.Evaluation && m.Criteria != null && m.Criteria.ContainsKey("total"))
+            .Select(m => m.Criteria!["total"])
+            .ToList();
+
+    private static int LastIndexOfKind(IReadOnlyList<InterviewMessageDto> transcript, string kind)
+    {
+        for (var i = transcript.Count - 1; i >= 0; i--)
+        {
+            if (transcript[i].Kind == kind) return i;
+        }
+        return -1;
+    }
+
+    // ---------- Difficulty ----------
+
+    /// <summary>
+    /// Level of the next question. Without adaptive mode it is always the chosen level.
+    /// In adaptive mode it starts at the chosen level, goes one step up after a strong
+    /// answer (80+) and one step down after a weak one (40 or less).
+    /// </summary>
+    public static string NextQuestionLevel(string baseLevel, IEnumerable<int> previousScores, bool adaptive)
+    {
+        var normalized = (baseLevel ?? "junior").Trim().ToLowerInvariant();
+        var index = Array.IndexOf(Levels, normalized);
+        if (index < 0) index = 0;
+        if (!adaptive)
+        {
+            return Levels[index];
+        }
+
+        foreach (var score in previousScores)
+        {
+            if (score >= 80) index++;
+            else if (score <= 40) index--;
+            index = Math.Clamp(index, 0, Levels.Length - 1);
+        }
+        return Levels[index];
+    }
+
+    // ---------- Scoring ----------
+
+    public static string LevelRubric(string level, bool isUk)
+    {
+        var normalized = (level ?? "junior").Trim().ToLowerInvariant();
+        if (isUk)
+        {
+            return normalized switch
+            {
+                "senior" => "Вимоги для SENIOR: solid лише якщо є механізм, компроміси, крайні випадки і досвід з продакшну. Відповідь на рівні підручника — це partial.",
+                "middle" => "Вимоги для MIDDLE: solid якщо пояснено механізм і є практичний приклад або компроміс. Лише визначення без пояснення — partial.",
+                _ => "Вимоги для JUNIOR: solid якщо суть правильна і терміни вжито правильно. Крайні випадки не обов'язкові."
+            };
+        }
+        return normalized switch
+        {
+            "senior" => "SENIOR bar: 'solid' only with the mechanism, trade-offs, edge cases and production experience. A textbook answer is 'partial'.",
+            "middle" => "MIDDLE bar: 'solid' when the mechanism is explained with a practical example or trade-off. A bare definition is 'partial'.",
+            _ => "JUNIOR bar: 'solid' when the core idea is right and terms are used correctly. Edge cases are not required."
+        };
+    }
+
+    public sealed record CriteriaScores(int Accuracy, int Completeness, int Terminology, int Clarity);
+
+    /// <summary>
+    /// Keeps the four criteria consistent with the verdict, the answer length and the level,
+    /// so the same kind of answer gets the same kind of score.
+    /// </summary>
+    public static CriteriaScores Calibrate(string verdict, CriteriaScores raw, string level, string answer)
+    {
+        int acc = Math.Clamp(raw.Accuracy, 0, 100);
+        int comp = Math.Clamp(raw.Completeness, 0, 100);
+        int term = Math.Clamp(raw.Terminology, 0, 100);
+        int clar = Math.Clamp(raw.Clarity, 0, 100);
+
+        switch ((verdict ?? string.Empty).Trim().ToLowerInvariant())
+        {
+            case "nonsense":
+            case "refusal":
+                return new CriteriaScores(0, 0, 0, 0);
+            case "wrong":
+                acc = Math.Min(acc, 25);
+                comp = Math.Min(comp, 35);
+                term = Math.Min(term, 40);
+                clar = Math.Min(clar, 50);
+                break;
+            case "partial":
+                acc = Math.Clamp(acc, 35, 70);
+                comp = Math.Min(comp, 70);
+                break;
+            case "solid":
+                acc = Math.Max(acc, 70);
+                break;
+        }
+
+        var words = CountWords(answer);
+        if (words < 8)
+        {
+            comp = Math.Min(comp, 30);
+            clar = Math.Min(clar, 50);
+        }
+        else if (words < 20)
+        {
+            comp = Math.Min(comp, 60);
+        }
+
+        var normalizedLevel = (level ?? "junior").Trim().ToLowerInvariant();
+        if (normalizedLevel == "senior" && words < 40)
+        {
+            comp = Math.Min(comp, 70);
+        }
+        else if (normalizedLevel == "middle" && words < 25)
+        {
+            comp = Math.Min(comp, 75);
+        }
+
+        return new CriteriaScores(acc, comp, term, clar);
+    }
+
+    public static int CountWords(string? text)
+        => Regex.Matches(text ?? string.Empty, @"[\p{L}\p{N}][\p{L}\p{N}'’\-\.#+]*").Count;
+
+    // ---------- How the interviewer talks ----------
+
+    public static string StyleRules(bool isUk)
+        => isUk
+            ? "\nЯк ти говориш: ти жива людина на усній співбесіді. Коротко, 1-3 речення, як говорять уголос. " +
+              "Без списків, пунктів, markdown, жирного тексту й емодзі. " +
+              "Без шаблонних фраз на кшталт «Чудове питання!», «Звісно!», «Гарна відповідь!», «Давайте розглянемо». " +
+              "Не хвали кожну відповідь, реагуй по суті. Не називай балів, відсотків чи оцінок. " +
+              "Не прощайся і не підсумовуй співбесіду. Не став нових запитань."
+            : "\nHow you talk: you are a real person in a spoken interview. Short, 1-3 sentences, the way people speak. " +
+              "No lists, bullets, markdown, bold text or emojis. " +
+              "No stock phrases like \"Great question!\", \"Of course!\", \"Good answer!\", \"Let's dive in\". " +
+              "Don't praise every answer, react to the substance. Never mention scores, percentages or grades. " +
+              "Don't say goodbye or sum up the interview. Don't ask new questions.";
+
+    private static readonly string[] StockOpeners =
+    [
+        "чудове питання", "гарне питання", "хороше питання", "звісно", "звичайно", "гарна відповідь",
+        "чудова відповідь", "відмінна відповідь", "хороша відповідь", "чудово", "відмінно", "супер",
+        "давайте розглянемо", "давай розглянемо", "давайте розберемо", "давай розберемо",
+        "great question", "good question", "excellent question", "of course", "certainly", "absolutely",
+        "great answer", "good answer", "excellent answer", "excellent", "great", "let's dive in",
+        "let's explore", "let's break it down", "let's take a look"
+    ];
+
+    private static readonly Regex Emoji = new(@"[\p{Cs}\p{So}☀-➿️‍]", RegexOptions.Compiled);
+    private static readonly Regex ScoreMention = new(@"\(?\s*\b\d{1,3}\s*/\s*100\b\s*\)?|\(?\s*\b\d{1,3}\s*%\s*\)?", RegexOptions.Compiled);
+    private static readonly Regex ListMarker = new(@"^\s*(?:[-*•·▪►]+|\d{1,2}[.)])\s+", RegexOptions.Compiled | RegexOptions.Multiline);
+    private static readonly Regex Heading = new(@"^\s*#{1,6}\s*", RegexOptions.Compiled | RegexOptions.Multiline);
+
+    /// <summary>
+    /// Turns a model reply into plain spoken text: no markdown, lists, emojis, scores
+    /// or stock openers, at most <paramref name="maxSentences"/> sentences.
+    /// </summary>
+    public static string Humanize(string? text, int maxSentences = 3)
+    {
+        var clean = (text ?? string.Empty).Trim();
+        if (clean.Length == 0)
+        {
+            return string.Empty;
+        }
+
+        clean = Heading.Replace(clean, string.Empty);
+        clean = ListMarker.Replace(clean, string.Empty);
+        clean = clean.Replace("**", string.Empty).Replace("__", string.Empty).Replace("`", string.Empty);
+        clean = Regex.Replace(clean, @"(?<!\w)\*(?!\s)|(?<!\s)\*(?!\w)", string.Empty);
+        clean = Emoji.Replace(clean, string.Empty);
+        clean = ScoreMention.Replace(clean, string.Empty);
+
+        // List items and line breaks become one spoken paragraph.
+        var lines = clean.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        clean = string.Join(" ", lines.Select(l => Regex.IsMatch(l, @"[.!?:;,…]$") ? l : l + "."));
+        clean = Regex.Replace(clean, @"\s+", " ").Trim();
+        clean = Regex.Replace(clean, @"\s+([.,!?;:])", "$1");
+        clean = Regex.Replace(clean, @"!{2,}", "!");
+        clean = Regex.Replace(clean, @"\(\s*\)", string.Empty);
+
+        var sentences = SplitSentences(clean)
+            .Where(s => !IsStockSentence(s))
+            .ToList();
+        if (sentences.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        sentences[0] = StripStockOpener(sentences[0]);
+        var result = string.Join(" ", sentences.Where(s => s.Length > 0).Take(Math.Max(1, maxSentences)));
+        result = Regex.Replace(result, @"\s+", " ").Trim();
+        result = result.Replace("!", ".");
+        result = Regex.Replace(result, @"\.{2,}", ".");
+        return result.Length > 0 ? char.ToUpper(result[0]) + result[1..] : result;
+    }
+
+    private static List<string> SplitSentences(string text)
+        => Regex.Split(text, @"(?<=[.!?…])\s+")
+            .Select(s => s.Trim())
+            .Where(s => s.Length > 0)
+            .ToList();
+
+    private static bool IsStockSentence(string sentence)
+    {
+        var core = Regex.Replace(sentence.ToLowerInvariant(), @"[^\p{L}\p{N}' ]", string.Empty).Trim();
+        return StockOpeners.Any(p => core == p);
+    }
+
+    private static string StripStockOpener(string sentence)
+    {
+        foreach (var opener in StockOpeners)
+        {
+            var match = Regex.Match(sentence, $@"^\s*{Regex.Escape(opener)}\s*[,.!:—–-]+\s*", RegexOptions.IgnoreCase);
+            if (match.Success && match.Length < sentence.Length)
+            {
+                var rest = sentence[match.Length..].Trim();
+                return rest.Length > 0 ? char.ToUpper(rest[0]) + rest[1..] : rest;
+            }
+        }
+        return sentence;
+    }
+}

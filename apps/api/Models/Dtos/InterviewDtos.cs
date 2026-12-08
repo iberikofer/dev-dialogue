@@ -23,7 +23,8 @@ public record CreateInterviewResponseDto(
     string FirstQuestion,
     [property: JsonPropertyName("emotion")] string Emotion = "smile",
     [property: JsonPropertyName("actionsSequence")] List<string>? ActionsSequence = null,
-    [property: JsonPropertyName("uiCommands")] List<AvatarUiCommandDto>? UiCommands = null
+    [property: JsonPropertyName("uiCommands")] List<AvatarUiCommandDto>? UiCommands = null,
+    [property: JsonPropertyName("totalQuestions")] int? TotalQuestions = null
 );
 
 public record VisualContextDto(
@@ -66,14 +67,18 @@ public record SendMessageResponseDto(
     [property: JsonPropertyName("suggestedActions")] List<string>? SuggestedActions = null,
     [property: JsonPropertyName("emotion")] string Emotion = "neutral",
     [property: JsonPropertyName("actionsSequence")] List<string>? ActionsSequence = null,
-    [property: JsonPropertyName("uiCommands")] List<AvatarUiCommandDto>? UiCommands = null
+    [property: JsonPropertyName("uiCommands")] List<AvatarUiCommandDto>? UiCommands = null,
+    [property: JsonPropertyName("questionNumber")] int? QuestionNumber = null,
+    [property: JsonPropertyName("totalQuestions")] int? TotalQuestions = null,
+    [property: JsonPropertyName("answeredQuestions")] int? AnsweredQuestions = null
 );
 
 public record InterviewMessageDto(
     [property: JsonPropertyName("role")] string Role,
     [property: JsonPropertyName("content")] string Content,
     [property: JsonPropertyName("timestamp")] DateTime Timestamp,
-    [property: JsonPropertyName("criteria")] Dictionary<string, int>? Criteria = null
+    [property: JsonPropertyName("criteria")] Dictionary<string, int>? Criteria = null,
+    [property: JsonPropertyName("kind"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Kind = null
 );
 
 public record QuestionScoreDto(
@@ -138,7 +143,8 @@ public record InterviewSummaryDto(
     int? Score,
     int QuestionCount,
     DateTime CreatedAt,
-    DateTime UpdatedAt
+    DateTime UpdatedAt,
+    bool AdaptiveMode = false
 );
 
 public record InterviewDetailDto(
@@ -154,7 +160,13 @@ public record InterviewDetailDto(
     List<InterviewMessageDto> Transcript,
     InterviewFeedbackDto? Feedback,
     DateTime CreatedAt,
-    DateTime UpdatedAt
+    DateTime UpdatedAt,
+    bool AdaptiveMode = false,
+    int? QuestionNumber = null,
+    int? TotalQuestions = null,
+    int? AnsweredQuestions = null,
+    bool AwaitingNextAction = false,
+    List<string>? SuggestedActions = null
 );
 
 public record DashboardStatsDto(

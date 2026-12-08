@@ -13,11 +13,16 @@ public sealed record AiTurnOutcome(
     bool AdvancesQuestion = true,
     string Emotion = "neutral",
     List<string>? ActionsSequence = null,
-    List<AvatarUiCommandDto>? UiCommands = null
+    List<AvatarUiCommandDto>? UiCommands = null,
+    string? Kind = null,
+    string? FollowUpQuestion = null
 );
 
 public interface IAiService
 {
+    /// <summary>Kind of the first transcript message, or null when the service does not tag messages.</summary>
+    string? FirstMessageKind => null;
+
     Task<string> GenerateFirstQuestionAsync(CreateInterviewDto dto, string? topicHint, CancellationToken cancellationToken = default);
     Task<string> GenerateNextResponseAsync(Interview interview, List<InterviewMessageDto> transcript, CancellationToken cancellationToken = default);
     Task<InterviewFeedbackDto> GenerateFeedbackAsync(Interview interview, List<InterviewMessageDto> transcript, CancellationToken cancellationToken = default);
