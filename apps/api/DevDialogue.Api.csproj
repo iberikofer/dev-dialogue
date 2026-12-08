@@ -5,7 +5,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UserSecretsId>6c5cf637-c9da-45f7-bb48-ee3dc1f90d10</UserSecretsId>
-    <DefaultItemExcludes>$(DefaultItemExcludes);Data\*.db;Data\*.db-shm;Data\*.db-wal;Data\*.db-journal;Data\*.key</DefaultItemExcludes>
+    <DefaultItemExcludes>$(DefaultItemExcludes);Data\*.db;Data\*.db-shm;Data\*.db-wal;Data\*.db-journal;Data\*.key;tests\**</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>

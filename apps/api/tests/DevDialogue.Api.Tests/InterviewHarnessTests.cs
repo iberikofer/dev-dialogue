@@ -1,0 +1,180 @@
+using DevDialogue.Api.Models.Dtos;
+using DevDialogue.Api.Services.AI;
+using Microsoft.Extensions.Configuration;
+using K = DevDialogue.Api.Services.AI.InterviewHarness.Kinds;
+
+namespace DevDialogue.Api.Tests;
+
+public class InterviewHarnessTests
+{
+    private static InterviewMessageDto A(string kind, int? total = null) =>
+        new("assistant", kind, DateTime.UtcNow,
+            total.HasValue ? new Dictionary<string, int> { ["total"] = total.Value } : null, kind);
+
+    private static InterviewMessageDto U(string text = "answer") => new("user", text, DateTime.UtcNow);
+
+    [Fact]
+    public void TechnicalQuestions_DefaultsToFive_AndReadsConfig()
+    {
+        Assert.Equal(5, InterviewHarness.TechnicalQuestions(null));
+
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Interview:TechnicalQuestions"] = "7" })
+            .Build();
+        Assert.Equal(7, InterviewHarness.TechnicalQuestions(config));
+    }
+
+    [Fact]
+    public void ReadProgress_IntroIsNotCountedAsQuestion()
+    {
+        var transcript = new List<InterviewMessageDto>
+        {
+            A(K.Intro), U(), A(K.IntroReaction), A(K.Question)
+        };
+
+        var progress = InterviewHarness.ReadProgress(transcript);
+
+        Assert.True(progress.IntroDone);
+        Assert.Equal(1, progress.QuestionsAsked);
+        Assert.Equal(0, progress.QuestionsAnswered);
+        Assert.False(progress.AwaitingFollowUp);
+    }
+
+    [Fact]
+    public void ReadProgress_RetryDoesNotCountAsAnswer()
+    {
+        var transcript = new List<InterviewMessageDto>
+        {
+            A(K.Intro), U(), A(K.IntroReaction), A(K.Question), U("asdf"), A(K.Retry)
+        };
+
+        var progress = InterviewHarness.ReadProgress(transcript);
+
+        Assert.Equal(0, progress.QuestionsAnswered);
+        Assert.False(progress.AwaitingFollowUp);
+    }
+
+    [Fact]
+    public void FollowUpActions_OfferNextQuestionUntilLimit_ThenFinish()
+    {
+        var afterFirst = new List<InterviewMessageDto>
+        {
+            A(K.Intro), U(), A(K.IntroReaction), A(K.Question), U(), A(K.Evaluation, 70)
+        };
+        Assert.Equal(
+            ["explain_reference", "explain_answer", "next_question"],
+            InterviewHarness.FollowUpActions(InterviewHarness.ReadProgress(afterFirst), 5));
+
+        Assert.Equal(
+            ["explain_reference", "explain_answer", "finish"],
+            InterviewHarness.FollowUpActions(InterviewHarness.ReadProgress(afterFirst), 1));
+    }
+
+    [Fact]
+    public void FollowUpActions_HideButtonsAlreadyUsed()
+    {
+        var transcript = new List<InterviewMessageDto>
+        {
+            A(K.Question), U(), A(K.Evaluation, 70), A(K.Reference)
+        };
+
+        var actions = InterviewHarness.FollowUpActions(InterviewHarness.ReadProgress(transcript), 5);
+
+        Assert.Equal(["explain_answer", "next_question"], actions);
+    }
+
+    [Fact]
+    public void NextQuestionLevel_WithoutAdaptiveMode_StaysOnChosenLevel()
+    {
+        Assert.Equal("junior", InterviewHarness.NextQuestionLevel("junior", [95, 95, 95], adaptive: false));
+    }
+
+    [Fact]
+    public void NextQuestionLevel_InAdaptiveMode_FollowsScores()
+    {
+        Assert.Equal("junior", InterviewHarness.NextQuestionLevel("junior", [], adaptive: true));
+        Assert.Equal("middle", InterviewHarness.NextQuestionLevel("junior", [85], adaptive: true));
+        Assert.Equal("senior", InterviewHarness.NextQuestionLevel("junior", [85, 90, 95], adaptive: true));
+        Assert.Equal("junior", InterviewHarness.NextQuestionLevel("middle", [20], adaptive: true));
+        Assert.Equal("middle", InterviewHarness.NextQuestionLevel("middle", [60], adaptive: true));
+    }
+
+    [Fact]
+    public void Calibrate_WrongVerdict_CapsScores()
+    {
+        var result = InterviewHarness.Calibrate("wrong", new(80, 80, 80, 80), "junior",
+            "This is a long enough answer with plenty of words to avoid the short answer cap here.");
+
+        Assert.True(result.Accuracy <= 25);
+        Assert.True(result.Completeness <= 35);
+    }
+
+    [Fact]
+    public void Calibrate_ShortAnswer_CannotBeComplete()
+    {
+        var result = InterviewHarness.Calibrate("solid", new(90, 90, 90, 90), "junior", "useEffect runs after render");
+
+        Assert.True(result.Completeness <= 30);
+    }
+
+    [Fact]
+    public void Calibrate_SeniorNeedsMoreDepthThanJunior()
+    {
+        var answer = string.Join(' ', Enumerable.Repeat("word", 30));
+        var junior = InterviewHarness.Calibrate("solid", new(90, 90, 90, 90), "junior", answer);
+        var senior = InterviewHarness.Calibrate("solid", new(90, 90, 90, 90), "senior", answer);
+
+        Assert.Equal(90, junior.Completeness);
+        Assert.True(senior.Completeness <= 70);
+    }
+
+    [Fact]
+    public void Calibrate_NonsenseIsZero()
+    {
+        Assert.Equal(new InterviewHarness.CriteriaScores(0, 0, 0, 0),
+            InterviewHarness.Calibrate("nonsense", new(50, 50, 50, 50), "junior", "whatever"));
+    }
+
+    [Fact]
+    public void Humanize_RemovesMarkdownListsEmojiAndScores()
+    {
+        var raw = "**Чудове питання!** 😊\n- Точність (45%): 80/100\n- Ти правильно назвав cleanup.\nАле бракує масиву залежностей.";
+
+        var text = InterviewHarness.Humanize(raw);
+
+        Assert.DoesNotContain("**", text);
+        Assert.DoesNotContain("😊", text);
+        Assert.DoesNotContain("/100", text);
+        Assert.DoesNotContain("%", text);
+        Assert.DoesNotContain("Чудове питання", text);
+        Assert.DoesNotContain("\n", text);
+        Assert.DoesNotContain("- ", text);
+        Assert.Contains("cleanup", text);
+    }
+
+    [Fact]
+    public void Humanize_DropsStockOpenerButKeepsTheRest()
+    {
+        Assert.Equal("Тут бракує прикладу.", InterviewHarness.Humanize("Звісно, тут бракує прикладу."));
+        Assert.Equal("You missed the cleanup.", InterviewHarness.Humanize("Great question! You missed the cleanup."));
+    }
+
+    [Fact]
+    public void Humanize_KeepsAtMostThreeSentences()
+    {
+        var text = InterviewHarness.Humanize("Перше. Друге. Третє. Четверте. П'яте.");
+
+        Assert.Equal("Перше. Друге. Третє.", text);
+    }
+
+    [Fact]
+    public void FindQuestionIndexBefore_SkipsRetries()
+    {
+        var transcript = new List<InterviewMessageDto>
+        {
+            A(K.Intro), U(), A(K.IntroReaction), A(K.Question), U("x"), A(K.Retry), U("real answer")
+        };
+
+        Assert.Equal(3, InterviewHarness.FindQuestionIndexBefore(transcript, 6));
+    }
+}

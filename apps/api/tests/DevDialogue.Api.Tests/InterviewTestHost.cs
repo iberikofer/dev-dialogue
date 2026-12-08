@@ -1,0 +1,188 @@
+using System.Net;
+using System.Security.Claims;
+using System.Text;
+using System.Text.Json;
+using DevDialogue.Api.Controllers;
+using DevDialogue.Api.Data;
+using DevDialogue.Api.Models.Dtos;
+using DevDialogue.Api.Services.AI;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace DevDialogue.Api.Tests;
+
+/// <summary>
+/// Answers Ollama chat calls without a model. Which answer it gives depends on the
+/// system prompt: scoring, greeting, report summary or a plain reply.
+/// </summary>
+public sealed class FakeOllamaHandler : HttpMessageHandler
+{
+    public int EvaluationScore { get; set; } = 90;
+    public string EvaluationVerdict { get; set; } = "solid";
+    public string Reply { get; set; } = "Так, по суті правильно. Але я ще чекав почути про очищення ефекту.";
+    public List<string> SystemPrompts { get; } = new();
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        var body = await request.Content!.ReadAsStringAsync(cancellationToken);
+        using var doc = JsonDocument.Parse(body);
+        var system = doc.RootElement.GetProperty("messages")[0].GetProperty("content").GetString() ?? string.Empty;
+        SystemPrompts.Add(system);
+
+        string content;
+        if (system.Contains("verdict", StringComparison.Ordinal))
+        {
+            var s = EvaluationScore;
+            content = JsonSerializer.Serialize(new { verdict = EvaluationVerdict, accuracy = s, completeness = s, terminology = s, clarity = s });
+        }
+        else if (system.Contains("\"summary\"", StringComparison.Ordinal))
+        {
+            content = JsonSerializer.Serialize(new { summary = "Загалом впевнено, але є прогалини в деталях." });
+        }
+        else if (system.Contains("Привітайся", StringComparison.Ordinal) || system.Contains("Greet in one", StringComparison.Ordinal))
+        {
+            content = JsonSerializer.Serialize(new { reply = "Привіт, я Владислав. Розкажи коротко про себе і свій стек?" });
+        }
+        else
+        {
+            content = JsonSerializer.Serialize(new { reply = Reply, emotion = "thinking" });
+        }
+
+        var envelope = JsonSerializer.Serialize(new { message = new { role = "assistant", content } });
+        return new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(envelope, Encoding.UTF8, "application/json")
+        };
+    }
+}
+
+/// <summary>Interview API with an in-memory database and a fake Ollama.</summary>
+public sealed class InterviewTestHost : IDisposable
+{
+    public FakeOllamaHandler Ollama { get; } = new();
+    public Guid UserId { get; } = Guid.NewGuid();
+    public UserProfileService Profile { get; }
+    public IServiceProvider Services { get; }
+
+    private readonly string _profilePath;
+    private readonly IConfiguration _config;
+    private readonly OllamaAiService _ai;
+
+    public InterviewTestHost(int technicalQuestions = 5)
+    {
+        _config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["AI:Provider"] = "Ollama",
+                ["AI:OllamaUrl"] = "http://fake-ollama",
+                ["AI:OllamaModel"] = "fake",
+                ["Interview:TechnicalQuestions"] = technicalQuestions.ToString()
+            })
+            .Build();
+
+        var dbName = "interviews-" + Guid.NewGuid();
+        var services = new ServiceCollection();
+        services.AddDbContext<AppDbContext>(o => o.UseInMemoryDatabase(dbName));
+        Services = services.BuildServiceProvider();
+
+        using (var scope = Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.QuestionsBank.AddRange(QuestionBankSelector.BuildDefaultSeedQuestions());
+            db.SaveChanges();
+        }
+
+        var mode = new AiRuntimeModeState(_config);
+        _profilePath = Path.Combine(Path.GetTempPath(), $"dd-profile-{Guid.NewGuid()}.json");
+        Profile = new UserProfileService(mode, _config, NullLogger<UserProfileService>.Instance, _profilePath);
+        _ai = new OllamaAiService(
+            new HttpClient(Ollama),
+            _config,
+            Services.GetRequiredService<IServiceScopeFactory>(),
+            NullLogger<OllamaAiService>.Instance,
+            mode,
+            Profile);
+    }
+
+    public void EnableAdaptiveProfile(List<string> known, List<string> unknown, string level = "junior")
+    {
+        Profile.SaveManualProfile(new DevDialogue.Api.Services.AI.UserProfileDto(
+            HasProfile: true, AdaptiveMode: false, RawParagraph: "test", TargetRole: "Frontend Developer",
+            Direction: "frontend", Level: level, KnownSkills: known, UnknownSkills: unknown,
+            ExperienceSummary: "1 year", EditedSummary: "test", UpdatedAtUtc: string.Empty));
+        Profile.SetAdaptiveMode(true);
+    }
+
+    /// <summary>Runs an action against a fresh controller and database context, like one HTTP request.</summary>
+    public async Task<T> Call<T>(Func<InterviewsController, Task<ActionResult<T>>> action)
+    {
+        using var scope = Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var controller = new InterviewsController(
+            db, _ai, null, null, new VisualSessionAggregator(), _config,
+            NullLogger<InterviewsController>.Instance, Profile)
+        {
+            ControllerContext = new ControllerContext
+            {
+                HttpContext = new DefaultHttpContext
+                {
+                    User = new ClaimsPrincipal(new ClaimsIdentity(
+                        [new Claim(ClaimTypes.NameIdentifier, UserId.ToString()), new Claim(ClaimTypes.Email, "test@example.com")],
+                        "test"))
+                }
+            }
+        };
+
+        var result = await action(controller);
+        var value = result.Value ?? (T?)(result.Result as ObjectResult)?.Value;
+        Assert.NotNull(value);
+        return value!;
+    }
+
+    public Task<CreateInterviewResponseDto> Start(string direction = "frontend", string level = "junior", string language = "uk")
+        => Call<CreateInterviewResponseDto>(c => c.CreateInterview(new CreateInterviewDto(direction, level, language)));
+
+    public Task<SendMessageResponseDto> Answer(Guid id, string text)
+        => Call<SendMessageResponseDto>(c => c.SendMessage(id, new SendMessageDto(text)));
+
+    public Task<SendMessageResponseDto> Act(Guid id, string action)
+        => Call<SendMessageResponseDto>(c => c.SendMessage(id, new SendMessageDto(action, action)));
+
+    public Task<InterviewDetailDto> Detail(Guid id)
+        => Call<InterviewDetailDto>(c => c.GetInterview(id));
+
+    public Task<CompleteInterviewResponseDto> Complete(Guid id)
+        => Call<CompleteInterviewResponseDto>(c => c.CompleteInterview(id));
+
+    public Task<DashboardStatsDto> Stats()
+        => Call<DashboardStatsDto>(c => c.GetStats());
+
+    /// <summary>Reference answer of a question from the seeded bank, used as a strong answer.</summary>
+    public async Task<string> ReferenceFor(string questionText)
+    {
+        using var scope = Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var row = await db.QuestionsBank.FirstOrDefaultAsync(q => questionText.Contains(q.QuestionText));
+        return row?.ExpectedAnswer ?? "Детальна відповідь з механізмом, прикладом і компромісами для цього питання.";
+    }
+
+    public async Task<string?> LevelOf(string questionText)
+    {
+        using var scope = Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var row = await db.QuestionsBank.FirstOrDefaultAsync(q => questionText.Contains(q.QuestionText));
+        return row?.Level;
+    }
+
+    public void Dispose()
+    {
+        if (File.Exists(_profilePath))
+        {
+            File.Delete(_profilePath);
+        }
+    }
+}

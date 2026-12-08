@@ -1,0 +1,265 @@
+using DevDialogue.Api.Data;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace DevDialogue.Api.Tests;
+
+public class InterviewFlowTests
+{
+    private const string Intro = "Я фронтенд-розробник, рік працюю з React і TypeScript, шукаю позицію джуніора.";
+
+    /// <summary>Intro, then answers every question with its reference answer until the finish button shows up.</summary>
+    private static async Task<(Guid Id, List<string> Questions, List<SendMessageResponseDtoView> Replies)> RunFullSession(
+        InterviewTestHost host, int total = 5, string language = "uk")
+    {
+        var start = await host.Start(language: language);
+        var questions = new List<string>();
+        var replies = new List<SendMessageResponseDtoView>();
+
+        var afterIntro = await host.Answer(start.InterviewId, Intro);
+        var question = afterIntro.Message.Split("\n\n").Last();
+        questions.Add(question);
+
+        for (var i = 0; i < total; i++)
+        {
+            var evaluation = await host.Answer(start.InterviewId, await host.ReferenceFor(question));
+            replies.Add(new(evaluation.Message, evaluation.SuggestedActions ?? [], evaluation.QuestionNumber, evaluation.AnsweredQuestions));
+            if (i < total - 1)
+            {
+                var next = await host.Act(start.InterviewId, "next_question");
+                question = next.Message;
+                questions.Add(question);
+            }
+        }
+        return (start.InterviewId, questions, replies);
+    }
+
+    public sealed record SendMessageResponseDtoView(string Message, List<string> Actions, int? QuestionNumber, int? Answered);
+
+    [Fact]
+    public async Task Start_GreetsAndAsksAboutTheCandidate()
+    {
+        using var host = new InterviewTestHost();
+
+        var start = await host.Start();
+
+        Assert.Equal(5, start.TotalQuestions);
+        Assert.Contains("?", start.FirstQuestion);
+        var detail = await host.Detail(start.InterviewId);
+        Assert.Equal(0, detail.QuestionNumber);
+        Assert.Equal(0, detail.QuestionCount);
+    }
+
+    [Fact]
+    public async Task Intro_IsNotScored_AndLeadsStraightToTheFirstQuestion()
+    {
+        using var host = new InterviewTestHost();
+        var start = await host.Start();
+
+        var reply = await host.Answer(start.InterviewId, Intro);
+
+        Assert.Null(reply.LastScore);
+        Assert.False(reply.AwaitingNextAction);
+        Assert.Equal(1, reply.QuestionNumber);
+        Assert.Equal(0, reply.AnsweredQuestions);
+        Assert.Contains("\n\n", reply.Message); // short reaction, then the question
+    }
+
+    [Fact]
+    public async Task Session_AsksExactlyTheConfiguredNumberOfQuestions_ThenOffersFinish()
+    {
+        using var host = new InterviewTestHost();
+
+        var (id, questions, replies) = await RunFullSession(host);
+
+        Assert.Equal(5, questions.Distinct().Count());
+        Assert.All(replies.Take(4), r => Assert.Contains("next_question", r.Actions));
+        Assert.Contains("finish", replies[^1].Actions);
+        Assert.DoesNotContain("next_question", replies[^1].Actions);
+        Assert.Equal(5, replies[^1].Answered);
+
+        // No sixth question, and no closing speech: the request changes nothing.
+        var extra = await host.Act(id, "next_question");
+        Assert.Equal(string.Empty, extra.Message);
+        Assert.Contains("finish", extra.SuggestedActions!);
+    }
+
+    [Fact]
+    public async Task Replies_SoundHuman_WithoutMarkdownListsOrScores()
+    {
+        using var host = new InterviewTestHost();
+        host.Ollama.Reply = "**Чудове питання!** 😊\n- Точність (45%): 80/100\n- Ти правильно назвав cleanup.\nАле бракує масиву залежностей. Ще. Ще. Ще.";
+        var start = await host.Start();
+        var afterIntro = await host.Answer(start.InterviewId, Intro);
+        var question = afterIntro.Message.Split("\n\n").Last();
+
+        var evaluation = await host.Answer(start.InterviewId, await host.ReferenceFor(question));
+        var explanation = await host.Act(start.InterviewId, "explain_answer");
+        var reference = await host.Act(start.InterviewId, "explain_reference");
+
+        foreach (var text in new[] { evaluation.Message, explanation.Message, reference.Message })
+        {
+            Assert.DoesNotContain("**", text);
+            Assert.DoesNotContain("/100", text);
+            Assert.DoesNotContain("%", text);
+            Assert.DoesNotContain("•", text);
+            Assert.DoesNotContain("Чудове питання", text);
+            Assert.DoesNotContain("\n", text);
+        }
+
+        // The numbers go to the interface instead.
+        Assert.NotNull(explanation.CriteriaBreakdown);
+        Assert.Equal(4, explanation.CriteriaBreakdown!.Count);
+        Assert.NotNull(explanation.LastScore);
+    }
+
+    [Fact]
+    public async Task Gibberish_AsksAgain_WithoutCountingAnAnswer()
+    {
+        using var host = new InterviewTestHost();
+        var start = await host.Start();
+        await host.Answer(start.InterviewId, Intro);
+
+        var retry = await host.Answer(start.InterviewId, "asdfgh qwerty zxcvb");
+
+        Assert.False(retry.AwaitingNextAction);
+        Assert.Equal(0, retry.AnsweredQuestions);
+        Assert.Equal(1, retry.QuestionNumber);
+        Assert.DoesNotContain("/100", retry.Message);
+    }
+
+    [Fact]
+    public async Task Complete_SavesScoreFromTechnicalAnswersOnly_AndCountsInStats()
+    {
+        using var host = new InterviewTestHost();
+        host.Ollama.EvaluationScore = 90;
+        var (id, _, _) = await RunFullSession(host);
+
+        var result = await host.Complete(id);
+
+        Assert.Equal(5, result.Feedback.QuestionScores.Count); // the intro is not in the report
+        Assert.Equal((int)Math.Round(result.Feedback.QuestionScores.Average(q => q.Score)), result.Score);
+        Assert.NotEmpty(result.Feedback.Strengths);
+
+        using (var scope = host.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var saved = await db.Interviews.SingleAsync(i => i.Id == id);
+            Assert.Equal("completed", saved.Status);
+            Assert.Equal(result.Score, saved.Score);
+            Assert.False(string.IsNullOrWhiteSpace(saved.Feedback));
+        }
+
+        var stats = await host.Stats();
+        Assert.Equal(1, stats.TotalInterviews);
+        Assert.Equal(result.Score, stats.AverageScore);
+
+        var detail = await host.Detail(id);
+        Assert.Equal("completed", detail.Status);
+        Assert.Equal(5, detail.Feedback!.QuestionScores.Count);
+    }
+
+    [Fact]
+    public async Task Complete_IsStricterForWrongAnswers()
+    {
+        using var strong = new InterviewTestHost();
+        strong.Ollama.EvaluationScore = 90;
+        var strongResult = await strong.Complete((await RunFullSession(strong)).Id);
+
+        using var weak = new InterviewTestHost();
+        weak.Ollama.EvaluationVerdict = "wrong";
+        weak.Ollama.EvaluationScore = 90; // the model is too generous; calibration caps it
+        var weakResult = await weak.Complete((await RunFullSession(weak)).Id);
+
+        Assert.True(strongResult.Score >= 75, $"strong score {strongResult.Score}");
+        Assert.True(weakResult.Score <= 40, $"weak score {weakResult.Score}");
+    }
+
+    [Fact]
+    public async Task Complete_WithoutAnyAnswer_IsAbandoned_AndStaysOutOfStats()
+    {
+        using var host = new InterviewTestHost();
+        var start = await host.Start();
+        await host.Answer(start.InterviewId, Intro);
+
+        await host.Complete(start.InterviewId);
+
+        var detail = await host.Detail(start.InterviewId);
+        Assert.Equal("abandoned", detail.Status);
+        Assert.Null(detail.Score);
+        Assert.Equal(0, (await host.Stats()).TotalInterviews);
+    }
+
+    [Fact]
+    public async Task ReopenedInterview_RestoresProgressAndButtons()
+    {
+        using var host = new InterviewTestHost();
+        var start = await host.Start();
+        var afterIntro = await host.Answer(start.InterviewId, Intro);
+        await host.Answer(start.InterviewId, await host.ReferenceFor(afterIntro.Message.Split("\n\n").Last()));
+
+        var detail = await host.Detail(start.InterviewId);
+
+        Assert.True(detail.AwaitingNextAction);
+        Assert.Equal(["explain_reference", "explain_answer", "next_question"], detail.SuggestedActions);
+        Assert.Equal(1, detail.AnsweredQuestions);
+        Assert.Equal(5, detail.TotalQuestions);
+    }
+
+    [Fact]
+    public async Task EnglishInterview_GetsOnlyEnglishQuestions()
+    {
+        using var host = new InterviewTestHost();
+
+        var (_, questions, _) = await RunFullSession(host, language: "en");
+
+        Assert.All(questions, q => Assert.DoesNotMatch("[Ѐ-ӿ]", q));
+        Assert.Equal(5, questions.Distinct().Count());
+    }
+
+    [Fact]
+    public async Task AdaptiveOff_StoresFlagFalse_AndKeepsChosenLevel()
+    {
+        using var host = new InterviewTestHost();
+        host.Ollama.EvaluationScore = 95;
+
+        var (id, questions, _) = await RunFullSession(host);
+
+        Assert.False((await host.Detail(id)).AdaptiveMode);
+        Assert.Equal("junior", await host.LevelOf(questions[0]));
+        Assert.Equal("junior", await host.LevelOf(questions[1]));
+        Assert.DoesNotContain(host.Ollama.SystemPrompts, p => p.Contains("Адаптивний режим"));
+    }
+
+    [Fact]
+    public async Task AdaptiveOn_RaisesDifficultyAfterStrongAnswers_AndUsesProfile()
+    {
+        using var host = new InterviewTestHost();
+        host.EnableAdaptiveProfile(known: ["React"], unknown: []);
+        host.Ollama.EvaluationScore = 95;
+
+        var (id, questions, _) = await RunFullSession(host);
+
+        Assert.True((await host.Detail(id)).AdaptiveMode);
+        Assert.Equal("junior", await host.LevelOf(questions[0]));
+        Assert.Equal("middle", await host.LevelOf(questions[1]));
+        Assert.Equal("senior", await host.LevelOf(questions[2]));
+        Assert.Contains(host.Ollama.SystemPrompts, p => p.Contains("Адаптивний режим"));
+    }
+
+    [Fact]
+    public async Task AdaptiveOn_PrefersKnownStack_AndAvoidsUnknownStack()
+    {
+        using var known = new InterviewTestHost();
+        known.EnableAdaptiveProfile(known: ["useEffect"], unknown: []);
+        var knownStart = await known.Start();
+        var knownFirst = (await known.Answer(knownStart.InterviewId, Intro)).Message.Split("\n\n").Last();
+        Assert.Contains("useEffect", knownFirst);
+
+        using var unknown = new InterviewTestHost();
+        unknown.EnableAdaptiveProfile(known: [], unknown: ["useEffect"]);
+        var unknownStart = await unknown.Start();
+        var unknownFirst = (await unknown.Answer(unknownStart.InterviewId, Intro)).Message.Split("\n\n").Last();
+        Assert.DoesNotContain("useEffect", unknownFirst);
+    }
+}
