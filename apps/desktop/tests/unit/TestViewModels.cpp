@@ -179,34 +179,17 @@ TEST_F(ViewModelTest, DashboardShowsStatsAndHistoryFromTheApi) {
     EXPECT_EQ(cell(dashboard.interviews(), 0, InterviewListModel::DirectionRole).toStdString(), "qa");
 }
 
-TEST_F(ViewModelTest, DashboardFallsBackToSampleDataWhenTheApiFails) {
+TEST_F(ViewModelTest, DashboardShowsEmptyRealStateWhenTheApiFails) {
     serve([](const Request&) { return jsonResponse(500, {{"message", "boom"}}); });
 
     DashboardViewModel dashboard(interviewService);
     dashboard.refresh();
     ASSERT_TRUE(waitUntil([&]() { return !dashboard.loading(); }));
 
-    EXPECT_TRUE(dashboard.isDemoData());
-    EXPECT_EQ(dashboard.totalInterviews(), demo::dashboardStats().totalInterviews);
-    EXPECT_EQ(dashboard.averageScoreText().toStdString(), "82.5");
-    EXPECT_EQ(dashboard.interviewCount(), static_cast<int>(demo::interviews().size()));
-}
-
-TEST_F(ViewModelTest, DemoNumbersAreCountedFromTheDemoHistory) {
-    const std::vector<models::InterviewSummary> history = demo::interviews();
-    const models::UserDashboardStats stats = demo::dashboardStats();
-
-    EXPECT_EQ(stats.totalInterviews, static_cast<int>(history.size()));
-    double total = 0.0;
-    for (const models::InterviewSummary& item : history) {
-        total += item.score.value_or(0);
-    }
-    EXPECT_DOUBLE_EQ(stats.averageScore, total / static_cast<double>(history.size()));
-    EXPECT_EQ(stats.remainingToday, stats.dailyLimit - stats.dailyInterviewsCount);
-    // Every sample interview opens a report with the score shown in the history.
-    for (const models::InterviewSummary& item : history) {
-        EXPECT_EQ(demo::report(QString::fromStdString(item.id), "en").score, item.score.value_or(-1));
-    }
+    EXPECT_FALSE(dashboard.isDemoData());
+    EXPECT_EQ(dashboard.totalInterviews(), 0);
+    EXPECT_TRUE(dashboard.averageScoreText().isEmpty());
+    EXPECT_EQ(dashboard.interviewCount(), 0);
 }
 
 TEST_F(ViewModelTest, DashboardSkipsTheNetworkWhileTheBackendIsKnownToBeDown) {
@@ -216,9 +199,10 @@ TEST_F(ViewModelTest, DashboardSkipsTheNetworkWhileTheBackendIsKnownToBeDown) {
     dashboard.setBackendOnlineProbe([]() { return false; });
     dashboard.refresh();
 
-    // Sample data is applied synchronously and nothing is requested.
+    // Empty real state is applied synchronously and nothing is requested.
     EXPECT_FALSE(dashboard.loading());
-    EXPECT_TRUE(dashboard.isDemoData());
+    EXPECT_FALSE(dashboard.isDemoData());
+    EXPECT_EQ(dashboard.interviewCount(), 0);
     QCoreApplication::processEvents();
     EXPECT_TRUE(requests.isEmpty());
 }
@@ -293,48 +277,42 @@ TEST_F(ViewModelTest, SetupReportsARequestTheServerRejected) {
     EXPECT_EQ(navigation.currentViewIndex(), NavigationViewModel::Landing);
 }
 
-TEST_F(ViewModelTest, SetupStartsALocalDemoSessionWhenTheBackendIsUnreachable) {
+TEST_F(ViewModelTest, SetupReportsErrorWhenTheBackendIsUnreachable) {
     takeBackendDown();
 
     NavigationViewModel navigation;
     SetupViewModel setup(interviewService, &navigation);
-    QString startedId, startedQuestion;
-    bool startedOffline = false;
+    bool started = false;
     QObject::connect(&setup, &SetupViewModel::interviewStarted, &setup,
-                     [&](const QString& id, const QString&, const QString&, const QString&, const QString& question,
-                         bool offline) {
-                         startedId = id;
-                         startedQuestion = question;
-                         startedOffline = offline;
+                     [&](const QString&, const QString&, const QString&, const QString&, const QString&, bool) {
+                         started = true;
                      });
 
     setup.start();
-    ASSERT_TRUE(waitUntil([&]() { return !startedId.isEmpty(); }, 20000));
+    ASSERT_TRUE(waitUntil([&]() { return !setup.isBusy(); }, 20000));
 
-    EXPECT_TRUE(startedId.startsWith("session-"));
-    EXPECT_EQ(startedId.size(), 15);
-    EXPECT_TRUE(startedQuestion.isEmpty());
-    EXPECT_TRUE(startedOffline);
-    EXPECT_TRUE(setup.errorMessage().isEmpty());
-    EXPECT_EQ(navigation.currentViewIndex(), NavigationViewModel::ChatRoom);
+    EXPECT_FALSE(started);
+    EXPECT_FALSE(setup.errorMessage().isEmpty());
+    EXPECT_EQ(navigation.currentViewIndex(), NavigationViewModel::Landing);
 }
 
-TEST_F(ViewModelTest, SetupStartsLocallyAtOnceWhileTheBackendIsKnownToBeDown) {
+TEST_F(ViewModelTest, SetupReportsOfflineErrorWithoutNetworkCallWhenBackendDown) {
     serve([](const Request&) { return jsonResponse(200, nlohmann::json::object()); });
 
     NavigationViewModel navigation;
     SetupViewModel setup(interviewService, &navigation);
     setup.setBackendOnlineProbe([]() { return false; });
-    bool startedOffline = false;
+    bool started = false;
     QObject::connect(&setup, &SetupViewModel::interviewStarted, &setup,
-                     [&](const QString&, const QString&, const QString&, const QString&, const QString&,
-                         bool offline) { startedOffline = offline; });
+                     [&](const QString&, const QString&, const QString&, const QString&, const QString&, bool) {
+                         started = true;
+                     });
 
     setup.start();
 
-    // No spinner while a doomed request times out.
-    EXPECT_TRUE(startedOffline);
+    EXPECT_FALSE(started);
     EXPECT_FALSE(setup.isBusy());
+    EXPECT_FALSE(setup.errorMessage().isEmpty());
     QCoreApplication::processEvents();
     EXPECT_TRUE(requests.isEmpty());
 }
@@ -1259,6 +1237,16 @@ TEST_F(ViewModelTest, BackendStatusReportsLocalModelMissingAndReady) {
     EXPECT_EQ(status.modelDownloadProgress(), 100);
 }
 
+TEST_F(ViewModelTest, RemoteVersionComparisonDetectsOnlyNewerVersions) {
+    EXPECT_TRUE(BackendStatusViewModel::isRemoteVersionNewer("1.0.22", "1.0.0"));
+    EXPECT_TRUE(BackendStatusViewModel::isRemoteVersionNewer("v1.0.23", "1.0.22"));
+    EXPECT_TRUE(BackendStatusViewModel::isRemoteVersionNewer("1.1.0", "1.0.99"));
+    EXPECT_TRUE(BackendStatusViewModel::isRemoteVersionNewer("2.0.0", "1.9.9"));
+    EXPECT_FALSE(BackendStatusViewModel::isRemoteVersionNewer("1.0.22", "1.0.22"));
+    EXPECT_FALSE(BackendStatusViewModel::isRemoteVersionNewer("1.0.21", "1.0.22"));
+    EXPECT_FALSE(BackendStatusViewModel::isRemoteVersionNewer("", "1.0.22"));
+}
+
 // ===========================================================================
 // SettingsViewModel
 // ===========================================================================
@@ -1266,10 +1254,25 @@ TEST_F(ViewModelTest, BackendStatusReportsLocalModelMissingAndReady) {
 TEST_F(ViewModelTest, AccountIsEmptyWithoutASignedInUser) {
     SettingsViewModel account(authService);
 
+    EXPECT_TRUE(account.isGuest());
     EXPECT_TRUE(account.displayName().isEmpty());
     EXPECT_TRUE(account.email().isEmpty());
     EXPECT_EQ(account.role().toStdString(), "user");
     EXPECT_FALSE(account.isDemoAccount());
+    EXPECT_FALSE(config->onlineMode());
+    EXPECT_FALSE(config->authEnabled());
+    EXPECT_FALSE(config->registrationEnabled());
+    EXPECT_FALSE(config->googleAuthEnabled());
+
+    // UI language and AI model language are independent.
+    account.setUiLanguage(QStringLiteral("en"));
+    account.setModelLanguage(QStringLiteral("uk"));
+    EXPECT_EQ(account.uiLanguage().toStdString(), "en");
+    EXPECT_EQ(account.modelLanguage().toStdString(), "uk");
+    account.setUiLanguage(QStringLiteral("uk"));
+    account.setModelLanguage(QStringLiteral("en"));
+    EXPECT_EQ(account.uiLanguage().toStdString(), "uk");
+    EXPECT_EQ(account.modelLanguage().toStdString(), "en");
 }
 
 TEST_F(ViewModelTest, AccountFollowsTheSignedInUser) {
@@ -1362,10 +1365,11 @@ TEST_F(ViewModelTest, ChatAvatarControlsEmitSignalsAndSyncState) {
     chat.setAvatarVolume(-0.2);
     EXPECT_DOUBLE_EQ(chat.avatarVolume(), 0.0);
 
-    chat.toggleAvatarMute();
     EXPECT_TRUE(chat.avatarMuted());
-    chat.setAvatarMuted(false);
+    chat.toggleAvatarMute();
     EXPECT_FALSE(chat.avatarMuted());
+    chat.setAvatarMuted(true);
+    EXPECT_TRUE(chat.avatarMuted());
 
     chat.setAvatarVoice("en-US-AvaNeural");
     EXPECT_EQ(chat.avatarVoice(), QString("en-US-AvaNeural"));
@@ -1455,4 +1459,36 @@ TEST_F(ViewModelTest, ChatAppliesBackendAvatarEmotionAndUiCommands) {
     EXPECT_EQ(spokenUi.size(), 2);
     EXPECT_TRUE(chat.glassesVisible());
     EXPECT_EQ(chat.avatarGender(), QString("Female"));
+}
+
+TEST_F(ViewModelTest, BackendHardwareRecommenderSelectsAppropriateModelTier) {
+    EXPECT_EQ(BackendStatusViewModel::recommendModelForSpecs(8, 0), QString("qwen2.5:1.5b"));
+    EXPECT_EQ(BackendStatusViewModel::recommendModelForSpecs(6, 2), QString("qwen2.5:1.5b"));
+    EXPECT_EQ(BackendStatusViewModel::recommendModelForSpecs(12, 0), QString("gemma3:4b"));
+    EXPECT_EQ(BackendStatusViewModel::recommendModelForSpecs(8, 4), QString("gemma3:4b"));
+    EXPECT_EQ(BackendStatusViewModel::recommendModelForSpecs(16, 4), QString("gemma3:4b"));
+    EXPECT_EQ(BackendStatusViewModel::recommendModelForSpecs(16, 8), QString("gemma4:e4b"));
+    EXPECT_EQ(BackendStatusViewModel::recommendModelForSpecs(24, 0), QString("gemma4:e4b"));
+}
+
+TEST_F(ViewModelTest, BackendStatusReadinessPercentTracksApiLlmAndStt) {
+    // API offline, nothing ready yet
+    EXPECT_EQ(BackendStatusViewModel::computeReadinessPercent(
+        false, true, false, false, 0, false, false, false, false, false, 0, false), 10);
+
+    // API online, LLM warming up, STT on disk but not initialized yet -> must NOT reach 100
+    const int warming = BackendStatusViewModel::computeReadinessPercent(
+        true, true, true, false, 100, false, true, true, false, false, 100, true);
+    EXPECT_GT(warming, 50);
+    EXPECT_LT(warming, 100);
+
+    // API online, LLM loaded in context, STT still initializing -> must NOT reach 100
+    const int sttInit = BackendStatusViewModel::computeReadinessPercent(
+        true, true, true, false, 100, true, false, true, false, false, 100, true);
+    EXPECT_GT(sttInit, 75);
+    EXPECT_LT(sttInit, 100);
+
+    // API online, LLM loaded in context, STT ready & initialized -> 100%
+    EXPECT_EQ(BackendStatusViewModel::computeReadinessPercent(
+        true, true, true, false, 100, true, false, true, true, false, 100, false), 100);
 }

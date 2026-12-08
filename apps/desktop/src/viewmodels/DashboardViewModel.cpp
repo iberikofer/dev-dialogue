@@ -4,8 +4,6 @@
 #include <optional>
 #include <variant>
 
-#include "viewmodels/DemoData.hpp"
-
 namespace devdialogue::viewmodels {
 
 namespace {
@@ -42,7 +40,7 @@ void DashboardViewModel::refresh() {
     setLoading(true);
 
     if (!m_interviewService || !backendLikelyOnline()) {
-        apply(demo::dashboardStats(), demo::interviews(), true);
+        apply(models::UserDashboardStats{}, {}, false);
         return;
     }
 
@@ -53,7 +51,7 @@ void DashboardViewModel::refresh() {
             return;
         }
         if (pending->failed || !pending->stats.has_value() || !pending->interviews.has_value()) {
-            self->apply(demo::dashboardStats(), demo::interviews(), true);
+            self->apply(models::UserDashboardStats{}, {}, false);
         } else {
             self->apply(*pending->stats, std::move(*pending->interviews), false);
         }

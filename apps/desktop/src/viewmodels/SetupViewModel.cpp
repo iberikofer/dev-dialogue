@@ -1,7 +1,6 @@
 #include "viewmodels/SetupViewModel.hpp"
 
 #include <QPointer>
-#include <QRandomGenerator>
 #include <variant>
 
 #include "viewmodels/ViewModelSupport.hpp"
@@ -10,19 +9,8 @@ namespace devdialogue::viewmodels {
 
 namespace {
 
-// Ids of local demo sessions, e.g. "session-k3x9p0a" (same shape as the web).
-QString makeOfflineSessionId() {
-    static const QString alphabet = QStringLiteral("abcdefghijklmnopqrstuvwxyz0123456789");
-    QString suffix;
-    for (int i = 0; i < 7; ++i) {
-        suffix.append(alphabet.at(QRandomGenerator::global()->bounded(static_cast<int>(alphabet.size()))));
-    }
-    return QStringLiteral("session-") + suffix;
-}
-
 // A request the server understood and refused (validation, daily limit,
-// permissions) is reported to the user; anything else falls back to a demo
-// session so the app stays usable without a backend.
+// permissions) is reported to the user.
 bool isRejectedByServer(const models::ApiError& error) {
     return !error.isNetworkDown && error.statusCode >= 400 && error.statusCode < 500
         && error.statusCode != 401 && error.statusCode != 404;
@@ -75,10 +63,8 @@ void SetupViewModel::start() {
         return;
     }
 
-    // With the backend known to be down, start locally at once instead of
-    // waiting for the request to time out.
     if (!m_interviewService || !backendLikelyOnline()) {
-        launch(makeOfflineSessionId(), QString(), true);
+        setErrorMessage(tr("Локальний сервер ще запускається або недоступний. Спробуйте за кілька секунд."));
         return;
     }
 
@@ -110,7 +96,10 @@ void SetupViewModel::start() {
                 }
                 return;
             }
-            self->launch(makeOfflineSessionId(), QString(), true);
+            const QString fallbackErr = QString::fromStdString(error.message).trimmed();
+            self->setErrorMessage(fallbackErr.isEmpty()
+                ? tr("Не вдалося створити сесію співбесіди. Перевірте локальний сервер.")
+                : fallbackErr);
         });
 }
 

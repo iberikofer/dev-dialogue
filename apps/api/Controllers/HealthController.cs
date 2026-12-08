@@ -81,6 +81,7 @@ public class HealthController : ControllerBase
         [FromServices] ParakeetSpeechToTextService sttService,
         CancellationToken cancellationToken)
     {
+        _ = modelManager.EnsureSttAutoReadyAsync();
         await modelManager.EnsureReadyForInterviewAsync(cancellationToken);
         var avatarStatus = await avatarSpeech.Ensure3DServersRunningAsync(forceRestart: false, cancellationToken);
         var baseStatus = await modelManager.GetStatusAsync(cancellationToken, autoStartOllama: true);
@@ -190,13 +191,73 @@ public class HealthController : ControllerBase
         });
     }
 
+    public sealed record LocalModelTargetRequestDto(string? Model = null);
+
     [HttpPost]
     [Route("/api/health/local-model/download")]
     public async Task<ActionResult<LocalModelStatusDto>> StartLocalModelDownload(
+        [FromBody] LocalModelTargetRequestDto? request,
         [FromServices] LocalModelManager modelManager,
         CancellationToken cancellationToken)
     {
-        var status = await modelManager.StartDownloadAsync(cancellationToken);
+        var status = await modelManager.StartDownloadAsync(cancellationToken, request?.Model);
         return Accepted(status);
+    }
+
+    [HttpPost]
+    [Route("/api/health/local-model/select")]
+    public async Task<ActionResult<LocalModelStatusDto>> SelectLocalModel(
+        [FromBody] LocalModelTargetRequestDto? request,
+        [FromServices] LocalModelManager modelManager,
+        [FromServices] AvatarSpeechService avatarSpeech,
+        [FromServices] ParakeetSpeechToTextService sttService,
+        CancellationToken cancellationToken)
+    {
+        var status = await modelManager.SelectModelAsync(request?.Model ?? string.Empty, cancellationToken);
+        var avatarStatus = avatarSpeech.Get3DServersStatus();
+        return Accepted(status with
+        {
+            AvatarServerReady = avatarStatus.Ready,
+            AvatarHttp8080Running = avatarStatus.Http8080Running,
+            AvatarTts8085Running = avatarStatus.Tts8085Running,
+            RhubarbAvailable = avatarStatus.RhubarbAvailable,
+            AvatarStatusText = avatarStatus.StatusText,
+            SttModelReady = sttService.IsModelAvailable,
+            SttModelInitialized = sttService.IsInitialized,
+            SttModelName = sttService.ModelName
+        });
+    }
+
+    [HttpPost]
+    [Route("/api/health/local-model/preload")]
+    public async Task<ActionResult<LocalModelStatusDto>> PreloadLocalModel(
+        [FromServices] LocalModelManager modelManager,
+        [FromServices] AvatarSpeechService avatarSpeech,
+        [FromServices] ParakeetSpeechToTextService sttService,
+        CancellationToken cancellationToken)
+    {
+        var status = await modelManager.StartPreloadAsync(cancellationToken);
+        var avatarStatus = avatarSpeech.Get3DServersStatus();
+        return Accepted(status with
+        {
+            AvatarServerReady = avatarStatus.Ready,
+            AvatarHttp8080Running = avatarStatus.Http8080Running,
+            AvatarTts8085Running = avatarStatus.Tts8085Running,
+            RhubarbAvailable = avatarStatus.RhubarbAvailable,
+            AvatarStatusText = avatarStatus.StatusText,
+            SttModelReady = sttService.IsModelAvailable,
+            SttModelInitialized = sttService.IsInitialized,
+            SttModelName = sttService.ModelName
+        });
+    }
+
+    [HttpPost]
+    [Route("/api/health/local-model/unload")]
+    public async Task<IActionResult> UnloadLocalModel(
+        [FromServices] LocalModelManager modelManager,
+        CancellationToken cancellationToken)
+    {
+        await modelManager.UnloadModelAsync(cancellationToken);
+        return Ok(new { unloaded = true });
     }
 }

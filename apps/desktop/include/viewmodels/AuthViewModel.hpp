@@ -3,6 +3,7 @@
 #include <QObject>
 #include <QString>
 #include <memory>
+#include "core/AppConfig.hpp"
 #include "services/AuthService.hpp"
 
 namespace devdialogue::viewmodels {
@@ -17,9 +18,15 @@ class AuthViewModel : public QObject {
     Q_PROPERTY(bool isLoginModalOpen READ isLoginModalOpen WRITE setLoginModalOpen NOTIFY loginModalChanged)
     Q_PROPERTY(bool isBusy READ isBusy NOTIFY busyStateChanged)
     Q_PROPERTY(QString errorMessage READ errorMessage NOTIFY errorOccurred)
+    Q_PROPERTY(bool onlineMode READ onlineMode NOTIFY featureFlagsChanged)
+    Q_PROPERTY(bool authEnabled READ authEnabled NOTIFY featureFlagsChanged)
+    Q_PROPERTY(bool registrationEnabled READ registrationEnabled NOTIFY featureFlagsChanged)
+    Q_PROPERTY(bool googleAuthEnabled READ googleAuthEnabled NOTIFY featureFlagsChanged)
 
 public:
-    explicit AuthViewModel(std::shared_ptr<services::AuthService> authService, QObject* parent = nullptr);
+    explicit AuthViewModel(std::shared_ptr<services::AuthService> authService,
+                           std::shared_ptr<core::AppConfig> config = nullptr,
+                           QObject* parent = nullptr);
     ~AuthViewModel() override = default;
 
     bool isAuthenticated() const;
@@ -36,6 +43,13 @@ public:
     bool isBusy() const { return m_isBusy; }
     QString errorMessage() const { return m_errorMessage; }
 
+    bool onlineMode() const;
+    bool authEnabled() const;
+    bool registrationEnabled() const;
+    bool googleAuthEnabled() const;
+    void applyOnlineMode(bool enabled);
+    void applyFeatureFlags(bool authEnabled, bool registrationEnabled, bool googleAuthEnabled);
+
     // QML-invokable actions
     Q_INVOKABLE void loginWithEmail(const QString& email, const QString& password);
     Q_INVOKABLE void registerUser(const QString& email, const QString& password, const QString& fullName);
@@ -49,9 +63,11 @@ signals:
     void loginModalChanged();
     void busyStateChanged();
     void errorOccurred(const QString& error);
+    void featureFlagsChanged();
 
 private:
     std::shared_ptr<services::AuthService> m_authService;
+    std::shared_ptr<core::AppConfig> m_config;
     bool m_isAdminViewActive{true};
     bool m_isLoginModalOpen{false};
     bool m_isBusy{false};

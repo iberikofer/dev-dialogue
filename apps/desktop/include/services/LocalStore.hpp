@@ -74,6 +74,12 @@ public:
     void setNote(const QString& key, const QString& text, const QString& updatedAtIso);
     void removeNote(const QString& key);
 
+    // Persisted interview completion stats for achievements
+    int completedInterviewsCount() const { return m_completedInterviewsCount; }
+    int bestInterviewScore() const { return m_bestInterviewScore; }
+    const QSet<QString>& completedInterviewDirections() const { return m_completedInterviewDirections; }
+    void recordCompletedInterview(const QString& direction, int score);
+
 signals:
     void profileChanged();
     void storeChanged();
@@ -95,6 +101,9 @@ private:
     QHash<QString, QString> m_unlockedAchievements;
     QSet<QString> m_bookmarkedUrls;
     QHash<QString, models::NoteEntry> m_notes;
+    int m_completedInterviewsCount{0};
+    int m_bestInterviewScore{0};
+    QSet<QString> m_completedInterviewDirections;
 };
 
 } // namespace devdialogue::services

@@ -11,11 +11,11 @@ AppPage {
     id: page
 
     active: StackLayout.isCurrentItem
-    title: qsTr("Interview Preparation")
+    title: I18n.t("Підготовка до співбесіди", "Interview Preparation")
     subtitle: preparationVM.hasResult
-        ? qsTr("Curated knowledge analysis & targeted preparation roadmap.")
-        : qsTr("Describe what you know in your specialty, and we'll analyze what to learn next.")
-    badgeText: qsTr("Demo Mode · Local Analysis")
+        ? I18n.t("Аналіз знань та персональний план підготовки.", "Curated knowledge analysis & targeted preparation roadmap.")
+        : I18n.t("Опишіть, що ви знаєте у своїй спеціальності, і ми підкажемо, що підтягнути.", "Describe what you know in your specialty, and we'll analyze what to learn next.")
+    badgeText: ""
 
     readonly property var directions: [
         { id: "frontend", icon: "code-xml", title: qsTr("Frontend"),
@@ -31,9 +31,9 @@ AppPage {
     ]
 
     readonly property var levels: [
-        { id: "trainee", title: "Trainee", subtitle: qsTr("Core principles and syntax") },
-        { id: "junior", title: "Junior", subtitle: qsTr("Hands-on development and APIs") },
-        { id: "middle", title: "Middle", subtitle: qsTr("Architecture and internals") }
+        { id: "junior", title: "Junior", subtitle: I18n.t("Основи розробки, API та практика", "Hands-on development and APIs") },
+        { id: "middle", title: "Middle", subtitle: I18n.t("Архітектура та внутрішні механізми", "Architecture and internals") },
+        { id: "senior", title: "Senior", subtitle: I18n.t("Системний дизайн, масштабування та trade-offs", "System design, scaling & trade-offs") }
     ]
 
     function lookup(list, id) {
@@ -202,8 +202,67 @@ AppPage {
                     }
                 }
 
-                SectionLabel { Layout.topMargin: 12; text: qsTr("Your Skills & Experience") }
+                SectionLabel {
+                    Layout.topMargin: 12
+                    text: preparationVM.adaptiveProfileActive
+                        ? I18n.t("Адаптивний профіль («Інформація про тебе»)", "Adaptive Profile (From About You)")
+                        : qsTr("Your Skills & Experience")
+                }
+
                 DarkCard {
+                    visible: preparationVM.adaptiveProfileActive
+                    Layout.fillWidth: true
+                    padding: 16
+                    fillColor: Theme.alpha(Theme.emerald500, 0.08)
+                    strokeColor: Theme.alpha(Theme.emerald400, 0.45)
+
+                    ColumnLayout {
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        spacing: 10
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+                            Badge {
+                                tone: "emerald"
+                                dot: true
+                                text: I18n.t("Адаптивний режим активний", "Adaptive profile active")
+                            }
+                            AppText {
+                                Layout.fillWidth: true
+                                text: backendVM.userProfile.targetRole || ""
+                                font.weight: Typography.semibold
+                                elide: Text.ElideRight
+                            }
+                        }
+
+                        AppText {
+                            Layout.fillWidth: true
+                            text: preparationVM.adaptiveProfileSummary !== ""
+                                ? preparationVM.adaptiveProfileSummary
+                                : preparationVM.userDescription
+                            color: Theme.zinc200
+                            font.pixelSize: Typography.xs
+                            lineHeight: Typography.leadingNormal
+                            wrapMode: Text.WordWrap
+                        }
+
+                        AppText {
+                            Layout.fillWidth: true
+                            text: I18n.t(
+                                "Аналіз підготовки автоматично використовує ваш збережений профіль замість ручного поля.",
+                                "Preparation analysis automatically uses your saved adaptive profile."
+                            )
+                            color: Theme.zinc400
+                            font.pixelSize: Typography.tiny
+                            wrapMode: Text.WordWrap
+                        }
+                    }
+                }
+
+                DarkCard {
+                    visible: !preparationVM.adaptiveProfileActive
                     Layout.fillWidth: true
                     padding: 16
 

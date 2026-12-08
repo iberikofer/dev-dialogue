@@ -232,25 +232,35 @@ TEST(TestAnalyticsViewModel, TopicTitlesFollowTheLanguage) {
               QStringLiteral("React: хуки, стан та життєвий цикл компонентів"));
 }
 
-TEST(TestAnalyticsViewModel, WithoutServerUsesTheDemoHistory) {
-    demo::clearFinishedInterviews();
+TEST(TestAnalyticsViewModel, WithoutServerUsesEmptyRealState) {
     AnalyticsViewModel vm(nullptr, std::make_shared<DemoPreparationService>());
     vm.refresh();
     EXPECT_FALSE(vm.loading());
-    EXPECT_TRUE(vm.isDemoData());
-    EXPECT_EQ(vm.completedCount(), static_cast<int>(demo::interviews().size()));
-    EXPECT_EQ(vm.reportCount(), vm.completedCount());
-    ASSERT_EQ(vm.scorePoints().size(), 2);
-    EXPECT_EQ(vm.scorePoints()[0].toMap().value(QStringLiteral("score")).toInt(), 77);
-    EXPECT_EQ(vm.averageScoreText(), QStringLiteral("82.5"));
-    EXPECT_FALSE(vm.weakTopics().isEmpty());
+    EXPECT_FALSE(vm.isDemoData());
+    EXPECT_EQ(vm.completedCount(), 0);
+    EXPECT_EQ(vm.totalInterviews(), 0);
+    EXPECT_TRUE(vm.averageScoreText().isEmpty());
+    EXPECT_TRUE(vm.bestScoreText().isEmpty());
+    EXPECT_TRUE(vm.roleStats().isEmpty());
+}
 
-    // Demo reports follow the interface language; topics stay the same.
-    const QVariantList weakEn = vm.weakTopics();
-    vm.setUiLanguage(QStringLiteral("uk"));
-    ASSERT_EQ(vm.weakTopics().size(), weakEn.size());
-    for (qsizetype i = 0; i < weakEn.size(); ++i) {
-        EXPECT_EQ(vm.weakTopics()[i].toMap().value(QStringLiteral("id")),
-                  weakEn[i].toMap().value(QStringLiteral("id")));
-    }
+TEST(TestAnalyticsViewModel, ComputesBestScoreAndRoleStats) {
+    AnalyticsViewModel vm(nullptr, std::make_shared<DemoPreparationService>());
+    auto iv1 = interview("a", models::InterviewDirection::Frontend, 80, "2026-12-01T10:00:00Z");
+    iv1.level = models::InterviewLevel::Junior;
+    auto iv2 = interview("b", models::InterviewDirection::Frontend, 94, "2026-12-02T10:00:00Z");
+    iv2.level = models::InterviewLevel::Junior;
+    auto iv3 = interview("c", models::InterviewDirection::Backend, 72, "2026-12-03T10:00:00Z");
+    iv3.level = models::InterviewLevel::Middle;
+
+    vm.apply({iv1, iv2, iv3}, {}, false);
+    EXPECT_EQ(vm.totalInterviews(), 3);
+    EXPECT_EQ(vm.bestScoreText(), QStringLiteral("94"));
+    ASSERT_EQ(vm.roleStats().size(), 2);
+
+    const QVariantMap first = vm.roleStats()[0].toMap();
+    EXPECT_EQ(first.value(QStringLiteral("roleTitle")).toString(), QStringLiteral("Junior Frontend Developer"));
+    EXPECT_EQ(first.value(QStringLiteral("count")).toInt(), 2);
+    EXPECT_EQ(first.value(QStringLiteral("bestScore")).toInt(), 94);
+    EXPECT_EQ(first.value(QStringLiteral("averageScoreText")).toString(), QStringLiteral("87"));
 }

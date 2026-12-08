@@ -5,7 +5,11 @@
 namespace devdialogue::core::constants {
 
 constexpr std::string_view AppName = "Dev Dialogue";
+#ifdef DEVDIALOGUE_APP_VERSION
+constexpr std::string_view AppVersion = DEVDIALOGUE_APP_VERSION;
+#else
 constexpr std::string_view AppVersion = "1.0.0";
+#endif
 constexpr std::string_view OrganizationName = "VNTU";
 constexpr std::string_view OrganizationDomain = "vntu.edu.ua";
 

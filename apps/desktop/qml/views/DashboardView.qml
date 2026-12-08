@@ -11,27 +11,27 @@ AppPage {
 
     active: StackLayout.isCurrentItem
 
-    // Load when the page is shown to a signed-in user; if the server turns
-    // out to be unreachable meanwhile, switch to demo data at once instead of
-    // waiting for the request to time out.
-    readonly property bool live: active && authVM.isAuthenticated
+    // Load real interview history from the local database whenever the page is active.
+    readonly property bool live: active
     onLiveChanged: if (live) dashboardVM.refresh()
     Connections {
         target: backendVM
         function onStatusChanged() {
-            if (backendVM.isOffline && dashboardVM.loading)
+            if (page.active)
                 dashboardVM.refresh()
         }
     }
 
-    title: qsTr("Welcome back, %1").arg(settingsVM.displayName)
-    subtitle: qsTr("Your interview practice at a glance.")
-    badgeText: dashboardVM.isDemoData ? qsTr("Demo data") : ""
+    title: settingsVM.isGuest
+        ? I18n.t("Вітаємо в Dev Dialogue", "Welcome to Dev Dialogue")
+        : I18n.t("Вітаємо, %1", "Welcome back, %1").arg(settingsVM.displayName)
+    subtitle: I18n.t("Огляд вашої практики та історія співбесід.", "Your interview practice at a glance.")
+    badgeText: ""
 
     actions: [
         TactileButton {
             id: newInterviewButton
-            text: qsTr("New interview")
+            text: I18n.t("Нова співбесіда", "New interview")
             iconLeft: "circle-plus"
             implicitHeight: 40
             glow: true
@@ -58,8 +58,8 @@ AppPage {
         KpiTile {
             Layout.fillWidth: true
             Layout.preferredWidth: 1
-            caption: qsTr("Interviews completed")
-            description: qsTr("Total evaluated sessions")
+            caption: I18n.t("Пройдено співбесід", "Interviews completed")
+            description: I18n.t("Усього завершених сесій", "Total evaluated sessions")
             iconName: "history"
             iconColor: Theme.blue400
             value: dashboardVM.totalInterviews
@@ -69,34 +69,14 @@ AppPage {
         KpiTile {
             Layout.fillWidth: true
             Layout.preferredWidth: 1
-            caption: qsTr("Average score")
-            description: qsTr("Across all evaluated sessions")
+            caption: I18n.t("Середній бал", "Average score")
+            description: I18n.t("Середня оцінка по завершених сесіях", "Across all evaluated sessions")
             iconName: "trending-up"
             iconColor: Theme.emerald400
             valueColor: Theme.emerald400
             value: dashboardVM.averageScoreText !== "" ? dashboardVM.averageScoreText + "%" : "—"
             loading: dashboardVM.loading
             skeletonWidth: 96
-        }
-        KpiTile {
-            Layout.fillWidth: true
-            Layout.preferredWidth: 1
-            caption: qsTr("Left today")
-            description: qsTr("Interviews you can still start today")
-            iconName: "clock"
-            iconColor: Theme.blue400
-            value: dashboardVM.remainingToday
-            valueSuffix: "/ " + dashboardVM.dailyLimit
-            loading: dashboardVM.loading
-            skeletonWidth: 112
-
-            // The ring shows what the number says: what is left of the limit.
-            accessory: ProgressRing {
-                size: 36
-                thickness: 4
-                value: dashboardVM.dailyLimit > 0 ? dashboardVM.remainingToday / dashboardVM.dailyLimit : 0
-                progressColor: Theme.blue400
-            }
         }
     }
 
@@ -123,13 +103,13 @@ AppPage {
 
                 AppText {
                     Layout.fillWidth: true
-                    text: qsTr("Interview history")
+                    text: I18n.t("Історія співбесід", "Interview history")
                     font.pixelSize: Typography.base
                     font.weight: Typography.bold
                 }
                 MonoText {
                     visible: !dashboardVM.loading
-                    text: qsTr("Total: %1").arg(dashboardVM.interviewCount)
+                    text: I18n.t("Усього: %1", "Total: %1").arg(dashboardVM.interviewCount)
                 }
             }
             Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.borderGlass }
@@ -174,19 +154,19 @@ AppPage {
                 }
                 AppText {
                     Layout.alignment: Qt.AlignHCenter
-                    text: qsTr("No interviews yet")
+                    text: I18n.t("Ще немає співбесід", "No interviews yet")
                     font.pixelSize: Typography.base
                     font.weight: Typography.semibold
                 }
                 AppText {
                     Layout.alignment: Qt.AlignHCenter
-                    text: qsTr("Finished interviews and their scores will appear here.")
+                    text: I18n.t("Тут зберігатимуться ваші завершені сесії та оцінки.", "Finished interviews and their scores will appear here.")
                     color: Theme.zinc400
                 }
                 TactileButton {
                     Layout.alignment: Qt.AlignHCenter
                     Layout.topMargin: 6
-                    text: qsTr("Start your first interview")
+                    text: I18n.t("Почати першу співбесіду", "Start your first interview")
                     iconLeft: "circle-plus"
                     onClicked: navVM.navigateToSetup()
                 }

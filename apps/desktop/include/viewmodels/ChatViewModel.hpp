@@ -156,6 +156,8 @@ signals:
     void elapsedChanged();
     void actionStateChanged();
     void interviewCompleted(const QString& interviewId);
+    void interviewCompletedWithScore(const QString& interviewId, const QString& direction,
+                                     const QString& level, int score);
     void localModelRequired();
     void avatarEmotionChanged();
     void avatarVolumeChanged();
@@ -218,7 +220,7 @@ private:
 
     QString m_avatarEmotion{QStringLiteral("smile")};
     qreal m_avatarVolume{0.85};
-    bool m_avatarMuted{false};
+    bool m_avatarMuted{true};
     QString m_avatarVoice{QStringLiteral("uk-UA-OstapNeural")};
     QString m_avatarOutputMode{QStringLiteral("voice")};
     QString m_avatarSoundEffect{QStringLiteral("dialogue_blip_soft.wav")};

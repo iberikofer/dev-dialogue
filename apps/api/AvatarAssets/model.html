@@ -628,8 +628,8 @@
   <script type="importmap">
 {
   "imports": {
-    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
-    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+    "three": "./vendor/three/three.module.js",
+    "three/addons/": "./vendor/three/addons/"
   }
 }
 </script>
@@ -859,13 +859,27 @@
         }
       });
 
-      window.__viewer = { scene, camera, renderer, mixer, actions, model, gltf, controls, THREE, materialsByName, accessories, hair: { uniforms: hairUniforms, state: hairState } };
+      window.__viewer = {
+        scene, camera, renderer, mixer, actions, model, gltf, controls, THREE, materialsByName, accessories,
+        hair: { uniforms: hairUniforms, state: hairState },
+        refit: () => {
+          const w = Math.max(1, window.innerWidth);
+          const h = Math.max(1, window.innerHeight);
+          renderer.setSize(w, h);
+          frameEmbedCamera(model);
+          renderer.render(scene, camera);
+        }
+      };
       setupAccessories(model);
       setupHair(model);
       frameEmbedCamera(model);
       document.getElementById('info').innerHTML = `<span>Готово</span><span class="badge">${Object.keys(actions).length} анімацій</span>`;
       play(currentClipName);
       applyDefaultRealisticTextures(activeTexturePreset.id, activeTexturePreset.metalness, activeTexturePreset.roughness);
+      renderer.render(scene, camera);
+      if (window.chrome && window.chrome.webview && typeof window.chrome.webview.postMessage === 'function') {
+        try { window.chrome.webview.postMessage('avatar_ready'); } catch (_) {}
+      }
       if (window.__pendingAvatarCommand) {
         const pending = window.__pendingAvatarCommand;
         window.__pendingAvatarCommand = null;

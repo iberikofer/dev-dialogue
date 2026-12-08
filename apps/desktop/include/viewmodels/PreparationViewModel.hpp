@@ -30,6 +30,8 @@ class PreparationViewModel : public QObject {
     Q_PROPERTY(int coveredTopicsCount READ coveredTopicsCount NOTIFY resultChanged)
     Q_PROPERTY(QVariantList recommendedTopics READ recommendedTopics NOTIFY resultChanged)
     Q_PROPERTY(QVariantList coveredTopics READ coveredTopics NOTIFY resultChanged)
+    Q_PROPERTY(bool adaptiveProfileActive READ adaptiveProfileActive NOTIFY adaptiveProfileChanged)
+    Q_PROPERTY(QString adaptiveProfileSummary READ adaptiveProfileSummary NOTIFY adaptiveProfileChanged)
 
 public:
     static constexpr int MinDescriptionLength = 30;
@@ -73,10 +75,13 @@ public:
 
     QVariantList recommendedTopics() const { return m_recommendedTopics; }
     QVariantList coveredTopics() const { return m_coveredTopics; }
+    bool adaptiveProfileActive() const { return m_adaptiveProfileActive; }
+    QString adaptiveProfileSummary() const { return m_adaptiveProfileSummary; }
 
     Q_INVOKABLE void analyze();
     Q_INVOKABLE void reset();
     Q_INVOKABLE void refineDescription();
+    void applyAdaptiveProfile(bool enabled, const QVariantMap& profile);
 
     void setOnAnalysisCompletedCallback(std::function<void()> callback) {
         m_onAnalysisCompletedCallback = std::move(callback);
@@ -92,6 +97,7 @@ signals:
     void analyzingChanged();
     void resultChanged();
     void errorMessageChanged();
+    void adaptiveProfileChanged();
 
 private:
     void updateValidation();
@@ -122,6 +128,8 @@ private:
 
     std::function<void()> m_onAnalysisCompletedCallback;
     uint64_t m_currentRequestId{0};
+    bool m_adaptiveProfileActive{false};
+    QString m_adaptiveProfileSummary;
 };
 
 } // namespace devdialogue::viewmodels

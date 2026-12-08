@@ -1,21 +1,23 @@
 pragma Singleton
 import QtQuick
 
-// Thin UI-side view of the interface language.
-//
-// All user-facing strings in the QML layer go through qsTr() with English
-// source text. The translation catalogs and the manager that installs them
-// are owned by the i18n module; this singleton only reports which language
-// is actually on screen and asks the engine to switch.
+// UI-side interface language state.
+// Driven by settingsVM.uiLanguage ("uk" | "en") and completely independent
+// of the AI model language (settingsVM.modelLanguage).
 QtObject {
-    // A catalog translates this marker into its own language code, so the UI
-    // can tell which language is really displayed (not merely requested).
-    //: Language code of this translation catalog, e.g. "uk". Do not translate literally.
-    readonly property string language: qsTr("en", "ui-language-code")
+    property string language: "uk"
     readonly property bool isUkrainian: language === "uk"
 
+    function t(uk, en) {
+        return isUkrainian ? uk : en
+    }
+
     function setLanguage(code) {
-        Qt.uiLanguage = code
+        const normalized = (code === "en") ? "en" : "uk"
+        if (language !== normalized) {
+            language = normalized
+            Qt.uiLanguage = normalized
+        }
     }
 
     function toggle() {

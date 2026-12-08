@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace DevDialogue.Api.Services.AI;
 
 /// <summary>
@@ -7,6 +9,7 @@ namespace DevDialogue.Api.Services.AI;
 public sealed class AiRuntimeModeState
 {
     private readonly object _sync = new();
+    private readonly string _localConfigPath;
 
     private string _provider;
     private string _cloudBaseUrl;
@@ -42,6 +45,13 @@ public sealed class AiRuntimeModeState
         _ollamaModel = (config["AI:OllamaModel"]
                         ?? Environment.GetEnvironmentVariable("OLLAMA_MODEL")
                         ?? "gemma4:e4b").Trim();
+
+        var localDataDir = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "DevDialogue",
+            "data");
+        _localConfigPath = Path.Combine(localDataDir, "local_model_config.json");
+        LoadPersistedOllamaModel();
 
         var bypassCfg = config["AI:BypassLocalModels"] ?? Environment.GetEnvironmentVariable("AI_BYPASS_LOCAL_MODELS");
         _bypassLocalModels = bool.TryParse(bypassCfg, out var parsed) && parsed;
@@ -120,6 +130,55 @@ public sealed class AiRuntimeModeState
                     _ => _ollamaModel
                 };
             }
+        }
+    }
+
+    public void SetOllamaModel(string model)
+    {
+        if (string.IsNullOrWhiteSpace(model)) return;
+        var trimmed = model.Trim();
+        lock (_sync)
+        {
+            _ollamaModel = trimmed;
+            try
+            {
+                var dir = Path.GetDirectoryName(_localConfigPath);
+                if (!string.IsNullOrEmpty(dir))
+                {
+                    Directory.CreateDirectory(dir);
+                }
+                var json = JsonSerializer.Serialize(
+                    new { ollamaModel = trimmed },
+                    new JsonSerializerOptions { WriteIndented = true });
+                File.WriteAllText(_localConfigPath, json);
+            }
+            catch
+            {
+                // Best-effort persistence in local user app data.
+            }
+        }
+    }
+
+    private void LoadPersistedOllamaModel()
+    {
+        try
+        {
+            if (!File.Exists(_localConfigPath)) return;
+            var raw = File.ReadAllText(_localConfigPath);
+            using var doc = JsonDocument.Parse(raw);
+            if (doc.RootElement.TryGetProperty("ollamaModel", out var prop)
+                && prop.ValueKind == JsonValueKind.String)
+            {
+                var saved = prop.GetString()?.Trim();
+                if (!string.IsNullOrWhiteSpace(saved))
+                {
+                    _ollamaModel = saved;
+                }
+            }
+        }
+        catch
+        {
+            // Ignore malformed or unreadable config and keep default.
         }
     }
 

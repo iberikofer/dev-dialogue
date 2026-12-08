@@ -152,6 +152,9 @@ void LocalStore::resetToDefaults() {
     m_unlockedAchievements.clear();
     m_bookmarkedUrls.clear();
     m_notes.clear();
+    m_completedInterviewsCount = 0;
+    m_bestInterviewScore = 0;
+    m_completedInterviewDirections.clear();
 }
 
 void LocalStore::load() {
@@ -295,6 +298,22 @@ void LocalStore::load() {
                 }
             }
         }
+
+        if (root.contains("interviews") && root["interviews"].is_object()) {
+            const auto& iv = root["interviews"];
+            m_completedInterviewsCount = readJsonInt(iv, "completedCount", 0);
+            m_bestInterviewScore = readJsonInt(iv, "bestScore", 0);
+            if (iv.contains("directions") && iv["directions"].is_array()) {
+                for (const auto& d : iv["directions"]) {
+                    if (d.is_string()) {
+                        const QString dir = toQt(d.get<std::string>());
+                        if (!dir.isEmpty()) {
+                            m_completedInterviewDirections.insert(dir);
+                        }
+                    }
+                }
+            }
+        }
     } catch (const nlohmann::json::exception&) {
         resetToDefaults();
     }
@@ -376,6 +395,16 @@ void LocalStore::save() {
         notesObj[toStd(it.key())] = {{"text", toStd(it.value().text)}, {"updatedAt", toStd(it.value().updatedAtIso)}};
     }
     root["notes"] = notesObj;
+
+    nlohmann::json ivDirs = nlohmann::json::array();
+    for (const QString& d : m_completedInterviewDirections) {
+        ivDirs.push_back(toStd(d));
+    }
+    root["interviews"] = {
+        {"completedCount", m_completedInterviewsCount},
+        {"bestScore", m_bestInterviewScore},
+        {"directions", ivDirs}
+    };
 
     QSaveFile file(m_filePath);
     if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
@@ -501,6 +530,19 @@ void LocalStore::markAchievementUnlocked(const QString& id, const QString& dateI
         return;
     }
     m_unlockedAchievements.insert(id, dateIso);
+    save();
+    emit storeChanged();
+}
+
+void LocalStore::recordCompletedInterview(const QString& direction, int score) {
+    m_completedInterviewsCount += 1;
+    if (score > m_bestInterviewScore) {
+        m_bestInterviewScore = score;
+    }
+    const QString normDir = direction.trimmed().toLower();
+    if (!normDir.isEmpty()) {
+        m_completedInterviewDirections.insert(normDir);
+    }
     save();
     emit storeChanged();
 }

@@ -2,8 +2,12 @@
 
 namespace devdialogue::viewmodels {
 
-AuthViewModel::AuthViewModel(std::shared_ptr<services::AuthService> authService, QObject* parent)
-    : QObject(parent), m_authService(std::move(authService)) {
+AuthViewModel::AuthViewModel(std::shared_ptr<services::AuthService> authService,
+                             std::shared_ptr<core::AppConfig> config,
+                             QObject* parent)
+    : QObject(parent),
+      m_authService(std::move(authService)),
+      m_config(std::move(config)) {
 
     if (m_authService) {
         connect(m_authService.get(), &services::AuthService::userChanged,
@@ -63,14 +67,51 @@ QString AuthViewModel::userFullName() const {
 }
 
 void AuthViewModel::setLoginModalOpen(bool open) {
+    if (open && !authEnabled()) {
+        open = false;
+    }
     if (m_isLoginModalOpen != open) {
         m_isLoginModalOpen = open;
         emit loginModalChanged();
     }
 }
 
+bool AuthViewModel::onlineMode() const {
+    return m_config && m_config->onlineMode();
+}
+
+bool AuthViewModel::authEnabled() const {
+    return onlineMode();
+}
+
+bool AuthViewModel::registrationEnabled() const {
+    return onlineMode();
+}
+
+bool AuthViewModel::googleAuthEnabled() const {
+    return onlineMode();
+}
+
+void AuthViewModel::applyOnlineMode(bool enabled) {
+    if (!m_config) {
+        return;
+    }
+    if (m_config->onlineMode() == enabled) {
+        return;
+    }
+    m_config->setOnlineMode(enabled);
+    if (!enabled && m_isLoginModalOpen) {
+        setLoginModalOpen(false);
+    }
+    emit featureFlagsChanged();
+}
+
+void AuthViewModel::applyFeatureFlags(bool auth, bool registration, bool googleAuth) {
+    applyOnlineMode(auth || registration || googleAuth);
+}
+
 void AuthViewModel::loginWithEmail(const QString& email, const QString& password) {
-    if (!m_authService) return;
+    if (!m_authService || !authEnabled()) return;
 
     m_isBusy = true;
     emit busyStateChanged();
@@ -91,7 +132,7 @@ void AuthViewModel::loginWithEmail(const QString& email, const QString& password
 }
 
 void AuthViewModel::registerUser(const QString& email, const QString& password, const QString& fullName) {
-    if (!m_authService) return;
+    if (!m_authService || !registrationEnabled()) return;
 
     m_isBusy = true;
     emit busyStateChanged();

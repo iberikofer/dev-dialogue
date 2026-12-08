@@ -18,11 +18,10 @@ QString directionLabel(const QString& dir, bool uk) {
 }
 
 QString levelLabel(const QString& lvl) {
-    if (lvl == QLatin1String("trainee")) return QStringLiteral("Trainee");
     if (lvl == QLatin1String("junior")) return QStringLiteral("Junior");
     if (lvl == QLatin1String("middle")) return QStringLiteral("Middle");
     if (lvl == QLatin1String("senior")) return QStringLiteral("Senior");
-    return lvl;
+    return QStringLiteral("Junior");
 }
 
 } // namespace

@@ -1,18 +1,27 @@
 #include "viewmodels/BackendStatusViewModel.hpp"
 
+#include <QClipboard>
 #include <QCoreApplication>
 #include <QCryptographicHash>
+#include <QDesktopServices>
 #include <QDir>
+#include <QEventLoop>
 #include <QFile>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QPointer>
 #include <QProcessEnvironment>
+#include <QSet>
 #include <QStandardPaths>
+#include <QStorageInfo>
 #include <QTcpSocket>
+#include <QTimer>
 #include <QUrl>
+#include <QVersionNumber>
+#include <algorithm>
 #include <variant>
 
 #ifdef Q_OS_WIN
@@ -20,6 +29,7 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <dxgi.h>
 #endif
 
 #include "network/NetworkEndpoints.hpp"
@@ -72,11 +82,15 @@ BackendStatusViewModel::BackendStatusViewModel(std::shared_ptr<network::ApiClien
         if (online) {
             refreshDbMode();
             refreshLocalModelStatus();
+            loadUserProfile();
         }
     });
 
     m_modelPollTimer.setInterval(1000);
     connect(&m_modelPollTimer, &QTimer::timeout, this, &BackendStatusViewModel::refreshLocalModelStatus);
+
+    loadPersistedModelConfig();
+    loadUserProfile();
 
     m_backendBootTimer.setInterval(250);
     connect(&m_backendBootTimer, &QTimer::timeout, this, [this]() {
@@ -103,6 +117,7 @@ BackendStatusViewModel::BackendStatusViewModel(std::shared_ptr<network::ApiClien
 }
 
 BackendStatusViewModel::~BackendStatusViewModel() {
+    unloadLocalModelSync();
     if (m_localBackendProcess) {
         if (m_localBackendProcess->state() != QProcess::NotRunning) {
             m_localBackendProcess->terminate();
@@ -114,6 +129,386 @@ BackendStatusViewModel::~BackendStatusViewModel() {
         m_localBackendProcess->deleteLater();
         m_localBackendProcess = nullptr;
     }
+}
+
+QString BackendStatusViewModel::modelState() const {
+    if (m_isDownloadingModel) {
+        return QStringLiteral("downloading");
+    }
+    if (!m_localModelChecked) {
+        return QStringLiteral("checking");
+    }
+    if (!m_localModelRequired) {
+        return QStringLiteral("ready");
+    }
+    if (!m_localModelReady) {
+        return !m_localModelError.isEmpty() ? QStringLiteral("error") : QStringLiteral("missing");
+    }
+    if (m_modelLoadedInContext) {
+        return QStringLiteral("ready");
+    }
+    if (m_isLoadingModel || m_modelPollTimer.isActive()) {
+        return QStringLiteral("loading");
+    }
+    if (!m_localModelError.isEmpty()) {
+        return QStringLiteral("error");
+    }
+    return QStringLiteral("idle");
+}
+
+int BackendStatusViewModel::computeReadinessPercent(bool apiOnline,
+                                                    bool localModelRequired,
+                                                    bool modelDownloaded,
+                                                    bool isDownloadingModel,
+                                                    int modelDownloadProgress,
+                                                    bool modelLoadedInContext,
+                                                    bool isLoadingModel,
+                                                    bool sttReady,
+                                                    bool sttInitialized,
+                                                    bool sttDownloading,
+                                                    int sttDownloadProgress,
+                                                    bool sttInitializing) {
+    int pct = apiOnline ? 25 : 10;
+
+    if (!localModelRequired) {
+        pct += 40;
+    } else if (modelLoadedInContext) {
+        pct += 40;
+    } else if (isDownloadingModel) {
+        pct += static_cast<int>(std::round(std::clamp(modelDownloadProgress, 0, 100) * 0.30));
+    } else if (modelDownloaded && isLoadingModel) {
+        pct += 25;
+    } else if (modelDownloaded) {
+        pct += 15;
+    }
+
+    if (!localModelRequired || (sttReady && sttInitialized)) {
+        pct += 30;
+    } else if (sttDownloading) {
+        pct += static_cast<int>(std::round(std::clamp(sttDownloadProgress, 0, 100) * 0.20));
+    } else if (sttReady && sttInitializing) {
+        pct += 22;
+    } else if (sttReady) {
+        pct += 15;
+    }
+
+    const bool fullyReady = apiOnline && (!localModelRequired || (modelDownloaded && modelLoadedInContext && sttReady && sttInitialized));
+    if (fullyReady) {
+        return 100;
+    }
+    return std::clamp(pct, 5, 95);
+}
+
+int BackendStatusViewModel::readinessPercent() const {
+    return computeReadinessPercent(
+        !isOffline(),
+        m_localModelRequired,
+        m_localModelReady,
+        m_isDownloadingModel,
+        m_modelDownloadProgress,
+        m_modelLoadedInContext,
+        m_isLoadingModel,
+        m_sttModelReady,
+        m_sttModelInitialized,
+        m_sttDownloading,
+        m_sttDownloadProgress,
+        m_sttInitializing);
+}
+
+QString BackendStatusViewModel::readinessStage() const {
+    if (systemFullyReady()) {
+        return QStringLiteral("ready");
+    }
+    if (m_isDownloadingModel) {
+        return QStringLiteral("llm_download");
+    }
+    if (m_localModelChecked && m_localModelRequired && !m_localModelReady && !m_sttDownloading) {
+        return !m_localModelError.isEmpty() ? QStringLiteral("error") : QStringLiteral("llm_missing");
+    }
+    if (isOffline()) {
+        return QStringLiteral("api");
+    }
+    if (m_localModelRequired && !m_modelLoadedInContext) {
+        return (!m_localModelError.isEmpty() && !m_isLoadingModel)
+            ? QStringLiteral("error")
+            : QStringLiteral("llm_warmup");
+    }
+    if (m_localModelRequired && m_sttDownloading) {
+        return QStringLiteral("stt_download");
+    }
+    if (m_localModelRequired && !m_sttModelInitialized) {
+        return (!m_sttError.isEmpty() && !m_sttInitializing)
+            ? QStringLiteral("error")
+            : QStringLiteral("stt_init");
+    }
+    return QStringLiteral("api");
+}
+
+void BackendStatusViewModel::loadPersistedModelConfig() {
+    QString base = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
+    if (base.isEmpty()) {
+        base = QDir::homePath();
+    }
+    const QString cfgPath = QDir(base).filePath(QStringLiteral("DevDialogue/data/local_model_config.json"));
+    QFile file(cfgPath);
+    if (!file.open(QIODevice::ReadOnly)) {
+        return;
+    }
+    try {
+        const QByteArray raw = file.readAll();
+        const auto j = nlohmann::json::parse(raw.constData(), raw.constData() + raw.size());
+        const QString savedModel = QString::fromStdString(j.value("ollamaModel", "")).trimmed();
+        if (!savedModel.isEmpty()) {
+            m_localModelName = savedModel;
+        }
+    } catch (...) {
+    }
+}
+
+void BackendStatusViewModel::evictOtherOllamaModels(const QStringList& otherModels) {
+    if (otherModels.isEmpty() || !m_apiClient) {
+        return;
+    }
+    for (const QString& modelToEvict : otherModels) {
+        if (modelToEvict.trimmed().isEmpty()) {
+            continue;
+        }
+        QNetworkRequest req(QUrl(QStringLiteral("http://127.0.0.1:11434/api/generate")));
+        req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+        const nlohmann::json payload = {
+            {"model", modelToEvict.toStdString()},
+            {"prompt", ""},
+            {"keep_alive", 0},
+            {"stream", false}
+        };
+        m_apiClient->executeRawRequest(
+            req, "POST", QByteArray::fromStdString(payload.dump()), 2000,
+            [](int, const QByteArray&, const QString&) {});
+    }
+}
+
+QVariantList BackendStatusViewModel::modelCatalog() const {
+    QVariantList list;
+
+    auto makeTier = [](const QString& model,
+                       const QString& tierKey,
+                       const QString& titleUk,
+                       const QString& titleEn,
+                       const QString& sizeText,
+                       const QString& reqUk,
+                       const QString& reqEn,
+                       const QString& descUk,
+                       const QString& descEn) {
+        QVariantMap m;
+        m[QStringLiteral("model")] = model;
+        m[QStringLiteral("tier")] = tierKey;
+        m[QStringLiteral("titleUk")] = titleUk;
+        m[QStringLiteral("titleEn")] = titleEn;
+        m[QStringLiteral("sizeText")] = sizeText;
+        m[QStringLiteral("reqUk")] = reqUk;
+        m[QStringLiteral("reqEn")] = reqEn;
+        m[QStringLiteral("descUk")] = descUk;
+        m[QStringLiteral("descEn")] = descEn;
+        return m;
+    };
+
+    list.append(makeTier(
+        QStringLiteral("qwen2.5:1.5b"),
+        QStringLiteral("lite"),
+        QStringLiteral("Легка (Lite)"),
+        QStringLiteral("Lite (Fast CPU)"),
+        QStringLiteral("~1.0 GB"),
+        QStringLiteral("6–8 GB RAM · CPU"),
+        QStringLiteral("6–8 GB RAM · CPU"),
+        QStringLiteral("Швидка модель для слабких ПК та ноутбуків. Стабільний JSON для квізу і базових співбесід."),
+        QStringLiteral("Fast model for entry-level laptops and CPUs. Reliable JSON for daily quizzes and interviews.")));
+
+    list.append(makeTier(
+        QStringLiteral("gemma3:4b"),
+        QStringLiteral("balanced"),
+        QStringLiteral("Оптимальна (Balanced)"),
+        QStringLiteral("Balanced"),
+        QStringLiteral("~3.3 GB"),
+        QStringLiteral("12–16 GB RAM або 4–6 GB VRAM"),
+        QStringLiteral("12–16 GB RAM or 4–6 GB VRAM"),
+        QStringLiteral("Золота середина: сильна українська та англійська, якісна оцінка Junior / Middle."),
+        QStringLiteral("Best balance of speed and depth with strong Ukrainian/English evaluation for Junior & Middle.")));
+
+    list.append(makeTier(
+        QStringLiteral("gemma4:e4b"),
+        QStringLiteral("pro"),
+        QStringLiteral("Максимальна (Pro)"),
+        QStringLiteral("Pro (Max Quality)"),
+        QStringLiteral("~5.5 GB"),
+        QStringLiteral("16+ GB RAM або 8+ GB VRAM"),
+        QStringLiteral("16+ GB RAM or 8+ GB VRAM"),
+        QStringLiteral("Флагманська модель: найглибший технічний розбір та фідбек (включно з Senior)."),
+        QStringLiteral("Flagship local model for the deepest technical feedback across Junior, Middle, and Senior.")));
+
+    return list;
+}
+
+QString BackendStatusViewModel::appInstallPath() const {
+    return QDir::toNativeSeparators(QCoreApplication::applicationDirPath());
+}
+
+QString BackendStatusViewModel::dataStoragePath() const {
+    QString base = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
+    if (base.isEmpty()) {
+        base = QDir::homePath();
+    }
+    return QDir::toNativeSeparators(QDir(base).filePath(QStringLiteral("DevDialogue/data")));
+}
+
+void BackendStatusViewModel::openAppFolder() const {
+    QDesktopServices::openUrl(QUrl::fromLocalFile(QCoreApplication::applicationDirPath()));
+}
+
+void BackendStatusViewModel::copyAppPath() const {
+    if (QClipboard* clipboard = QGuiApplication::clipboard()) {
+        clipboard->setText(appInstallPath());
+    }
+}
+
+void BackendStatusViewModel::preloadLocalModel() {
+    if (!m_localModelRequired || m_isDownloadingModel || m_modelLoadedInContext || m_isLoadingModel) {
+        return;
+    }
+    m_isLoadingModel = true;
+    m_localModelError.clear();
+    emit localModelChanged();
+
+    if (m_apiClient && m_apiClient->isOnline()) {
+        QPointer<BackendStatusViewModel> self(this);
+        m_apiClient->post<nlohmann::json, nlohmann::json>(
+            network::endpoints::api::HealthLocalModelPreload,
+            nlohmann::json::object(),
+            [self](const std::variant<nlohmann::json, models::ApiError>& result) {
+                if (!self) {
+                    return;
+                }
+                if (const auto* json = std::get_if<nlohmann::json>(&result)) {
+                    self->applyStatusJson(*json);
+                } else {
+                    self->m_isLoadingModel = false;
+                    self->m_preloadAttempted = false;
+                    self->emit localModelChanged();
+                }
+                if (!self->m_modelPollTimer.isActive() && self->m_localModelReady && !self->m_modelLoadedInContext) {
+                    self->m_modelPollTimer.start();
+                }
+            });
+        return;
+    }
+
+    // Fallback direct preload to Ollama if API is still warming up.
+    if (!isTcpPortOpen(QStringLiteral("127.0.0.1"), 11434, 150)) {
+        m_isLoadingModel = false;
+        m_preloadAttempted = false;
+        emit localModelChanged();
+        return;
+    }
+    auto* nam = new QNetworkAccessManager(this);
+    QNetworkRequest req(QUrl(QStringLiteral("http://127.0.0.1:11434/api/generate")));
+    req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+    const nlohmann::json payload = {
+        {"model", m_localModelName.toStdString()},
+        {"prompt", ""},
+        {"keep_alive", "30m"},
+        {"stream", false},
+        {"options", {{"num_ctx", 8192}}}
+    };
+    QNetworkReply* reply = nam->post(req, QByteArray::fromStdString(payload.dump()));
+    QPointer<BackendStatusViewModel> self(this);
+    connect(reply, &QNetworkReply::finished, this, [self, reply, nam]() {
+        const auto err = reply->error();
+        const QString errStr = reply->errorString();
+        reply->deleteLater();
+        nam->deleteLater();
+        if (!self) {
+            return;
+        }
+        self->m_isLoadingModel = false;
+        if (err == QNetworkReply::NoError) {
+            self->m_modelLoadedInContext = true;
+            self->m_localModelError.clear();
+        } else {
+            self->m_preloadAttempted = false;
+            self->m_localModelError = errStr;
+        }
+        self->emit localModelChanged();
+    });
+}
+
+void BackendStatusViewModel::unloadLocalModelSync() {
+    if (!m_localModelRequired || !QCoreApplication::instance()) {
+        return;
+    }
+    if (!isTcpPortOpen(QStringLiteral("127.0.0.1"), 11434, 100)) {
+        return;
+    }
+
+    QSet<QString> modelsToUnload;
+    if (!m_localModelName.trimmed().isEmpty()) {
+        modelsToUnload.insert(m_localModelName.trimmed());
+    }
+
+    QNetworkAccessManager nam;
+    // Query /api/ps so any running Ollama model is cleanly unloaded on exit.
+    {
+        QNetworkRequest psReq(QUrl(QStringLiteral("http://127.0.0.1:11434/api/ps")));
+        QEventLoop psLoop;
+        QTimer psTimeout;
+        psTimeout.setSingleShot(true);
+        QNetworkReply* psReply = nam.get(psReq);
+        QObject::connect(psReply, &QNetworkReply::finished, &psLoop, &QEventLoop::quit);
+        QObject::connect(&psTimeout, &QTimer::timeout, &psLoop, &QEventLoop::quit);
+        psTimeout.start(700);
+        psLoop.exec();
+        if (psReply->isFinished() && psReply->error() == QNetworkReply::NoError) {
+            const QByteArray psBytes = psReply->readAll();
+            try {
+                const auto parsed = nlohmann::json::parse(psBytes.constData(), psBytes.constData() + psBytes.size());
+                if (parsed.contains("models") && parsed["models"].is_array()) {
+                    for (const auto& item : parsed["models"]) {
+                        const QString n = QString::fromStdString(item.value("name", "")).trimmed();
+                        const QString m = QString::fromStdString(item.value("model", "")).trimmed();
+                        if (!n.isEmpty()) modelsToUnload.insert(n);
+                        else if (!m.isEmpty()) modelsToUnload.insert(m);
+                    }
+                }
+            } catch (...) {
+            }
+        } else if (psReply->isRunning()) {
+            psReply->abort();
+        }
+        psReply->deleteLater();
+    }
+
+    for (const QString& targetModel : modelsToUnload) {
+        QNetworkRequest req(QUrl(QStringLiteral("http://127.0.0.1:11434/api/generate")));
+        req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+        const nlohmann::json payload = {
+            {"model", targetModel.toStdString()},
+            {"prompt", ""},
+            {"keep_alive", 0},
+            {"stream", false}
+        };
+
+        QEventLoop loop;
+        QTimer timeout;
+        timeout.setSingleShot(true);
+        QNetworkReply* reply = nam.post(req, QByteArray::fromStdString(payload.dump()));
+        QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
+        QObject::connect(&timeout, &QTimer::timeout, &loop, &QEventLoop::quit);
+        timeout.start(1200);
+        loop.exec();
+        if (reply->isRunning()) {
+            reply->abort();
+        }
+        reply->deleteLater();
+    }
+    m_modelLoadedInContext = false;
 }
 
 void BackendStatusViewModel::setLocalApiBaseUrl(const QString& url) {
@@ -669,8 +1064,26 @@ void BackendStatusViewModel::applyStatusJson(const nlohmann::json& json) {
     const bool downloading = json.value("isDownloading", false);
     const int progress = json.value("downloadProgress", downloaded ? 100 : 0);
     const QString model = QString::fromStdString(json.value("model", "gemma4:e4b"));
+    const QString downloadingModel = QString::fromStdString(json.value("downloadingModel", ""));
     const QString status = QString::fromStdString(json.value("statusText", ""));
     const QString error = QString::fromStdString(json.value("error", ""));
+
+    QStringList installedList;
+    if (json.contains("installedModels") && json["installedModels"].is_array()) {
+        for (const auto& item : json["installedModels"]) {
+            if (item.is_string()) {
+                const QString m = QString::fromStdString(item.get<std::string>()).trimmed();
+                if (!m.isEmpty()) {
+                    installedList.append(m);
+                }
+            }
+        }
+    }
+    if (downloaded && !installedList.contains(model, Qt::CaseInsensitive)) {
+        installedList.append(model);
+    }
+    m_installedModels = installedList;
+    m_downloadingModel = downloading ? downloadingModel : QString();
 
     m_aiProvider = provider;
     m_localModelRequired = required;
@@ -678,6 +1091,16 @@ void BackendStatusViewModel::applyStatusJson(const nlohmann::json& json) {
     m_hasCloudApiKey = hasCloudKey;
 
     m_ollamaRunning = json.value("ollamaRunning", isTcpPortOpen(QStringLiteral("127.0.0.1"), 11434, 100));
+    m_modelLoadedInContext = json.value("modelLoadedInContext", false);
+    m_isLoadingModel = json.value("isLoadingModel", false);
+    if (!required) {
+        m_modelLoadedInContext = true;
+        m_isLoadingModel = false;
+    }
+    if (!error.isEmpty()) {
+        m_preloadAttempted = false;
+    }
+
     m_avatarServerReady = json.value("avatarServerReady", true);
     m_avatarHttp8080Running = json.value("avatarHttp8080Running", isTcpPortOpen(QStringLiteral("127.0.0.1"), 8080, 100));
     m_avatarTts8085Running = json.value("avatarTts8085Running", isTcpPortOpen(QStringLiteral("127.0.0.1"), 8085, 100));
@@ -685,14 +1108,28 @@ void BackendStatusViewModel::applyStatusJson(const nlohmann::json& json) {
     if (json.contains("avatarStatusText") && json["avatarStatusText"].is_string()) {
         m_avatarStatusText = QString::fromStdString(json.value("avatarStatusText", ""));
     }
-    m_sttModelReady = json.value("sttModelReady", true);
+    m_sttModelReady = json.value("sttModelReady", false);
+    m_sttModelInitialized = json.value("sttModelInitialized", false);
+    m_sttDownloading = json.value("sttDownloading", false);
+    m_sttDownloadProgress = json.value("sttDownloadProgress", m_sttModelReady ? 100 : 0);
+    m_sttInitializing = json.value("sttInitializing", false);
+    m_sttError = QString::fromStdString(json.value("sttError", ""));
     if (json.contains("sttModelName") && json["sttModelName"].is_string()) {
         m_sttModelName = QString::fromStdString(json.value("sttModelName", "parakeet-tdt-0.6b-v3"));
     }
 
-    const bool ready = !required || (downloaded && m_sttModelReady);
+    const bool ready = !required || downloaded;
     applyLocalModelState(ready, true, downloading, progress, model, status, error);
-    if (downloading) {
+    if (ready && !downloading && !m_modelLoadedInContext && !m_isLoadingModel && !m_preloadAttempted && error.isEmpty()) {
+        if (!m_ollamaRunning) {
+            startOllamaProcessIfInstalled();
+        }
+        m_preloadAttempted = true;
+        preloadLocalModel();
+    }
+    const bool sttStillPreparing = required && (!m_sttModelInitialized) && m_sttError.isEmpty();
+    if (downloading || m_sttDownloading || m_sttInitializing || sttStillPreparing
+        || (ready && !m_modelLoadedInContext && m_isLoadingModel)) {
         if (!m_modelPollTimer.isActive()) {
             m_modelPollTimer.start();
         }
@@ -726,29 +1163,36 @@ void BackendStatusViewModel::refreshLocalModelStatus() {
         });
 }
 
-void BackendStatusViewModel::downloadLocalModel() {
+void BackendStatusViewModel::downloadLocalModel(const QString& modelName) {
     if (m_isDownloadingModel) {
         return;
     }
 
+    const QString targetModel = modelName.trimmed().isEmpty() ? m_localModelName : modelName.trimmed();
+    m_downloadingModel = targetModel;
+    m_preloadAttempted = false;
+    m_localModelError.clear();
+
     if (m_apiClient && m_apiClient->isOnline()) {
         applyLocalModelState(m_localModelReady, true, true, 2, m_localModelName,
-                             tr("Starting local model download..."), QString());
+                             tr("Завантаження %1...").arg(targetModel), QString());
         if (!m_modelPollTimer.isActive()) {
             m_modelPollTimer.start();
         }
         QPointer<BackendStatusViewModel> self(this);
+        nlohmann::json reqBody = {{"model", targetModel.toStdString()}};
         m_apiClient->post<nlohmann::json, nlohmann::json>(
             network::endpoints::api::HealthLocalModelDownload,
-            nlohmann::json::object(),
-            [self](const std::variant<nlohmann::json, models::ApiError>& result) {
+            reqBody,
+            [self, targetModel](const std::variant<nlohmann::json, models::ApiError>& result) {
                 if (!self) {
                     return;
                 }
                 if (const auto* err = std::get_if<models::ApiError>(&result)) {
                     self->m_modelPollTimer.stop();
+                    self->m_downloadingModel.clear();
                     self->applyLocalModelState(false, true, false, 0, self->m_localModelName,
-                                               tr("Download failed"), QString::fromStdString(err->message));
+                                               tr("Помилка завантаження"), QString::fromStdString(err->message));
                     return;
                 }
                 self->refreshLocalModelStatus();
@@ -778,7 +1222,7 @@ void BackendStatusViewModel::downloadLocalModel() {
     m_localDownloadProcess = new QProcess(this);
     QPointer<BackendStatusViewModel> self(this);
     connect(m_localDownloadProcess, &QProcess::finished, this,
-            [self](int exitCode, QProcess::ExitStatus status) {
+            [self, targetModel](int exitCode, QProcess::ExitStatus status) {
                 if (!self) {
                     return;
                 }
@@ -786,34 +1230,543 @@ void BackendStatusViewModel::downloadLocalModel() {
                     self->m_localDownloadProcess->deleteLater();
                     self->m_localDownloadProcess = nullptr;
                 }
+                self->m_downloadingModel.clear();
                 if (status != QProcess::NormalExit || exitCode != 0) {
                     self->applyLocalModelState(false, true, false, 0, self->m_localModelName,
-                                               tr("Download failed"),
+                                               tr("Помилка завантаження"),
                                                tr("Local model installer exited with code %1.").arg(exitCode));
                 } else {
+                    self->m_localModelName = targetModel;
+                    if (!self->m_installedModels.contains(targetModel, Qt::CaseInsensitive)) {
+                        self->m_installedModels.append(targetModel);
+                    }
                     self->checkDirectOllamaStatus();
                 }
             });
 
     applyLocalModelState(false, true, true, 10, m_localModelName,
-                         tr("Downloading Ollama / %1...").arg(m_localModelName), QString());
+                         tr("Завантаження %1...").arg(targetModel), QString());
 
     if (!scriptPath.isEmpty()) {
         m_localDownloadProcess->start(QStringLiteral("powershell.exe"),
                                       {QStringLiteral("-NoProfile"), QStringLiteral("-ExecutionPolicy"),
                                        QStringLiteral("Bypass"), QStringLiteral("-File"), scriptPath,
-                                       QStringLiteral("-Model"), m_localModelName});
+                                       QStringLiteral("-Model"), targetModel});
     } else {
-        m_localDownloadProcess->start(QStringLiteral("ollama"), {QStringLiteral("pull"), m_localModelName});
+        m_localDownloadProcess->start(QStringLiteral("ollama"), {QStringLiteral("pull"), targetModel});
     }
 
     if (!m_localDownloadProcess->waitForStarted(3000)) {
         m_localDownloadProcess->deleteLater();
         m_localDownloadProcess = nullptr;
+        m_downloadingModel.clear();
         applyLocalModelState(false, true, false, 0, m_localModelName,
-                             tr("Download failed"),
+                             tr("Помилка завантаження"),
                              tr("Could not launch PowerShell or Ollama installer."));
     }
+}
+
+void BackendStatusViewModel::selectLocalModel(const QString& modelName) {
+    const QString trimmed = modelName.trimmed();
+    if (trimmed.isEmpty() || m_isDownloadingModel) {
+        return;
+    }
+
+    m_localModelName = trimmed;
+    m_modelLoadedInContext = false;
+    m_isLoadingModel = true;
+    m_preloadAttempted = true;
+    m_localModelError.clear();
+    m_lastAnnouncedModelState = QStringLiteral("loading");
+    emit localModelChanged();
+
+    if (m_apiClient && m_apiClient->isOnline()) {
+        QPointer<BackendStatusViewModel> self(this);
+        nlohmann::json body = {{"model", trimmed.toStdString()}};
+        m_apiClient->post<nlohmann::json, nlohmann::json>(
+            network::endpoints::api::HealthLocalModelSelect,
+            body,
+            [self](const std::variant<nlohmann::json, models::ApiError>& res) {
+                if (!self) {
+                    return;
+                }
+                if (const auto* json = std::get_if<nlohmann::json>(&res)) {
+                    self->applyStatusJson(*json);
+                } else if (const auto* err = std::get_if<models::ApiError>(&res)) {
+                    self->m_isLoadingModel = false;
+                    self->m_preloadAttempted = false;
+                    self->m_localModelError = QString::fromStdString(err->message);
+                    self->emit localModelChanged();
+                }
+                if (!self->m_modelPollTimer.isActive() && !self->m_modelLoadedInContext) {
+                    self->m_modelPollTimer.start();
+                }
+            });
+        return;
+    }
+
+    preloadLocalModel();
+    if (!m_modelPollTimer.isActive()) {
+        m_modelPollTimer.start();
+    }
+}
+
+QString BackendStatusViewModel::recommendModelForSpecs(int ramGb, int vramGb) {
+    if ((ramGb >= 16 && vramGb >= 8) || ramGb >= 24) {
+        return QStringLiteral("gemma4:e4b");
+    }
+    if (ramGb >= 10 || vramGb >= 4) {
+        return QStringLiteral("gemma3:4b");
+    }
+    return QStringLiteral("qwen2.5:1.5b");
+}
+
+void BackendStatusViewModel::detectHardwareAndRecommend() {
+    int ramGb = 8;
+    int vramGb = 0;
+    QString gpuName;
+
+#ifdef Q_OS_WIN
+    MEMORYSTATUSEX mem{};
+    mem.dwLength = sizeof(mem);
+    if (GlobalMemoryStatusEx(&mem)) {
+        const double gb = static_cast<double>(mem.ullTotalPhys) / (1024.0 * 1024.0 * 1024.0);
+        ramGb = std::max(1, static_cast<int>(std::round(gb)));
+    }
+
+    using CreateDXGIFactory1Fn = HRESULT (WINAPI*)(REFIID, void**);
+    HMODULE dxgiMod = GetModuleHandleW(L"dxgi.dll");
+    if (!dxgiMod) {
+        dxgiMod = LoadLibraryW(L"dxgi.dll");
+    }
+    if (dxgiMod) {
+        const auto createFactory = reinterpret_cast<CreateDXGIFactory1Fn>(
+            reinterpret_cast<void*>(GetProcAddress(dxgiMod, "CreateDXGIFactory1")));
+        static const GUID kIidIDXGIFactory1 = {
+            0x770aae78, 0xf26f, 0x4dba, {0xa8, 0x29, 0x25, 0x3c, 0x83, 0xd1, 0xb3, 0x87}
+        };
+        if (createFactory) {
+            IDXGIFactory1* factory = nullptr;
+            if (SUCCEEDED(createFactory(kIidIDXGIFactory1, reinterpret_cast<void**>(&factory))) && factory) {
+                SIZE_T bestVramBytes = 0;
+                QString bestGpu;
+                IDXGIAdapter1* adapter = nullptr;
+                for (UINT idx = 0; factory->EnumAdapters1(idx, &adapter) != DXGI_ERROR_NOT_FOUND; ++idx) {
+                    if (!adapter) {
+                        continue;
+                    }
+                    DXGI_ADAPTER_DESC1 desc{};
+                    if (SUCCEEDED(adapter->GetDesc1(&desc))) {
+                        const bool isSoftware = (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) != 0;
+                        const QString name = QString::fromWCharArray(desc.Description).trimmed();
+                        if (!isSoftware && desc.DedicatedVideoMemory >= bestVramBytes) {
+                            bestVramBytes = desc.DedicatedVideoMemory;
+                            bestGpu = name;
+                        }
+                    }
+                    adapter->Release();
+                    adapter = nullptr;
+                }
+                factory->Release();
+                if (!bestGpu.isEmpty()) {
+                    gpuName = bestGpu;
+                    vramGb = static_cast<int>(std::round(static_cast<double>(bestVramBytes) / (1024.0 * 1024.0 * 1024.0)));
+                }
+            }
+        }
+    }
+#endif
+
+    const QStorageInfo storage(QDir::homePath());
+    const int freeDiskGb = storage.isValid()
+        ? static_cast<int>(std::max<qint64>(0, storage.bytesAvailable() / (1024LL * 1024LL * 1024LL)))
+        : 0;
+
+    m_ramGb = ramGb;
+    m_vramGb = vramGb;
+    m_freeDiskGb = freeDiskGb;
+    m_gpuName = gpuName;
+    m_recommendedModelTag = recommendModelForSpecs(ramGb, vramGb);
+    m_hardwareAnalyzed = true;
+
+    QString gpuLabel = gpuName.isEmpty()
+        ? QStringLiteral("Integrated / CPU")
+        : (vramGb > 0 ? QStringLiteral("%1 (%2 GB VRAM)").arg(gpuName).arg(vramGb) : gpuName);
+    m_hardwareSummary = QStringLiteral("%1 GB RAM · %2 · %3 GB %4")
+        .arg(ramGb)
+        .arg(gpuLabel)
+        .arg(freeDiskGb)
+        .arg(QStringLiteral("вільно / free"));
+
+    if (freeDiskGb > 0 && freeDiskGb < 7) {
+        m_hardwareDiskWarning = tr("Мало вільного місця (%1 GB). Рекомендуємо легку модель qwen2.5:1.5b (~1.0 GB).").arg(freeDiskGb);
+    } else {
+        m_hardwareDiskWarning.clear();
+    }
+
+    emit hardwareInfoChanged();
+}
+
+QString BackendStatusViewModel::userProfileFilePath() const {
+    QString base = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
+    if (base.isEmpty()) {
+        base = QDir::homePath();
+    }
+    return QDir(base).filePath(QStringLiteral("DevDialogue/data/user_profile.json"));
+}
+
+bool BackendStatusViewModel::persistUserProfileLocal(const QVariantMap& profileMap) {
+    const QString path = userProfileFilePath();
+    QDir().mkpath(QFileInfo(path).absolutePath());
+
+    auto toJsonArray = [](const QStringList& items) {
+        nlohmann::json arr = nlohmann::json::array();
+        for (const QString& s : items) {
+            if (!s.trimmed().isEmpty()) {
+                arr.push_back(s.trimmed().toStdString());
+            }
+        }
+        return arr;
+    };
+
+    const nlohmann::json doc = {
+        {"hasProfile", profileMap.value(QStringLiteral("hasProfile")).toBool()},
+        {"adaptiveMode", profileMap.value(QStringLiteral("adaptiveMode")).toBool()},
+        {"rawParagraph", profileMap.value(QStringLiteral("rawParagraph")).toString().toStdString()},
+        {"targetRole", profileMap.value(QStringLiteral("targetRole")).toString().toStdString()},
+        {"direction", profileMap.value(QStringLiteral("direction")).toString().toStdString()},
+        {"level", profileMap.value(QStringLiteral("level")).toString().toStdString()},
+        {"knownSkills", toJsonArray(profileMap.value(QStringLiteral("knownSkills")).toStringList())},
+        {"unknownSkills", toJsonArray(profileMap.value(QStringLiteral("unknownSkills")).toStringList())},
+        {"experienceSummary", profileMap.value(QStringLiteral("experienceSummary")).toString().toStdString()},
+        {"editedSummary", profileMap.value(QStringLiteral("editedSummary")).toString().toStdString()},
+        {"updatedAtUtc", profileMap.value(QStringLiteral("updatedAtUtc")).toString().toStdString()}
+    };
+
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        return false;
+    }
+    const QByteArray bytes = QByteArray::fromStdString(doc.dump(2));
+    return file.write(bytes) == bytes.size();
+}
+
+void BackendStatusViewModel::applyUserProfileJson(const nlohmann::json& j, bool persistLocal) {
+    if (!j.is_object()) {
+        return;
+    }
+    QVariantMap map;
+    const bool hasProf = j.value("hasProfile", false);
+    const bool adaptive = j.value("adaptiveMode", false) && hasProf;
+
+    auto readStrList = [&](const char* key) {
+        QStringList out;
+        if (j.contains(key) && j[key].is_array()) {
+            for (const auto& el : j[key]) {
+                if (el.is_string()) {
+                    const QString val = QString::fromStdString(el.get<std::string>()).trimmed();
+                    if (!val.isEmpty()) {
+                        out.append(val);
+                    }
+                }
+            }
+        }
+        return out;
+    };
+
+    map[QStringLiteral("hasProfile")] = hasProf;
+    map[QStringLiteral("adaptiveMode")] = adaptive;
+    map[QStringLiteral("rawParagraph")] = QString::fromStdString(j.value("rawParagraph", ""));
+    map[QStringLiteral("targetRole")] = QString::fromStdString(j.value("targetRole", ""));
+    map[QStringLiteral("direction")] = QString::fromStdString(j.value("direction", "frontend"));
+    map[QStringLiteral("level")] = QString::fromStdString(j.value("level", "junior"));
+    map[QStringLiteral("knownSkills")] = readStrList("knownSkills");
+    map[QStringLiteral("unknownSkills")] = readStrList("unknownSkills");
+    map[QStringLiteral("experienceSummary")] = QString::fromStdString(j.value("experienceSummary", ""));
+    map[QStringLiteral("editedSummary")] = QString::fromStdString(j.value("editedSummary", ""));
+    map[QStringLiteral("updatedAtUtc")] = QString::fromStdString(j.value("updatedAtUtc", ""));
+
+    m_hasUserProfile = hasProf;
+    m_adaptiveMode = adaptive;
+    m_userProfile = map;
+
+    if (persistLocal) {
+        persistUserProfileLocal(map);
+    }
+    emit userProfileChanged();
+}
+
+void BackendStatusViewModel::loadUserProfile() {
+    QFile file(userProfileFilePath());
+    if (file.open(QIODevice::ReadOnly)) {
+        const QByteArray bytes = file.readAll();
+        try {
+            const auto parsed = nlohmann::json::parse(bytes.constData(), bytes.constData() + bytes.size());
+            applyUserProfileJson(parsed, false);
+        } catch (...) {
+        }
+    }
+
+    if (m_apiClient && m_apiClient->isOnline()) {
+        QPointer<BackendStatusViewModel> self(this);
+        m_apiClient->get<nlohmann::json>(
+            network::endpoints::api::Profile,
+            [self](const std::variant<nlohmann::json, models::ApiError>& res) {
+                if (!self) {
+                    return;
+                }
+                if (const auto* json = std::get_if<nlohmann::json>(&res)) {
+                    self->applyUserProfileJson(*json, true);
+                }
+            });
+    }
+}
+
+void BackendStatusViewModel::analyzeUserProfile(const QString& paragraph, const QString& language) {
+    if (m_isAnalyzingProfile) {
+        return;
+    }
+    const QString trimmed = paragraph.trimmed();
+    if (trimmed.length() < 10) {
+        m_profileError = tr("Опишіть себе детальніше (щонайменше 10 символів).");
+        emit userProfileChanged();
+        emit userProfileAnalyzed(false, m_profileError);
+        return;
+    }
+
+    m_isAnalyzingProfile = true;
+    m_profileError.clear();
+    emit userProfileChanged();
+
+    const QString langNorm = language.trimmed().isEmpty() ? QStringLiteral("uk") : language.trimmed().toLower();
+    const bool isUk = (langNorm != QLatin1String("en"));
+
+    QPointer<BackendStatusViewModel> self(this);
+    auto runDirectOllamaFallback = [self, trimmed, isUk]() {
+        if (!self) {
+            return;
+        }
+        if (!isTcpPortOpen(QStringLiteral("127.0.0.1"), 11434, 250)) {
+            self->m_isAnalyzingProfile = false;
+            self->m_profileError = isUk
+                ? tr("Локальна модель (Ollama) зараз недоступна. Перевірте, що модель активна.")
+                : tr("Local model (Ollama) is currently unavailable. Make sure a model is active.");
+            emit self->userProfileChanged();
+            emit self->userProfileAnalyzed(false, self->m_profileError);
+            return;
+        }
+
+        const QString systemPrompt = isUk
+            ? QStringLiteral(
+                "Ти — технічний кар'єрний аналітик. Проаналізуй короткий абзац кандидата про себе та поверни структуровану версію профілю.\n"
+                "Обов'язково поверни ТІЛЬКИ JSON із полями:\n"
+                "{\"targetRole\":\"...\",\"direction\":\"frontend|backend|devops|qa|pm\",\"level\":\"junior|middle|senior\","
+                "\"knownSkills\":[\"...\"],\"unknownSkills\":[\"...\"],\"experienceSummary\":\"...\",\"editedSummary\":\"2-4 речення українською\"}")
+            : QStringLiteral(
+                "You are a technical career analyst. Analyze the candidate's short paragraph and return ONLY JSON:\n"
+                "{\"targetRole\":\"...\",\"direction\":\"frontend|backend|devops|qa|pm\",\"level\":\"junior|middle|senior\","
+                "\"knownSkills\":[\"...\"],\"unknownSkills\":[\"...\"],\"experienceSummary\":\"...\",\"editedSummary\":\"2-4 sentences in English\"}");
+
+        const nlohmann::json ollamaPayload = {
+            {"model", self->m_localModelName.toStdString()},
+            {"messages", nlohmann::json::array({
+                {{"role", "system"}, {"content", systemPrompt.toStdString()}},
+                {{"role", "user"}, {"content", trimmed.toStdString()}}
+            })},
+            {"format", "json"},
+            {"think", false},
+            {"stream", false},
+            {"keep_alive", "30m"},
+            {"options", {{"temperature", 0.2}, {"num_predict", 420}}}
+        };
+
+        auto* nam = new QNetworkAccessManager(self.data());
+        QNetworkRequest req(QUrl(QStringLiteral("http://127.0.0.1:11434/api/chat")));
+        req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+        QNetworkReply* reply = nam->post(req, QByteArray::fromStdString(ollamaPayload.dump()));
+        QObject::connect(reply, &QNetworkReply::finished, self.data(), [self, reply, nam, trimmed, isUk]() {
+            const auto netErr = reply->error();
+            const QString errStr = reply->errorString();
+            const QByteArray bytes = reply->readAll();
+            reply->deleteLater();
+            nam->deleteLater();
+            if (!self) {
+                return;
+            }
+            self->m_isAnalyzingProfile = false;
+            if (netErr != QNetworkReply::NoError) {
+                self->m_profileError = isUk
+                    ? tr("Не вдалося звернутися до локальної моделі: %1").arg(errStr)
+                    : tr("Could not reach local model: %1").arg(errStr);
+                emit self->userProfileChanged();
+                emit self->userProfileAnalyzed(false, self->m_profileError);
+                return;
+            }
+
+            try {
+                const auto respJson = nlohmann::json::parse(bytes.constData(), bytes.constData() + bytes.size());
+                std::string content;
+                if (respJson.contains("message") && respJson["message"].is_object()) {
+                    content = respJson["message"].value("content", "");
+                } else if (respJson.contains("response") && respJson["response"].is_string()) {
+                    content = respJson.value("response", "");
+                }
+                const auto start = content.find('{');
+                const auto end = content.rfind('}');
+                if (start == std::string::npos || end == std::string::npos || end <= start) {
+                    throw std::runtime_error("Invalid JSON from local model");
+                }
+                auto parsed = nlohmann::json::parse(content.substr(start, end - start + 1));
+                parsed["hasProfile"] = true;
+                parsed["adaptiveMode"] = self->m_adaptiveMode;
+                parsed["rawParagraph"] = trimmed.toStdString();
+                parsed["updatedAtUtc"] = QDateTime::currentDateTimeUtc().toString(Qt::ISODate).toStdString();
+                self->m_profileError.clear();
+                self->applyUserProfileJson(parsed, true);
+                emit self->userProfileAnalyzed(true, QString());
+            } catch (const std::exception&) {
+                self->m_profileError = isUk
+                    ? tr("Модель повернула некоректний формат профілю. Спробуйте ще раз.")
+                    : tr("Model returned an invalid profile format. Please try again.");
+                emit self->userProfileChanged();
+                emit self->userProfileAnalyzed(false, self->m_profileError);
+            }
+        });
+    };
+
+    if (!m_apiClient) {
+        runDirectOllamaFallback();
+        return;
+    }
+
+    if (!m_apiClient->isOnline()) {
+        ensureLocalBackendRunning();
+        m_apiClient->performHealthCheck();
+    }
+
+    nlohmann::json body = {
+        {"paragraph", trimmed.toStdString()},
+        {"language", langNorm.toStdString()}
+    };
+
+    m_apiClient->post<nlohmann::json, nlohmann::json>(
+        network::endpoints::api::ProfileAnalyze,
+        body,
+        [self, runDirectOllamaFallback](const std::variant<nlohmann::json, models::ApiError>& res) {
+            if (!self) {
+                return;
+            }
+            if (const auto* json = std::get_if<nlohmann::json>(&res)) {
+                self->m_isAnalyzingProfile = false;
+                self->m_profileError.clear();
+                self->applyUserProfileJson(*json, true);
+                emit self->userProfileAnalyzed(true, QString());
+                return;
+            }
+            // Fallback directly to local Ollama when API server is unavailable or still warming up.
+            runDirectOllamaFallback();
+        });
+}
+
+void BackendStatusViewModel::saveManualUserProfile(const QVariantMap& fields) {
+    QVariantMap merged = m_userProfile;
+    merged[QStringLiteral("hasProfile")] = true;
+    merged[QStringLiteral("adaptiveMode")] = m_adaptiveMode;
+    merged[QStringLiteral("targetRole")] = fields.value(QStringLiteral("targetRole")).toString().trimmed();
+    merged[QStringLiteral("direction")] = fields.value(QStringLiteral("direction")).toString().trimmed().toLower();
+    merged[QStringLiteral("level")] = fields.value(QStringLiteral("level")).toString().trimmed().toLower();
+    merged[QStringLiteral("knownSkills")] = fields.value(QStringLiteral("knownSkills")).toStringList();
+    merged[QStringLiteral("unknownSkills")] = fields.value(QStringLiteral("unknownSkills")).toStringList();
+    merged[QStringLiteral("experienceSummary")] = fields.value(QStringLiteral("experienceSummary")).toString().trimmed();
+    merged[QStringLiteral("editedSummary")] = fields.value(QStringLiteral("editedSummary")).toString().trimmed();
+    merged[QStringLiteral("updatedAtUtc")] = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
+
+    m_hasUserProfile = true;
+    m_userProfile = merged;
+    persistUserProfileLocal(merged);
+    emit userProfileChanged();
+
+    if (m_apiClient && m_apiClient->isOnline()) {
+        auto toArr = [](const QStringList& list) {
+            nlohmann::json arr = nlohmann::json::array();
+            for (const QString& item : list) {
+                if (!item.trimmed().isEmpty()) {
+                    arr.push_back(item.trimmed().toStdString());
+                }
+            }
+            return arr;
+        };
+        nlohmann::json body = {
+            {"hasProfile", true},
+            {"adaptiveMode", m_adaptiveMode},
+            {"rawParagraph", merged.value(QStringLiteral("rawParagraph")).toString().toStdString()},
+            {"targetRole", merged.value(QStringLiteral("targetRole")).toString().toStdString()},
+            {"direction", merged.value(QStringLiteral("direction")).toString().toStdString()},
+            {"level", merged.value(QStringLiteral("level")).toString().toStdString()},
+            {"knownSkills", toArr(merged.value(QStringLiteral("knownSkills")).toStringList())},
+            {"unknownSkills", toArr(merged.value(QStringLiteral("unknownSkills")).toStringList())},
+            {"experienceSummary", merged.value(QStringLiteral("experienceSummary")).toString().toStdString()},
+            {"editedSummary", merged.value(QStringLiteral("editedSummary")).toString().toStdString()},
+            {"updatedAtUtc", merged.value(QStringLiteral("updatedAtUtc")).toString().toStdString()}
+        };
+        QPointer<BackendStatusViewModel> self(this);
+        m_apiClient->put<nlohmann::json, nlohmann::json>(
+            network::endpoints::api::Profile,
+            body,
+            [self](const std::variant<nlohmann::json, models::ApiError>& res) {
+                if (!self) {
+                    return;
+                }
+                if (const auto* json = std::get_if<nlohmann::json>(&res)) {
+                    self->applyUserProfileJson(*json, true);
+                }
+            });
+    }
+}
+
+void BackendStatusViewModel::setAdaptiveModeAndRestart(bool enabled) {
+    if (enabled && !m_hasUserProfile) {
+        m_profileError = tr("Спочатку налаштуйте профіль через локальну модель.");
+        emit userProfileChanged();
+        return;
+    }
+
+    m_adaptiveMode = enabled;
+    m_userProfile[QStringLiteral("adaptiveMode")] = enabled;
+    persistUserProfileLocal(m_userProfile);
+    emit userProfileChanged();
+
+    auto triggerRestart = [this]() {
+        unloadLocalModelSync();
+        if (m_localBackendProcess && m_localBackendProcess->state() != QProcess::NotRunning) {
+            m_localBackendProcess->terminate();
+            if (!m_localBackendProcess->waitForFinished(1000)) {
+                m_localBackendProcess->kill();
+                m_localBackendProcess->waitForFinished(400);
+            }
+        }
+        const QString exe = QCoreApplication::applicationFilePath();
+        const QStringList args = QCoreApplication::arguments().mid(1);
+        QProcess::startDetached(exe, args);
+        QTimer::singleShot(250, qApp, &QCoreApplication::quit);
+    };
+
+    if (m_apiClient && m_apiClient->isOnline()) {
+        QPointer<BackendStatusViewModel> self(this);
+        nlohmann::json body = {{"enabled", enabled}};
+        m_apiClient->post<nlohmann::json, nlohmann::json>(
+            network::endpoints::api::ProfileAdaptiveMode,
+            body,
+            [self, triggerRestart](const std::variant<nlohmann::json, models::ApiError>&) {
+                if (!self) {
+                    return;
+                }
+                triggerRestart();
+            });
+        return;
+    }
+
+    triggerRestart();
 }
 
 void BackendStatusViewModel::checkDirectOllamaStatus() {
@@ -846,35 +1799,97 @@ void BackendStatusViewModel::checkDirectOllamaStatus() {
             bool found = false;
             if (netErr.isEmpty() && statusCode >= 200 && statusCode < 300) {
                 self->m_ollamaRunning = true;
+                QStringList installedList;
                 try {
                     const auto parsed = nlohmann::json::parse(data.constData(), data.constData() + data.size());
                     if (parsed.contains("models") && parsed["models"].is_array()) {
                         for (const auto& item : parsed["models"]) {
-                            const std::string name = item.value("name", "");
-                            const std::string model = item.value("model", "");
-                            if (QString::fromStdString(name).compare(targetModel, Qt::CaseInsensitive) == 0
-                                || QString::fromStdString(model).compare(targetModel, Qt::CaseInsensitive) == 0) {
+                            const QString n = QString::fromStdString(item.value("name", "")).trimmed();
+                            const QString m = QString::fromStdString(item.value("model", "")).trimmed();
+                            if (!n.isEmpty() && !installedList.contains(n, Qt::CaseInsensitive)) {
+                                installedList.append(n);
+                            }
+                            if (!m.isEmpty() && !installedList.contains(m, Qt::CaseInsensitive)) {
+                                installedList.append(m);
+                            }
+                            if (n.compare(targetModel, Qt::CaseInsensitive) == 0
+                                || m.compare(targetModel, Qt::CaseInsensitive) == 0) {
                                 found = true;
-                                break;
                             }
                         }
                     }
                 } catch (...) {
                 }
+                self->m_installedModels = installedList;
             } else {
                 self->m_ollamaRunning = false;
                 found = hasManifestOnDisk(targetModel);
+                QStringList diskList;
+                for (const QString& tag : {QStringLiteral("qwen2.5:1.5b"), QStringLiteral("gemma3:4b"), QStringLiteral("gemma4:e4b")}) {
+                    if (hasManifestOnDisk(tag)) {
+                        diskList.append(tag);
+                    }
+                }
+                self->m_installedModels = diskList;
             }
 
             self->m_avatarHttp8080Running = isTcpPortOpen(QStringLiteral("127.0.0.1"), 8080, 100);
             self->m_avatarTts8085Running = isTcpPortOpen(QStringLiteral("127.0.0.1"), 8085, 100);
             self->m_avatarServerReady = self->m_avatarHttp8080Running || self->m_avatarTts8085Running || !self->isOffline();
 
-            self->applyLocalModelState(found, true, self->m_isDownloadingModel,
-                                       found ? 100 : self->m_modelDownloadProgress,
-                                       targetModel,
-                                       found ? tr("Ready") : tr("Model not downloaded"),
-                                       QString());
+            if (!found || !self->m_ollamaRunning) {
+                self->m_modelLoadedInContext = false;
+                self->applyLocalModelState(found, true, self->m_isDownloadingModel,
+                                           found ? 100 : self->m_modelDownloadProgress,
+                                           targetModel,
+                                           found ? tr("Ready") : tr("Model not downloaded"),
+                                           QString());
+                return;
+            }
+
+            // Also verify whether the model is currently loaded in Ollama RAM/VRAM via /api/ps.
+            QNetworkRequest psReq(QUrl(QStringLiteral("http://127.0.0.1:11434/api/ps")));
+            self->m_apiClient->executeRawRequest(
+                psReq, "GET", QByteArray(), 1200,
+                [self, targetModel](int psCode, const QByteArray& psData, const QString& psErr) {
+                    if (!self) {
+                        return;
+                    }
+                    bool inContext = false;
+                    QStringList otherLoadedModels;
+                    if (psErr.isEmpty() && psCode >= 200 && psCode < 300) {
+                        try {
+                            const auto parsedPs = nlohmann::json::parse(psData.constData(), psData.constData() + psData.size());
+                            if (parsedPs.contains("models") && parsedPs["models"].is_array()) {
+                                for (const auto& item : parsedPs["models"]) {
+                                    const QString name = QString::fromStdString(item.value("name", "")).trimmed();
+                                    const QString model = QString::fromStdString(item.value("model", "")).trimmed();
+                                    const QString loaded = !name.isEmpty() ? name : model;
+                                    if (name.compare(targetModel, Qt::CaseInsensitive) == 0
+                                        || model.compare(targetModel, Qt::CaseInsensitive) == 0) {
+                                        inContext = true;
+                                    } else if (!loaded.isEmpty() && !otherLoadedModels.contains(loaded, Qt::CaseInsensitive)) {
+                                        otherLoadedModels.append(loaded);
+                                    }
+                                }
+                            }
+                        } catch (...) {
+                        }
+                    }
+                    if (!otherLoadedModels.isEmpty()) {
+                        self->evictOtherOllamaModels(otherLoadedModels);
+                    }
+                    self->m_modelLoadedInContext = inContext;
+                    if (!inContext && !self->m_isLoadingModel && !self->m_preloadAttempted) {
+                        self->m_preloadAttempted = true;
+                        self->preloadLocalModel();
+                    }
+                    self->applyLocalModelState(true, true, self->m_isDownloadingModel,
+                                               100,
+                                               targetModel,
+                                               inContext ? tr("Ready") : tr("Loading model into context..."),
+                                               QString());
+                });
         });
 }
 
@@ -889,6 +1904,20 @@ void BackendStatusViewModel::applyLocalModelState(bool ready, bool checked, bool
     }
     m_localModelStatus = status;
     m_localModelError = error;
+
+    const QString nextState = modelState();
+    if (nextState != m_lastAnnouncedModelState && nextState != QStringLiteral("checking")) {
+        const bool wasStartupLoading = (m_lastAnnouncedModelState == QStringLiteral("loading")
+                                        || m_lastAnnouncedModelState == QStringLiteral("downloading")
+                                        || m_lastAnnouncedModelState.isEmpty());
+        m_lastAnnouncedModelState = nextState;
+        if (nextState == QStringLiteral("ready") && wasStartupLoading) {
+            emit modelStateTransitioned(nextState, m_localModelName);
+        } else if (nextState == QStringLiteral("missing") || nextState == QStringLiteral("error")) {
+            emit modelStateTransitioned(nextState, m_localModelError);
+        }
+    }
+
     emit localModelChanged();
 }
 
@@ -900,61 +1929,183 @@ QString BackendStatusViewModel::currentCommit() const {
 #endif
 }
 
-void BackendStatusViewModel::checkForUpdates(bool silent) {
+bool BackendStatusViewModel::isRemoteVersionNewer(const QString& remoteVersion, const QString& localVersion) {
+    auto normalize = [](QString v) {
+        v = v.trimmed();
+        if (v.startsWith(QLatin1Char('v'), Qt::CaseInsensitive)) {
+            v.remove(0, 1);
+        }
+        const qsizetype dashIdx = v.indexOf(QLatin1Char('-'));
+        if (dashIdx >= 0) {
+            v = v.left(dashIdx);
+        }
+        return QVersionNumber::fromString(v);
+    };
+
+    const QVersionNumber remoteVer = normalize(remoteVersion);
+    const QVersionNumber localVer = normalize(localVersion);
+    if (remoteVer.isNull()) {
+        return false;
+    }
+    if (localVer.isNull()) {
+        return true;
+    }
+    return QVersionNumber::compare(remoteVer, localVer) > 0;
+}
+
+void BackendStatusViewModel::applyUpdateCheckResult(const QString& remoteVersion, const QString& remoteCommit,
+                                                    const QString& installerUrl, const QString& sha256,
+                                                    bool silent) {
+    const QString localVersion = QCoreApplication::applicationVersion();
+    const bool newerVersion = isRemoteVersionNewer(remoteVersion, localVersion);
+
+    m_isCheckingUpdates = false;
+    m_latestVersion = remoteVersion;
+    m_latestCommit = remoteCommit;
+    m_latestInstallerUrl = installerUrl;
+    m_latestInstallerSha256 = sha256;
+    m_updateAvailable = !installerUrl.isEmpty() && newerVersion;
+    m_updateStatusText = m_updateAvailable
+        ? tr("Доступне оновлення v%1").arg(remoteVersion)
+        : (silent ? QString() : tr("Встановлена актуальна версія (v%1)").arg(localVersion));
+    emit updateStateChanged();
+}
+
+void BackendStatusViewModel::checkForUpdatesViaReleasesApi(bool silent) {
     if (!m_apiClient) {
+        m_isCheckingUpdates = false;
+        emit updateStateChanged();
         return;
     }
-    if (!silent) {
-        m_updateStatusText = tr("Перевірка оновлень з гілки main...");
-        emit updateStateChanged();
-    }
 
-    const QUrl manifestUrl(QStringLiteral(
-        "https://github.com/iberikofer/dev-dialogue/releases/download/latest/latest.json"));
-    QNetworkRequest req(manifestUrl);
+    QNetworkRequest req(QUrl(QStringLiteral(
+        "https://api.github.com/repos/iberikofer/dev-dialogue/releases/latest")));
+    req.setRawHeader("Accept", "application/vnd.github+json");
+    req.setRawHeader("User-Agent", "DevDialogue-Desktop");
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
 
     QPointer<BackendStatusViewModel> self(this);
     m_apiClient->executeRawRequest(
-        req, "GET", QByteArray(), 6000,
+        req, "GET", QByteArray(), 8000,
         [self, silent](int statusCode, const QByteArray& data, const QString& netErr) {
             if (!self) {
                 return;
             }
             if (!netErr.isEmpty() || statusCode < 200 || statusCode >= 300) {
+                self->m_isCheckingUpdates = false;
                 if (!silent) {
                     self->m_updateStatusText = tr("Не вдалося перевірити оновлення.");
-                    emit self->updateStateChanged();
                 }
+                emit self->updateStateChanged();
                 return;
             }
             try {
                 const auto j = nlohmann::json::parse(data.constData(), data.constData() + data.size());
-                const QString remoteVersion = QString::fromStdString(j.value("version", ""));
-                const QString remoteCommit = QString::fromStdString(j.value("commit", ""));
-                const QString installerUrl = QString::fromStdString(j.value("installerUrl", ""));
-                const QString sha256 = QString::fromStdString(j.value("sha256", ""));
-
-                const QString localCommit = self->currentCommit();
-                const QString localVersion = QCoreApplication::applicationVersion();
-                const bool commitChanged = !remoteCommit.isEmpty() && localCommit != QLatin1String("dev") &&
-                                           remoteCommit.compare(localCommit, Qt::CaseInsensitive) != 0;
-                const bool versionChanged = !remoteVersion.isEmpty() && remoteVersion != localVersion;
-
-                self->m_latestVersion = remoteVersion;
-                self->m_latestCommit = remoteCommit;
-                self->m_latestInstallerUrl = installerUrl;
-                self->m_latestInstallerSha256 = sha256;
-                self->m_updateAvailable = !installerUrl.isEmpty() && (commitChanged || versionChanged);
-                self->m_updateStatusText = self->m_updateAvailable
-                    ? tr("Доступне оновлення %1 (%2)").arg(remoteVersion, remoteCommit)
-                    : (silent ? QString() : tr("Встановлена актуальна версія (%1)").arg(localVersion));
-                emit self->updateStateChanged();
-            } catch (...) {
-                if (!silent) {
-                    self->m_updateStatusText = tr("Помилка формату маніфесту оновлень.");
-                    emit self->updateStateChanged();
+                QString tag = QString::fromStdString(j.value("tag_name", "")).trimmed();
+                if (tag.startsWith(QLatin1Char('v'), Qt::CaseInsensitive)) {
+                    tag.remove(0, 1);
                 }
+                QString installerUrl;
+                if (j.contains("assets") && j["assets"].is_array()) {
+                    for (const auto& asset : j["assets"]) {
+                        const QString name = QString::fromStdString(asset.value("name", ""));
+                        const QString url = QString::fromStdString(asset.value("browser_download_url", ""));
+                        if (name.compare(QStringLiteral("DevDialogue-Setup-x64.exe"), Qt::CaseInsensitive) == 0) {
+                            installerUrl = url;
+                            break;
+                        }
+                        if (installerUrl.isEmpty() && name.startsWith(QStringLiteral("DevDialogue-Setup-"), Qt::CaseInsensitive) &&
+                            name.endsWith(QStringLiteral(".exe"), Qt::CaseInsensitive)) {
+                            installerUrl = url;
+                        }
+                    }
+                }
+                self->applyUpdateCheckResult(tag, QString(), installerUrl, QString(), silent);
+            } catch (...) {
+                self->m_isCheckingUpdates = false;
+                if (!silent) {
+                    self->m_updateStatusText = tr("Помилка формату відповіді GitHub.");
+                }
+                emit self->updateStateChanged();
+            }
+        });
+}
+
+void BackendStatusViewModel::checkForUpdates(bool silent) {
+    if (!m_apiClient || m_isUpdating || m_isCheckingUpdates) {
+        return;
+    }
+    m_isCheckingUpdates = true;
+    if (!silent) {
+        m_updateStatusText = tr("Перевірка оновлень на GitHub...");
+    }
+    emit updateStateChanged();
+
+    const QUrl manifestUrl(QStringLiteral(
+        "https://github.com/iberikofer/dev-dialogue/releases/latest/download/latest.json"));
+    QNetworkRequest req(manifestUrl);
+    req.setRawHeader("User-Agent", "DevDialogue-Desktop");
+    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+
+    QPointer<BackendStatusViewModel> self(this);
+    m_apiClient->executeRawRequest(
+        req, "GET", QByteArray(), 8000,
+        [self, silent](int statusCode, const QByteArray& data, const QString& netErr) {
+            if (!self) {
+                return;
+            }
+            if (!netErr.isEmpty() || statusCode < 200 || statusCode >= 300) {
+                self->checkForUpdatesViaReleasesApi(silent);
+                return;
+            }
+            try {
+                const auto j = nlohmann::json::parse(data.constData(), data.constData() + data.size());
+                const QString remoteVersion = QString::fromStdString(j.value("version", "")).trimmed();
+                const QString remoteCommit = QString::fromStdString(j.value("commit", "")).trimmed();
+                const QString installerUrl = QString::fromStdString(j.value("installerUrl", "")).trimmed();
+                const QString sha256 = QString::fromStdString(j.value("sha256", "")).trimmed();
+
+                if (remoteVersion.isEmpty() || installerUrl.isEmpty()) {
+                    self->checkForUpdatesViaReleasesApi(silent);
+                    return;
+                }
+                self->applyUpdateCheckResult(remoteVersion, remoteCommit, installerUrl, sha256, silent);
+            } catch (...) {
+                self->checkForUpdatesViaReleasesApi(silent);
+            }
+        });
+}
+
+void BackendStatusViewModel::refreshFeatureFlags() {
+    if (!m_apiClient) {
+        return;
+    }
+    QNetworkRequest req(QUrl(QStringLiteral(
+        "https://raw.githubusercontent.com/iberikofer/dev-dialogue/main/app-features.json")));
+    req.setRawHeader("User-Agent", "DevDialogue-Desktop");
+    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+
+    QPointer<BackendStatusViewModel> self(this);
+    m_apiClient->executeRawRequest(
+        req, "GET", QByteArray(), 5000,
+        [self](int statusCode, const QByteArray& data, const QString& netErr) {
+            if (!self || !netErr.isEmpty() || statusCode < 200 || statusCode >= 300) {
+                return;
+            }
+            try {
+                const auto j = nlohmann::json::parse(data.constData(), data.constData() + data.size());
+                if (!j.is_object()) {
+                    return;
+                }
+                bool onlineMode = false;
+                if (j.contains("onlineMode") && j["onlineMode"].is_boolean()) {
+                    onlineMode = j["onlineMode"].get<bool>();
+                } else if (j.contains("authEnabled") && j["authEnabled"].is_boolean()) {
+                    onlineMode = j["authEnabled"].get<bool>();
+                }
+                emit self->onlineModeReceived(onlineMode);
+                emit self->featureFlagsReceived(onlineMode, onlineMode, onlineMode);
+            } catch (...) {
             }
         });
 }
@@ -964,17 +2115,44 @@ void BackendStatusViewModel::installUpdate() {
         return;
     }
 
+    const QString safeVersion = m_latestVersion.isEmpty() ? QStringLiteral("latest") : m_latestVersion;
+    const QString tempInstaller = QDir::tempPath() + QStringLiteral("/DevDialogue-Setup-%1-x64.exe").arg(safeVersion);
+    auto outFile = std::make_shared<QFile>(tempInstaller);
+    if (!outFile->open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        m_updateStatusText = tr("Не вдалося створити тимчасовий файл оновлення.");
+        emit updateStateChanged();
+        return;
+    }
+
     m_isUpdating = true;
     m_updateProgress = 0;
-    m_updateStatusText = tr("Завантаження інсталятора оновлення...");
+    m_updateStage = QStringLiteral("downloading");
+    m_updateStatusText = tr("Завантаження оновлення v%1...").arg(safeVersion);
     emit updateStateChanged();
 
     auto* nam = new QNetworkAccessManager(this);
     QNetworkRequest req{QUrl(m_latestInstallerUrl)};
+    req.setRawHeader("User-Agent", "DevDialogue-Desktop");
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
 
     QNetworkReply* reply = nam->get(req);
+    auto hasher = std::make_shared<QCryptographicHash>(QCryptographicHash::Sha256);
+    auto writeFailed = std::make_shared<bool>(false);
     QPointer<BackendStatusViewModel> self(this);
+
+    connect(reply, &QNetworkReply::readyRead, this, [reply, outFile, hasher, writeFailed]() {
+        if (*writeFailed) {
+            return;
+        }
+        const QByteArray chunk = reply->readAll();
+        if (!chunk.isEmpty()) {
+            hasher->addData(chunk);
+            if (outFile->write(chunk) != chunk.size()) {
+                *writeFailed = true;
+                reply->abort();
+            }
+        }
+    });
 
     connect(reply, &QNetworkReply::downloadProgress, this, [self](qint64 received, qint64 total) {
         if (!self || total <= 0) {
@@ -985,50 +2163,86 @@ void BackendStatusViewModel::installUpdate() {
         emit self->updateStateChanged();
     });
 
-    connect(reply, &QNetworkReply::finished, this, [self, reply, nam]() {
+    connect(reply, &QNetworkReply::finished, this, [self, reply, nam, outFile, hasher, writeFailed, tempInstaller]() {
+        const QByteArray remaining = reply->readAll();
+        if (!remaining.isEmpty() && !*writeFailed) {
+            hasher->addData(remaining);
+            if (outFile->write(remaining) != remaining.size()) {
+                *writeFailed = true;
+            }
+        }
+        outFile->flush();
+        outFile->close();
+
+        const auto netError = reply->error();
+        const QString errString = reply->errorString();
         reply->deleteLater();
         nam->deleteLater();
+
         if (!self) {
             return;
         }
-        if (reply->error() != QNetworkReply::NoError) {
+        if (*writeFailed || netError != QNetworkReply::NoError) {
+            QFile::remove(tempInstaller);
             self->m_isUpdating = false;
-            self->m_updateStatusText = tr("Помилка завантаження: %1").arg(reply->errorString());
+            self->m_updateStatusText = *writeFailed
+                ? tr("Не вдалося зберегти інсталятор на диск.")
+                : tr("Помилка завантаження: %1").arg(errString);
             emit self->updateStateChanged();
             return;
         }
 
-        const QByteArray bytes = reply->readAll();
         if (!self->m_latestInstallerSha256.isEmpty()) {
-            const QString actualHash = QString::fromLatin1(
-                QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex());
+            self->m_updateStage = QStringLiteral("verifying");
+            self->m_updateStatusText = tr("Перевірка цілісності файлу оновлення...");
+            emit self->updateStateChanged();
+            const QString actualHash = QString::fromLatin1(hasher->result().toHex());
             if (actualHash.compare(self->m_latestInstallerSha256, Qt::CaseInsensitive) != 0) {
+                QFile::remove(tempInstaller);
                 self->m_isUpdating = false;
+                self->m_updateStage.clear();
                 self->m_updateStatusText = tr("Помилка перевірки SHA-256 хешу оновлення.");
                 emit self->updateStateChanged();
                 return;
             }
         }
 
-        const QString tempInstaller = QDir::tempPath() + QStringLiteral("/DevDialogue-Setup-x64.exe");
-        QFile file(tempInstaller);
-        if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        self->m_updateStage = QStringLiteral("installing");
+        self->m_updateStatusText = tr("Встановлення оновлення та автоматичний перезапуск...");
+        emit self->updateStateChanged();
+
+        self->unloadLocalModelSync();
+
+        // Gracefully stop the local API backend so database handles flush cleanly
+        // before the installer updates program binaries. User data lives in %LocalAppData%.
+        if (self->m_localBackendProcess && self->m_localBackendProcess->state() != QProcess::NotRunning) {
+            self->m_localBackendProcess->terminate();
+            if (!self->m_localBackendProcess->waitForFinished(1200)) {
+                self->m_localBackendProcess->kill();
+                self->m_localBackendProcess->waitForFinished(500);
+            }
+        }
+
+        QStringList installerArgs = {
+            QStringLiteral("/SILENT"),
+            QStringLiteral("/CLOSEAPPLICATIONS"),
+            QStringLiteral("/RESTARTAPPLICATIONS"),
+            QStringLiteral("/AUTOSTART=1")
+        };
+
+        // If launched from an installed copy, preserve its exact installation directory.
+        const QString appDir = QCoreApplication::applicationDirPath();
+        if (QFileInfo::exists(QDir(appDir).filePath(QStringLiteral("unins000.exe")))) {
+            installerArgs.append(QStringLiteral("/DIR=%1").arg(QDir::toNativeSeparators(appDir)));
+        }
+
+        if (!QProcess::startDetached(tempInstaller, installerArgs)) {
             self->m_isUpdating = false;
-            self->m_updateStatusText = tr("Не вдалося зберегти інсталятор у тимчасову папку.");
+            self->m_updateStatusText = tr("Не вдалося запустити інсталятор оновлення.");
             emit self->updateStateChanged();
             return;
         }
-        file.write(bytes);
-        file.close();
 
-        self->m_updateStatusText = tr("Запуск оновлення...");
-        emit self->updateStateChanged();
-
-        QProcess::startDetached(tempInstaller, {
-            QStringLiteral("/SILENT"),
-            QStringLiteral("/CLOSEAPPLICATIONS"),
-            QStringLiteral("/RESTARTAPPLICATIONS")
-        });
         QCoreApplication::quit();
     });
 }

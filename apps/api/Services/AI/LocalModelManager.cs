@@ -26,15 +26,25 @@ public sealed record LocalModelStatusDto(
     string SttModelName = "parakeet-tdt-0.6b-v3",
     bool BypassLocalModels = false,
     bool HasCloudApiKey = false,
-    string CloudBaseUrl = ""
+    string CloudBaseUrl = "",
+    bool ModelLoadedInContext = false,
+    bool IsLoadingModel = false,
+    IReadOnlyList<string>? InstalledModels = null,
+    string DownloadingModel = "",
+    bool SttDownloading = false,
+    int SttDownloadProgress = 0,
+    bool SttInitializing = false,
+    string SttError = ""
 );
 
 /// <summary>
-/// Inspects and downloads the local Ollama model (default: gemma4:e4b)
-/// so interviews cannot start while the required local model is missing.
+/// Inspects and downloads the local Ollama models (e.g. qwen2.5:1.5b, gemma3:4b, gemma4:e4b)
+/// and manages preload/unload lifecycle tied to the desktop application.
 /// </summary>
 public sealed class LocalModelManager
 {
+    public static readonly string[] SupportedCatalogModels = ["qwen2.5:1.5b", "gemma3:4b", "gemma4:e4b"];
+
     private readonly IConfiguration _config;
     private readonly ILogger<LocalModelManager> _logger;
     private readonly ParakeetSpeechToTextService _sttService;
@@ -42,9 +52,16 @@ public sealed class LocalModelManager
     private readonly object _sync = new();
 
     private bool _isDownloading;
+    private bool _isLoadingModel;
     private int _downloadProgress;
+    private string _downloadingModel = string.Empty;
     private string _statusText = string.Empty;
     private string _lastError = string.Empty;
+    private bool _sttDownloading;
+    private int _sttDownloadProgress;
+    private bool _sttInitializing;
+    private string _sttError = string.Empty;
+    private int _sttWorkflowRunning;
 
     public LocalModelManager(
         IConfiguration config,
@@ -98,7 +115,11 @@ public sealed class LocalModelManager
                 Error: string.Empty,
                 BypassLocalModels: _aiMode.BypassLocalModels,
                 HasCloudApiKey: _aiMode.HasCloudApiKey,
-                CloudBaseUrl: _aiMode.CloudBaseUrl
+                CloudBaseUrl: _aiMode.CloudBaseUrl,
+                ModelLoadedInContext: true,
+                IsLoadingModel: false,
+                InstalledModels: Array.Empty<string>(),
+                DownloadingModel: string.Empty
             );
         }
 
@@ -106,6 +127,8 @@ public sealed class LocalModelManager
         var installed = !string.IsNullOrEmpty(ollamaPath);
         var running = false;
         var modelDownloaded = false;
+        var modelLoadedInContext = false;
+        var installedSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         if (installed && autoStartOllama && !await PingOllamaAsync(cancellationToken))
         {
@@ -124,13 +147,20 @@ public sealed class LocalModelManager
                 {
                     foreach (var item in modelsArr.EnumerateArray())
                     {
-                        var name = item.TryGetProperty("name", out var n) ? n.GetString() : null;
-                        var modelField = item.TryGetProperty("model", out var m) ? m.GetString() : null;
+                        var name = item.TryGetProperty("name", out var n) ? n.GetString()?.Trim() : null;
+                        var modelField = item.TryGetProperty("model", out var m) ? m.GetString()?.Trim() : null;
+                        if (!string.IsNullOrWhiteSpace(name))
+                        {
+                            installedSet.Add(name);
+                        }
+                        if (!string.IsNullOrWhiteSpace(modelField))
+                        {
+                            installedSet.Add(modelField);
+                        }
                         if (string.Equals(name, model, StringComparison.OrdinalIgnoreCase)
                             || string.Equals(modelField, model, StringComparison.OrdinalIgnoreCase))
                         {
                             modelDownloaded = true;
-                            break;
                         }
                     }
                 }
@@ -141,25 +171,55 @@ public sealed class LocalModelManager
             running = false;
         }
 
-        if (!running && HasManifestOnDisk(model))
+        if (running && modelDownloaded)
         {
-            modelDownloaded = true;
+            modelLoadedInContext = await IsModelLoadedInContextAsync(model, cancellationToken);
+        }
+
+        if (!running)
+        {
+            if (HasManifestOnDisk(model))
+            {
+                modelDownloaded = true;
+                installedSet.Add(model);
+            }
+            foreach (var catalogModel in SupportedCatalogModels)
+            {
+                if (HasManifestOnDisk(catalogModel))
+                {
+                    installedSet.Add(catalogModel);
+                }
+            }
         }
 
         bool downloading;
+        bool loadingModel;
         int progress;
+        string downloadingModel;
         string statusText;
         string error;
+        bool sttDownloading;
+        int sttDownloadProgress;
+        bool sttInitializing;
+        string sttError;
         lock (_sync)
         {
             downloading = _isDownloading;
-            progress = modelDownloaded ? 100 : _downloadProgress;
-            statusText = modelDownloaded
-                ? (running ? "Ready" : "Ollama stopped")
-                : (_isDownloading && !string.IsNullOrWhiteSpace(_statusText)
-                    ? _statusText
+            loadingModel = _isLoadingModel;
+            downloadingModel = _isDownloading ? _downloadingModel : string.Empty;
+            progress = downloading ? _downloadProgress : (modelDownloaded ? 100 : 0);
+            statusText = downloading && !string.IsNullOrWhiteSpace(_statusText)
+                ? _statusText
+                : (modelDownloaded
+                    ? (modelLoadedInContext
+                        ? "Ready"
+                        : (loadingModel ? "Loading model into context..." : (running ? "Model downloaded" : "Ollama stopped")))
                     : (installed ? "Model not downloaded" : "Ollama not installed"));
             error = _lastError;
+            sttDownloading = _sttDownloading;
+            sttDownloadProgress = _sttDownloading ? _sttDownloadProgress : (_sttService.IsModelAvailable ? 100 : 0);
+            sttInitializing = _sttInitializing;
+            sttError = _sttError;
         }
 
         return new LocalModelStatusDto(
@@ -173,10 +233,333 @@ public sealed class LocalModelManager
             DownloadProgress: progress,
             StatusText: statusText,
             Error: error,
+            SttModelReady: _sttService.IsModelAvailable,
+            SttModelInitialized: _sttService.IsInitialized,
+            SttModelName: _sttService.ModelName,
             BypassLocalModels: _aiMode.BypassLocalModels,
             HasCloudApiKey: _aiMode.HasCloudApiKey,
-            CloudBaseUrl: _aiMode.CloudBaseUrl
+            CloudBaseUrl: _aiMode.CloudBaseUrl,
+            ModelLoadedInContext: modelLoadedInContext,
+            IsLoadingModel: loadingModel,
+            InstalledModels: installedSet.OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList(),
+            DownloadingModel: downloadingModel,
+            SttDownloading: sttDownloading,
+            SttDownloadProgress: sttDownloadProgress,
+            SttInitializing: sttInitializing,
+            SttError: sttError
         );
+    }
+
+    public Task<LocalModelStatusDto> StartPreloadAsync(CancellationToken cancellationToken = default)
+    {
+        if (!IsLocalModelRequired)
+        {
+            return GetStatusAsync(cancellationToken, autoStartOllama: false);
+        }
+
+        lock (_sync)
+        {
+            if (_isLoadingModel || _isDownloading)
+            {
+                return GetStatusAsync(cancellationToken, autoStartOllama: false);
+            }
+            _isLoadingModel = true;
+            _lastError = string.Empty;
+        }
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                if (!await EnsureOllamaRunningAsync(CancellationToken.None))
+                {
+                    throw new InvalidOperationException($"Ollama server did not respond on {OllamaUrl}.");
+                }
+                if (!HasManifestOnDisk(ModelName))
+                {
+                    return;
+                }
+                // Evict any OTHER models currently sitting in VRAM so only one model occupies memory.
+                await UnloadOtherModelsAsync(ModelName, CancellationToken.None);
+
+                if (await IsModelLoadedInContextAsync(ModelName, CancellationToken.None))
+                {
+                    return;
+                }
+
+                using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(3) };
+                var payload = new
+                {
+                    model = ModelName,
+                    prompt = "",
+                    keep_alive = "30m",
+                    stream = false,
+                    options = new
+                    {
+                        num_ctx = 8192
+                    }
+                };
+                using var resp = await http.PostAsJsonAsync($"{OllamaUrl}/api/generate", payload, CancellationToken.None);
+                resp.EnsureSuccessStatusCode();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to preload model {Model} into Ollama context.", ModelName);
+                lock (_sync)
+                {
+                    _lastError = ex.Message;
+                }
+            }
+            finally
+            {
+                lock (_sync)
+                {
+                    _isLoadingModel = false;
+                }
+            }
+        });
+
+        return GetStatusAsync(cancellationToken, autoStartOllama: true);
+    }
+
+    public async Task<LocalModelStatusDto> SelectModelAsync(string targetModel, CancellationToken cancellationToken = default)
+    {
+        var trimmed = (targetModel ?? string.Empty).Trim();
+        if (string.IsNullOrWhiteSpace(trimmed))
+        {
+            return await GetStatusAsync(cancellationToken, autoStartOllama: false);
+        }
+
+        var previousModel = ModelName;
+        if (!string.Equals(previousModel, trimmed, StringComparison.OrdinalIgnoreCase))
+        {
+            await UnloadModelAsync(previousModel, cancellationToken);
+            _aiMode.SetOllamaModel(trimmed);
+        }
+
+        lock (_sync)
+        {
+            _lastError = string.Empty;
+        }
+
+        return await StartPreloadAsync(cancellationToken);
+    }
+
+    public async Task UnloadModelAsync(CancellationToken cancellationToken = default)
+    {
+        await UnloadModelAsync(null, cancellationToken);
+    }
+
+    public async Task UnloadModelAsync(string? specificModel, CancellationToken cancellationToken = default)
+    {
+        if (!IsLocalModelRequired)
+        {
+            return;
+        }
+        try
+        {
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(3) };
+            var modelsToUnload = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (!string.IsNullOrWhiteSpace(specificModel))
+            {
+                modelsToUnload.Add(specificModel.Trim());
+            }
+            else
+            {
+                modelsToUnload.Add(ModelName);
+                try
+                {
+                    using var psResp = await http.GetAsync($"{OllamaUrl}/api/ps", cancellationToken);
+                    if (psResp.IsSuccessStatusCode)
+                    {
+                        var psJson = await psResp.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: cancellationToken);
+                        if (psJson.TryGetProperty("models", out var modelsArr) && modelsArr.ValueKind == JsonValueKind.Array)
+                        {
+                            foreach (var item in modelsArr.EnumerateArray())
+                            {
+                                var name = item.TryGetProperty("name", out var n) ? n.GetString()?.Trim() : null;
+                                var modelField = item.TryGetProperty("model", out var m) ? m.GetString()?.Trim() : null;
+                                if (!string.IsNullOrWhiteSpace(name)) modelsToUnload.Add(name);
+                                else if (!string.IsNullOrWhiteSpace(modelField)) modelsToUnload.Add(modelField);
+                            }
+                        }
+                    }
+                }
+                catch
+                {
+                    // Ignore ps failure and still try ModelName.
+                }
+            }
+
+            foreach (var m in modelsToUnload)
+            {
+                try
+                {
+                    var payload = new
+                    {
+                        model = m,
+                        prompt = "",
+                        keep_alive = 0,
+                        stream = false
+                    };
+                    using var _ = await http.PostAsJsonAsync($"{OllamaUrl}/api/generate", payload, cancellationToken);
+                }
+                catch
+                {
+                    // Best-effort per-model unload.
+                }
+            }
+        }
+        catch
+        {
+            // Best-effort unload on shutdown.
+        }
+    }
+
+    public async Task UnloadOtherModelsAsync(string keepModel, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(3) };
+            using var psResp = await http.GetAsync($"{OllamaUrl}/api/ps", cancellationToken);
+            if (!psResp.IsSuccessStatusCode) return;
+
+            var psJson = await psResp.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: cancellationToken);
+            if (!psJson.TryGetProperty("models", out var modelsArr) || modelsArr.ValueKind != JsonValueKind.Array)
+            {
+                return;
+            }
+
+            foreach (var item in modelsArr.EnumerateArray())
+            {
+                var name = item.TryGetProperty("name", out var n) ? n.GetString()?.Trim() : null;
+                var modelField = item.TryGetProperty("model", out var m) ? m.GetString()?.Trim() : null;
+                var loadedName = !string.IsNullOrWhiteSpace(name) ? name : modelField;
+                if (string.IsNullOrWhiteSpace(loadedName)
+                    || string.Equals(loadedName, keepModel, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    var payload = new { model = loadedName, prompt = "", keep_alive = 0, stream = false };
+                    using var _ = await http.PostAsJsonAsync($"{OllamaUrl}/api/generate", payload, cancellationToken);
+                    _logger.LogInformation("Evicted non-active Ollama model {Model} from VRAM before loading {Keep}.", loadedName, keepModel);
+                }
+                catch
+                {
+                    // Best-effort eviction.
+                }
+            }
+        }
+        catch
+        {
+            // Ignore /api/ps failure.
+        }
+    }
+
+    public Task EnsureSttAutoReadyAsync()
+    {
+        if (_sttService.IsInitialized)
+        {
+            return Task.CompletedTask;
+        }
+        if (Interlocked.CompareExchange(ref _sttWorkflowRunning, 1, 0) != 0)
+        {
+            return Task.CompletedTask;
+        }
+
+        return Task.Run(async () =>
+        {
+            try
+            {
+                lock (_sync)
+                {
+                    _sttError = string.Empty;
+                }
+
+                if (!_sttService.IsModelAvailable)
+                {
+                    lock (_sync)
+                    {
+                        _sttDownloading = true;
+                        _sttDownloadProgress = 0;
+                    }
+                    await DownloadParakeetSttAsync(trackStandaloneProgress: true);
+                    lock (_sync)
+                    {
+                        _sttDownloading = false;
+                        _sttDownloadProgress = 100;
+                    }
+                }
+
+                if (_sttService.IsModelAvailable && !_sttService.IsInitialized)
+                {
+                    lock (_sync)
+                    {
+                        _sttInitializing = true;
+                    }
+                    var ok = await _sttService.EnsureReadyAsync(forceReload: false, CancellationToken.None);
+                    if (!ok)
+                    {
+                        lock (_sync)
+                        {
+                            _sttError = "Failed to initialize Parakeet STT recognizer.";
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Automatic Parakeet STT preparation failed.");
+                lock (_sync)
+                {
+                    _sttError = ex.Message;
+                }
+            }
+            finally
+            {
+                lock (_sync)
+                {
+                    _sttDownloading = false;
+                    _sttInitializing = false;
+                }
+                Interlocked.Exchange(ref _sttWorkflowRunning, 0);
+            }
+        });
+    }
+
+    private async Task<bool> IsModelLoadedInContextAsync(string modelName, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(1.5) };
+            using var resp = await http.GetAsync($"{OllamaUrl}/api/ps", cancellationToken);
+            if (!resp.IsSuccessStatusCode)
+            {
+                return false;
+            }
+            var json = await resp.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: cancellationToken);
+            if (json.TryGetProperty("models", out var modelsArr) && modelsArr.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in modelsArr.EnumerateArray())
+                {
+                    var name = item.TryGetProperty("name", out var n) ? n.GetString() : null;
+                    var modelField = item.TryGetProperty("model", out var m) ? m.GetString() : null;
+                    if (string.Equals(name, modelName, StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(modelField, modelName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+        catch
+        {
+            return false;
+        }
+        return false;
     }
 
     public async Task<bool> RestartOllamaAsync(CancellationToken cancellationToken = default)
@@ -203,8 +586,9 @@ public sealed class LocalModelManager
         {
             return true;
         }
-        if (!_sttService.IsModelAvailable)
+        if (!_sttService.IsModelAvailable || !_sttService.IsInitialized)
         {
+            _ = EnsureSttAutoReadyAsync();
             return false;
         }
         var status = await GetStatusAsync(cancellationToken);
@@ -223,8 +607,9 @@ public sealed class LocalModelManager
         return true;
     }
 
-    public Task<LocalModelStatusDto> StartDownloadAsync(CancellationToken cancellationToken = default)
+    public Task<LocalModelStatusDto> StartDownloadAsync(CancellationToken cancellationToken = default, string? targetModel = null)
     {
+        var modelToPull = string.IsNullOrWhiteSpace(targetModel) ? ModelName : targetModel.Trim();
         lock (_sync)
         {
             if (_isDownloading)
@@ -232,17 +617,19 @@ public sealed class LocalModelManager
                 return GetStatusAsync(cancellationToken);
             }
             _isDownloading = true;
+            _downloadingModel = modelToPull;
             _downloadProgress = 0;
             _lastError = string.Empty;
-            _statusText = "Preparing local model download...";
+            _statusText = $"Preparing download for {modelToPull}...";
         }
 
-        _ = Task.Run(RunDownloadWorkflowAsync);
+        _ = Task.Run(() => RunDownloadWorkflowAsync(modelToPull));
         return GetStatusAsync(cancellationToken);
     }
 
-    private async Task RunDownloadWorkflowAsync()
+    private async Task RunDownloadWorkflowAsync(string modelToPull)
     {
+        var succeeded = false;
         try
         {
             var ollamaExe = FindOllamaExecutable();
@@ -262,7 +649,7 @@ public sealed class LocalModelManager
                 throw new InvalidOperationException($"Ollama server did not respond on {OllamaUrl}.");
             }
 
-            var pulled = await PullModelAsync();
+            var pulled = await PullModelAsync(modelToPull);
             if (pulled == PullOutcome.RequiresOllamaUpdate)
             {
                 UpdateProgress(3, "Updating Ollama to the latest version...");
@@ -271,7 +658,7 @@ public sealed class LocalModelManager
                 {
                     throw new InvalidOperationException($"Updated Ollama server did not respond on {OllamaUrl}.");
                 }
-                var retried = await PullModelAsync();
+                var retried = await PullModelAsync(modelToPull);
                 if (retried == PullOutcome.RequiresOllamaUpdate)
                 {
                     throw new InvalidOperationException("Ollama still requires a newer version to pull this model.");
@@ -283,11 +670,18 @@ public sealed class LocalModelManager
                 await DownloadParakeetSttAsync();
             }
 
+            var previousModel = ModelName;
+            if (!string.Equals(previousModel, modelToPull, StringComparison.OrdinalIgnoreCase))
+            {
+                await UnloadModelAsync(previousModel, CancellationToken.None);
+            }
+            _aiMode.SetOllamaModel(modelToPull);
             UpdateProgress(100, "Ready");
+            succeeded = true;
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to download local AI model {Model}", ModelName);
+            _logger.LogError(ex, "Failed to download local AI model {Model}", modelToPull);
             lock (_sync)
             {
                 _lastError = ex.Message;
@@ -299,6 +693,19 @@ public sealed class LocalModelManager
             lock (_sync)
             {
                 _isDownloading = false;
+                _downloadingModel = string.Empty;
+            }
+        }
+
+        if (succeeded)
+        {
+            try
+            {
+                await StartPreloadAsync(CancellationToken.None);
+            }
+            catch
+            {
+                // Preload errors are captured inside StartPreloadAsync.
             }
         }
     }
@@ -309,12 +716,12 @@ public sealed class LocalModelManager
         RequiresOllamaUpdate
     }
 
-    private async Task<PullOutcome> PullModelAsync()
+    private async Task<PullOutcome> PullModelAsync(string modelToPull)
     {
-        UpdateProgress(5, $"Downloading {ModelName}...");
+        UpdateProgress(5, $"Downloading {modelToPull}...");
         using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(60) };
         var payload = new StringContent(
-            JsonSerializer.Serialize(new { name = ModelName, stream = true }),
+            JsonSerializer.Serialize(new { name = modelToPull, stream = true }),
             Encoding.UTF8,
             "application/json");
 
@@ -376,7 +783,7 @@ public sealed class LocalModelManager
 
                         var rawPct = sumTotal > 0 ? (int)Math.Round(sumCompleted * 100.0 / sumTotal) : 5;
                         maxPullPct = Math.Max(maxPullPct, Math.Clamp(rawPct, 5, 99));
-                        UpdateProgress(maxPullPct, $"Downloading {ModelName} ({maxPullPct}%)...");
+                        UpdateProgress(maxPullPct, $"Downloading {modelToPull} ({maxPullPct}%)...");
                         continue;
                     }
                 }
@@ -395,28 +802,67 @@ public sealed class LocalModelManager
         return PullOutcome.Succeeded;
     }
 
-    private async Task DownloadParakeetSttAsync()
+    private async Task DownloadParakeetSttAsync(bool trackStandaloneProgress = false)
     {
         var targetDir = ParakeetSpeechToTextService.DefaultInstallDirectory;
         Directory.CreateDirectory(targetDir);
         var files = new[] { "encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt" };
+        // Approximate weights (encoder ~652 MB, decoder ~12 MB, joiner ~2 MB, tokens <1 MB)
+        var weights = new[] { 95.0, 3.0, 1.5, 0.5 };
         const string baseUrl = "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/main";
 
         using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(30) };
+        double completedWeight = 0.0;
+
         for (int i = 0; i < files.Length; i++)
         {
             var fileName = files[i];
             var dest = Path.Combine(targetDir, fileName);
-            if (File.Exists(dest))
+            if (File.Exists(dest) && new FileInfo(dest).Length > 0)
             {
+                completedWeight += weights[i];
+                if (trackStandaloneProgress)
+                {
+                    lock (_sync) { _sttDownloadProgress = Math.Clamp((int)Math.Round(completedWeight), 0, 99); }
+                }
                 continue;
             }
-            UpdateProgress(90 + i * 2, $"Downloading speech model ({fileName})...");
+
+            if (!trackStandaloneProgress)
+            {
+                UpdateProgress(90 + i * 2, $"Downloading speech model ({fileName})...");
+            }
+
+            var tmpDest = dest + ".part";
             using var resp = await http.GetAsync($"{baseUrl}/{fileName}", HttpCompletionOption.ResponseHeadersRead);
             resp.EnsureSuccessStatusCode();
-            await using var src = await resp.Content.ReadAsStreamAsync();
-            await using var dst = File.Create(dest);
-            await src.CopyToAsync(dst);
+            var totalBytes = resp.Content.Headers.ContentLength ?? -1L;
+
+            await using (var src = await resp.Content.ReadAsStreamAsync())
+            await using (var dst = File.Create(tmpDest))
+            {
+                var buffer = new byte[81920];
+                long readTotal = 0;
+                int n;
+                while ((n = await src.ReadAsync(buffer)) > 0)
+                {
+                    await dst.WriteAsync(buffer.AsMemory(0, n));
+                    readTotal += n;
+                    if (trackStandaloneProgress && totalBytes > 0)
+                    {
+                        var fileFrac = Math.Clamp((double)readTotal / totalBytes, 0.0, 1.0);
+                        var pct = Math.Clamp((int)Math.Round(completedWeight + fileFrac * weights[i]), 1, 99);
+                        lock (_sync) { _sttDownloadProgress = pct; }
+                    }
+                }
+            }
+
+            File.Move(tmpDest, dest, overwrite: true);
+            completedWeight += weights[i];
+            if (trackStandaloneProgress)
+            {
+                lock (_sync) { _sttDownloadProgress = Math.Clamp((int)Math.Round(completedWeight), 1, 100); }
+            }
         }
     }
 

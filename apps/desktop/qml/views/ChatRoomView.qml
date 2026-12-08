@@ -17,7 +17,6 @@ AppPage {
     property bool sidebarExpanded: true
     property bool chatOpen: false
     property bool devicePromptShownThisRun: false
-    signal debugRequested()
 
     function syncAvatarViewport() {
         if (!avatarAllowed || !active_ || deviceSettings.open || avatarSlot.width <= 10 || avatarSlot.height <= 10) {
@@ -105,6 +104,7 @@ AppPage {
 
     onChatOpenChanged: {
         Qt.callLater(syncAvatarViewport)
+        avatarSyncRetry.restart()
         if (chatOpen && !chatVM.awaitingNextAction) {
             Qt.callLater(() => {
                 avatarHost.focusHostWindow()
@@ -112,10 +112,34 @@ AppPage {
             })
         }
     }
-    onAvatarAllowedChanged: Qt.callLater(syncAvatarViewport)
-    onSidebarExpandedChanged: Qt.callLater(syncAvatarViewport)
+    onAvatarAllowedChanged: {
+        Qt.callLater(syncAvatarViewport)
+        avatarSyncRetry.restart()
+    }
+    onSidebarExpandedChanged: {
+        Qt.callLater(syncAvatarViewport)
+        avatarSyncRetry.restart()
+    }
     onWidthChanged: Qt.callLater(syncAvatarViewport)
     onHeightChanged: Qt.callLater(syncAvatarViewport)
+
+    Timer {
+        id: avatarSyncRetry
+        interval: 220
+        onTriggered: page.syncAvatarViewport()
+    }
+
+    Connections {
+        target: avatarHost
+        function onReadyChanged() {
+            Qt.callLater(page.syncAvatarViewport)
+            avatarSyncRetry.restart()
+        }
+        function onAvailableChanged() {
+            Qt.callLater(page.syncAvatarViewport)
+            avatarSyncRetry.restart()
+        }
+    }
 
     active: active_
     onActiveChanged: {
@@ -142,6 +166,9 @@ AppPage {
             avatarHost.reload()
         }
         Qt.callLater(syncAvatarViewport)
+        if (active) {
+            avatarSyncRetry.restart()
+        }
     }
 
     Connections {
@@ -218,7 +245,7 @@ AppPage {
 
     title: qsTr("Interview")
     subtitle: qsTr("Answers: %1  ·  Time: %2").arg(chatVM.candidateAnswersCount).arg(chatVM.elapsedText)
-    badgeText: chatVM.isLocalSession ? qsTr("Offline demo") : ""
+    badgeText: ""
     bodyPadding: 20
     bodySpacing: 12
 
@@ -240,17 +267,6 @@ AppPage {
     ]
 
     actions: [
-        TactileButton {
-            variant: "secondary"
-            text: "Debug"
-            iconLeft: "code-xml"
-            iconSize: 14
-            fontSize: Typography.xs
-            leftPadding: 14
-            rightPadding: 14
-            implicitHeight: 38
-            onClicked: page.debugRequested()
-        },
         Item {
             implicitWidth: finishButton.implicitWidth
             implicitHeight: finishButton.implicitHeight
@@ -708,18 +724,12 @@ AppPage {
                             AppText {
                                 Layout.fillWidth: true
                                 text: chatVM.avatarGender === "Female"
-                                    ? qsTr("AI Interviewer (Female)")
-                                    : qsTr("Vladyslav · AI Interviewer")
+                                    ? I18n.t("AI-інтерв'ювер", "AI Interviewer")
+                                    : I18n.t("Владислав · AI-інтерв'ювер", "Vladyslav · AI Interviewer")
                                 font.pixelSize: Typography.xs
                                 font.weight: Typography.semibold
                                 color: Theme.zinc200
                                 elide: Text.ElideRight
-                            }
-                            Badge {
-                                tone: "blue"
-                                mono: true
-                                text: chatVM.avatarEmotion
-                                fontSize: Typography.micro
                             }
                         }
 
@@ -816,9 +826,11 @@ AppPage {
                         spacing: 6
 
                         Badge {
-                            tone: webcamService.active ? "emerald" : "neutral"
+                            visible: webcamService.active
+                            tone: "emerald"
+                            dot: true
                             mono: true
-                            text: webcamService.active ? qsTr("CAM LIVE") : qsTr("CANDIDATE")
+                            text: qsTr("LIVE")
                             fontSize: Typography.micro
                         }
 

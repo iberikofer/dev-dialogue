@@ -49,6 +49,11 @@ SettingsViewModel::SettingsViewModel(std::shared_ptr<services::AuthService> auth
     m_micMuteShortcut = settings.value(QStringLiteral("shortcuts/micMute"), QLatin1String(DefaultMicMuteShortcut)).toString();
     m_cameraToggleShortcut = settings.value(QStringLiteral("shortcuts/cameraToggle"), QLatin1String(DefaultCameraToggleShortcut)).toString();
     m_aiMuteShortcut = settings.value(QStringLiteral("shortcuts/aiMute"), QLatin1String(DefaultAiMuteShortcut)).toString();
+
+    const QString savedUiLang = settings.value(QStringLiteral("app/uiLanguage"), QStringLiteral("uk")).toString().trimmed().toLower();
+    m_uiLanguage = (savedUiLang == QLatin1String("en")) ? QStringLiteral("en") : QStringLiteral("uk");
+    const QString savedModelLang = settings.value(QStringLiteral("app/modelLanguage"), QStringLiteral("uk")).toString().trimmed().toLower();
+    m_modelLanguage = (savedModelLang == QLatin1String("en")) ? QStringLiteral("en") : QStringLiteral("uk");
 }
 
 QString SettingsViewModel::displayName() const {
@@ -97,6 +102,10 @@ bool SettingsViewModel::isDemoAccount() const {
     }
     const auto user = m_authService->currentUser();
     return user.has_value() && user->id == DemoUserId;
+}
+
+bool SettingsViewModel::isGuest() const {
+    return !m_authService || !m_authService->currentUser().has_value();
 }
 
 void SettingsViewModel::setMicMode(const QString& mode) {
@@ -162,6 +171,30 @@ void SettingsViewModel::setRecordingShortcut(bool recording) {
     if (m_recordingShortcut != recording) {
         m_recordingShortcut = recording;
         emit recordingShortcutChanged();
+    }
+}
+
+void SettingsViewModel::setUiLanguage(const QString& language) {
+    const QString normalized = (language.trimmed().toLower() == QLatin1String("en"))
+        ? QStringLiteral("en")
+        : QStringLiteral("uk");
+    if (m_uiLanguage != normalized) {
+        m_uiLanguage = normalized;
+        QSettings settings(QStringLiteral("DevDialogue"), QStringLiteral("DevDialogue"));
+        settings.setValue(QStringLiteral("app/uiLanguage"), normalized);
+        emit languageSettingsChanged();
+    }
+}
+
+void SettingsViewModel::setModelLanguage(const QString& language) {
+    const QString normalized = (language.trimmed().toLower() == QLatin1String("en"))
+        ? QStringLiteral("en")
+        : QStringLiteral("uk");
+    if (m_modelLanguage != normalized) {
+        m_modelLanguage = normalized;
+        QSettings settings(QStringLiteral("DevDialogue"), QStringLiteral("DevDialogue"));
+        settings.setValue(QStringLiteral("app/modelLanguage"), normalized);
+        emit languageSettingsChanged();
     }
 }
 
@@ -245,11 +278,6 @@ bool SettingsViewModel::eventFilter(QObject* watched, QEvent* event) {
     }
 
     const Qt::KeyboardModifiers mods = cleanModifiers(static_cast<int>(ke->modifiers()));
-    if ((mods & Qt::ShiftModifier) && (mods & Qt::AltModifier) &&
-        (ke->key() == Qt::Key_X || ke->nativeVirtualKey() == 0x58)) {
-        emit systemMonitorToggleTriggered();
-        return true;
-    }
 
     QObject* focusObj = QGuiApplication::focusObject();
     const bool inTextInput = focusObj &&

@@ -14,7 +14,7 @@ Rectangle {
     // Which entry is highlighted: "home", "setup", "session", "admin", "account".
     property string current
     signal navigate(string target)
-    signal openServicesRequested()
+    signal openModelSettings()
 
     readonly property bool showAdmin: authVM.isAdmin && authVM.isAdminViewActive
 
@@ -62,7 +62,6 @@ Rectangle {
         case "study_plan": return studyPlanItem
         case "daily": return dailyItem
         case "achievements": return achievementsItem
-        case "progress": return progressItem
         case "library": return libraryItem
         case "session": return sessionItem.visible ? sessionItem : null
         case "admin": return adminItem.visible ? adminItem : null
@@ -120,16 +119,132 @@ Rectangle {
             }
         }
 
+        // Top-left honest system readiness indicator right under Dev Dialogue
+        AbstractButton {
+            id: modelIndicator
+            Layout.fillWidth: true
+            implicitHeight: backendVM.systemFullyReady ? 28 : 34
+            hoverEnabled: true
+            onClicked: sidebar.openModelSettings()
+            HoverHandler { cursorShape: Qt.PointingHandCursor }
+            AppToolTip {
+                side: sidebar.expanded ? "bottom" : "right"
+                delay: 200
+                visible: modelIndicator.hovered
+                text: {
+                    const apiMark = !backendVM.isOffline ? "✓" : "…"
+                    const llmMark = backendVM.modelLoadedInContext ? "✓" : (backendVM.isDownloadingModel ? backendVM.modelDownloadProgress + "%" : "…")
+                    const sttMark = (backendVM.sttModelReady && backendVM.sttModelInitialized)
+                        ? "✓"
+                        : (backendVM.sttDownloading ? backendVM.sttDownloadProgress + "%" : "…")
+                    const avatarMark = backendVM.avatarServerReady ? "✓" : "…"
+                    const header = backendVM.systemFullyReady
+                        ? I18n.t("Готово до роботи (100%). Клік — налаштування моделі", "Ready to work (100%). Click for model settings")
+                        : I18n.t("Підготовка системи: %1%. Клік — налаштування моделі", "Preparing system: %1%. Click for model settings").arg(backendVM.readinessPercent)
+                    return header
+                        + "\n" + apiMark + " API (" + (!backendVM.isOffline ? "online" : I18n.t("запуск", "starting")) + ")"
+                        + "\n" + llmMark + " " + I18n.t("Модель", "Model") + " (" + backendVM.localModelName + ")"
+                        + "\n" + sttMark + " " + I18n.t("Голос (Parakeet STT)", "Voice (Parakeet STT)")
+                        + "\n" + avatarMark + " 3D-" + I18n.t("аватар", "avatar")
+                }
+            }
+
+            background: Rectangle {
+                radius: Theme.radiusSm
+                color: modelIndicator.hovered ? Qt.rgba(1, 1, 1, 0.05) : "transparent"
+            }
+            contentItem: Item {
+                PulseDot {
+                    id: modelDot
+                    x: sidebar.expanded ? 14 : (parent.width - width) / 2
+                    y: backendVM.systemFullyReady ? (parent.height - height) / 2 : 9
+                    size: 7
+                    color: backendVM.systemFullyReady
+                        ? Theme.emerald500
+                        : (backendVM.readinessStage === "error"
+                            ? Theme.red400
+                            : (backendVM.readinessStage === "llm_missing" ? Theme.amber500 : Theme.blue400))
+                    pingColor: backendVM.systemFullyReady ? Theme.emerald400 : Theme.blue400
+                    pinging: !backendVM.systemFullyReady
+                        && backendVM.readinessStage !== "llm_missing"
+                        && backendVM.readinessStage !== "error"
+                }
+                MonoText {
+                    id: readinessLabelText
+                    anchors.left: modelDot.right
+                    anchors.leftMargin: 10
+                    anchors.right: parent.right
+                    anchors.rightMargin: 8
+                    anchors.verticalCenter: modelDot.verticalCenter
+                    visible: sidebar.expanded
+                    elide: Text.ElideRight
+                    text: {
+                        if (backendVM.systemFullyReady)
+                            return I18n.t("Готово до роботи", "Ready")
+                        const pct = backendVM.readinessPercent
+                        switch (backendVM.readinessStage) {
+                        case "api":
+                            return I18n.t("Запуск API · %1%", "Starting API · %1%").arg(pct)
+                        case "llm_download":
+                            return I18n.t("Модель %1% · %2%", "Model %1% · %2%").arg(backendVM.modelDownloadProgress).arg(pct)
+                        case "llm_missing":
+                            return I18n.t("Обрати модель", "Select model")
+                        case "llm_warmup":
+                            return I18n.t("Прогрів AI · %1%", "Warming AI · %1%").arg(pct)
+                        case "stt_download":
+                            return I18n.t("Голос STT %1% · %2%", "Voice STT %1% · %2%").arg(backendVM.sttDownloadProgress).arg(pct)
+                        case "stt_init":
+                            return I18n.t("Запуск STT · %1%", "Starting STT · %1%").arg(pct)
+                        case "error":
+                            return I18n.t("Помилка моделі", "Model error")
+                        default:
+                            return I18n.t("Підготовка · %1%", "Preparing · %1%").arg(pct)
+                        }
+                    }
+                    color: backendVM.systemFullyReady
+                        ? Theme.emerald400
+                        : (backendVM.readinessStage === "error"
+                            ? Theme.red400
+                            : (backendVM.readinessStage === "llm_missing" ? Theme.amber300 : Theme.blue300))
+                    font.pixelSize: Typography.micro
+                }
+
+                // Slim 2px progress bar while preparing (< 100%)
+                Rectangle {
+                    visible: sidebar.expanded && !backendVM.systemFullyReady
+                        && backendVM.readinessStage !== "llm_missing"
+                        && backendVM.readinessStage !== "error"
+                    anchors.left: parent.left
+                    anchors.leftMargin: 14
+                    anchors.right: parent.right
+                    anchors.rightMargin: 10
+                    anchors.bottom: parent.bottom
+                    anchors.bottomMargin: 4
+                    height: 2
+                    radius: 1
+                    color: Qt.rgba(1, 1, 1, 0.08)
+
+                    Rectangle {
+                        width: parent.width * Math.max(0.05, Math.min(1.0, backendVM.readinessPercent / 100.0))
+                        height: parent.height
+                        radius: 1
+                        color: Theme.blue400
+                        Behavior on width { NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }
+                    }
+                }
+            }
+        }
+
         Separator {}
 
         // ----------------------------------------------------- Workspace
-        GroupLabel { text: qsTr("Workspace") }
+        GroupLabel { text: I18n.t("Робочий простір", "Workspace") }
 
         SidebarItem {
             id: homeItem
             Layout.fillWidth: true
             expanded: sidebar.expanded
-            text: qsTr("Home")
+            text: I18n.t("Головна", "Home")
             iconName: "layout-dashboard"
             shortcutHint: "Ctrl+1"
             active: sidebar.current === "home"
@@ -139,7 +254,7 @@ Rectangle {
             id: setupItem
             Layout.fillWidth: true
             expanded: sidebar.expanded
-            text: qsTr("New interview")
+            text: I18n.t("Нова співбесіда", "New interview")
             iconName: "circle-plus"
             shortcutHint: "Ctrl+N"
             active: sidebar.current === "setup"
@@ -149,7 +264,7 @@ Rectangle {
             id: preparationItem
             Layout.fillWidth: true
             expanded: sidebar.expanded
-            text: qsTr("Preparation")
+            text: I18n.t("Підготовка", "Preparation")
             iconName: "book-open"
             shortcutHint: "Ctrl+P"
             active: sidebar.current === "preparation"
@@ -159,7 +274,7 @@ Rectangle {
             id: trainingItem
             Layout.fillWidth: true
             expanded: sidebar.expanded
-            text: qsTr("Practice")
+            text: I18n.t("Тренування", "Practice")
             iconName: "refresh-cw"
             shortcutHint: "Ctrl+4"
             active: sidebar.current === "training"
@@ -169,7 +284,7 @@ Rectangle {
             id: studyPlanItem
             Layout.fillWidth: true
             expanded: sidebar.expanded
-            text: qsTr("Study plan")
+            text: I18n.t("План навчання", "Study plan")
             iconName: "circle-check-big"
             shortcutHint: "Ctrl+5"
             badgeCount: studyPlanVM.totalCount - studyPlanVM.completedCount
@@ -180,7 +295,7 @@ Rectangle {
             id: dailyItem
             Layout.fillWidth: true
             expanded: sidebar.expanded
-            text: qsTr("Daily question")
+            text: I18n.t("Щоденний квіз", "Daily quiz")
             iconName: "trending-up"
             shortcutHint: "Ctrl+6"
             live: !dailyVM.hasAnsweredToday
@@ -191,27 +306,17 @@ Rectangle {
             id: achievementsItem
             Layout.fillWidth: true
             expanded: sidebar.expanded
-            text: qsTr("Achievements")
+            text: I18n.t("Досягнення", "Achievements")
             iconName: "trophy"
             shortcutHint: "Ctrl+7"
             active: sidebar.current === "achievements"
             onClicked: sidebar.navigate("achievements")
         }
         SidebarItem {
-            id: progressItem
-            Layout.fillWidth: true
-            expanded: sidebar.expanded
-            text: qsTr("Progress")
-            iconName: "chart-line"
-            shortcutHint: "Ctrl+8"
-            active: sidebar.current === "progress"
-            onClicked: sidebar.navigate("progress")
-        }
-        SidebarItem {
             id: libraryItem
             Layout.fillWidth: true
             expanded: sidebar.expanded
-            text: qsTr("Library")
+            text: I18n.t("Бібліотека", "Library")
             iconName: "library"
             shortcutHint: "Ctrl+9"
             active: sidebar.current === "library"
@@ -222,7 +327,7 @@ Rectangle {
             Layout.fillWidth: true
             visible: chatVM.hasActiveSession
             expanded: sidebar.expanded
-            text: qsTr("Current interview")
+            text: I18n.t("Поточне інтерв'ю", "Current interview")
             iconName: "bot"
             shortcutHint: "Ctrl+3"
             live: true
@@ -247,64 +352,15 @@ Rectangle {
 
         Item { Layout.fillHeight: true }
 
-        // ------------------------------------------------- Backend status (minimal; details on hover)
-        AbstractButton {
-            id: status
-            Layout.fillWidth: true
-            implicitHeight: 34
-            hoverEnabled: true
-            enabled: !backendVM.isChecking
-            onClicked: backendVM.checkAllServices()
-            Accessible.name: statusTip.text
-            HoverHandler { cursorShape: Qt.PointingHandCursor }
-            AppToolTip {
-                id: statusTip
-                side: sidebar.expanded ? "top" : "right"
-                delay: 250
-                visible: status.hovered
-                text: backendVM.allServicesReady
-                    ? qsTr("API :5238 · 3D Avatar · %1 · Parakeet STT\nКлік — перевірити знову").arg(backendVM.localModelName)
-                    : (backendVM.isOffline
-                        ? qsTr("Сервер недоступний (офлайн-демо). Клік — перевірити знову.")
-                        : qsTr("Частина сервісів ще запускається. Клік — перевірити знову."))
-            }
-
-            background: Rectangle {
-                radius: height / 2
-                color: status.hovered ? Qt.rgba(1, 1, 1, 0.04) : "transparent"
-            }
-            contentItem: Item {
-                PulseDot {
-                    id: statusDot
-                    x: sidebar.expanded ? 20 : (parent.width - width) / 2
-                    anchors.verticalCenter: parent.verticalCenter
-                    size: 8
-                    color: backendVM.allServicesReady ? Theme.emerald500 : (backendVM.isOffline ? Theme.amber500 : Theme.blue400)
-                    pingColor: backendVM.allServicesReady ? Theme.emerald400 : Theme.amber400
-                    pinging: backendVM.isOffline || backendVM.isChecking || backendVM.isManagingServices
-                }
-                MonoText {
-                    anchors.left: statusDot.right
-                    anchors.leftMargin: 14
-                    anchors.verticalCenter: parent.verticalCenter
-                    visible: sidebar.expanded
-                    text: backendVM.isChecking ? qsTr("Checking...")
-                        : (backendVM.isOffline ? qsTr("Offline · demo") : qsTr("Online"))
-                    color: backendVM.isOffline ? Theme.amber300 : Theme.zinc400
-                    font.pixelSize: Typography.tiny
-                }
-            }
-        }
-
         Separator {}
 
-        // ------------------------------------------------------- Account
+        // ------------------------------------------------------- Profile
         SidebarItem {
             id: accountItem
             Layout.fillWidth: true
             implicitHeight: 52
             expanded: sidebar.expanded
-            text: settingsVM.displayName
+            text: settingsVM.isGuest ? I18n.t("Гість", "Guest") : settingsVM.displayName
             iconName: "user"
             shortcutHint: "Ctrl+,"
             active: sidebar.current === "account"

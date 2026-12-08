@@ -470,9 +470,9 @@ AppPage {
                     id: levelSelect
                     Layout.fillWidth: true
                     model: [
-                        { value: "trainee", label: "Trainee" },
                         { value: "junior", label: "Junior" },
-                        { value: "middle", label: "Middle" }
+                        { value: "middle", label: "Middle" },
+                        { value: "senior", label: "Senior" }
                     ]
                 }
             }

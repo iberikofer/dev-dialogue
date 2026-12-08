@@ -66,7 +66,6 @@ set(DESKTOP_UI_VIEWMODEL_SOURCES
     src/viewmodels/SettingsViewModel.cpp
     src/viewmodels/SetupViewModel.cpp
     src/viewmodels/StudyPlanViewModel.cpp
-    src/viewmodels/SystemMonitorViewModel.cpp
     src/viewmodels/TrainingViewModel.cpp
 )
 set(DESKTOP_UI_VIEWMODEL_HEADERS
@@ -89,7 +88,6 @@ set(DESKTOP_UI_VIEWMODEL_HEADERS
     include/viewmodels/SettingsViewModel.hpp
     include/viewmodels/SetupViewModel.hpp
     include/viewmodels/StudyPlanViewModel.hpp
-    include/viewmodels/SystemMonitorViewModel.hpp
     include/viewmodels/TrainingViewModel.hpp
     include/viewmodels/ViewModelSupport.hpp
 )
@@ -188,6 +186,41 @@ elseif(TARGET Qt6Keychain::Qt6Keychain)
     target_compile_definitions(DevDialogue PRIVATE HAS_QTKEYCHAIN=1)
 endif()
 
+set(DEVDIALOGUE_APP_VERSION "" CACHE STRING "Application semantic version injected at build time")
+if(NOT DEVDIALOGUE_APP_VERSION)
+    set(REPO_VERSION_FILE "${CMAKE_CURRENT_SOURCE_DIR}/../../VERSION")
+    if(EXISTS "${REPO_VERSION_FILE}")
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${REPO_VERSION_FILE}")
+        file(READ "${REPO_VERSION_FILE}" REPO_VERSION_RAW)
+        string(STRIP "${REPO_VERSION_RAW}" REPO_VERSION_RAW)
+        string(REGEX REPLACE "^[vV]" "" REPO_VERSION_RAW "${REPO_VERSION_RAW}")
+        if(REPO_VERSION_RAW MATCHES "^[0-9]+\\.[0-9]+$")
+            set(DEVDIALOGUE_APP_VERSION "${REPO_VERSION_RAW}.0")
+        elseif(REPO_VERSION_RAW)
+            set(DEVDIALOGUE_APP_VERSION "${REPO_VERSION_RAW}")
+        endif()
+    endif()
+endif()
+if(NOT DEVDIALOGUE_APP_VERSION)
+    set(DEVDIALOGUE_APP_VERSION "${PROJECT_VERSION}")
+endif()
+
+set(DEVDIALOGUE_ONLINE_MODE 0)
+set(REPO_FEATURES_FILE "${CMAKE_CURRENT_SOURCE_DIR}/../../app-features.json")
+if(EXISTS "${REPO_FEATURES_FILE}")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${REPO_FEATURES_FILE}")
+    file(READ "${REPO_FEATURES_FILE}" REPO_FEATURES_JSON)
+    string(JSON FEAT_ONLINE ERROR_VARIABLE FEAT_ONLINE_ERR GET "${REPO_FEATURES_JSON}" "onlineMode")
+    if(NOT FEAT_ONLINE_ERR AND FEAT_ONLINE STREQUAL "ON")
+        set(DEVDIALOGUE_ONLINE_MODE 1)
+    elseif(FEAT_ONLINE_ERR)
+        string(JSON FEAT_AUTH ERROR_VARIABLE FEAT_AUTH_ERR GET "${REPO_FEATURES_JSON}" "authEnabled")
+        if(NOT FEAT_AUTH_ERR AND FEAT_AUTH STREQUAL "ON")
+            set(DEVDIALOGUE_ONLINE_MODE 1)
+        endif()
+    endif()
+endif()
+
 execute_process(
     COMMAND git -C "${CMAKE_CURRENT_SOURCE_DIR}/../.." rev-parse --short HEAD
     OUTPUT_VARIABLE DEVDIALOGUE_GIT_COMMIT
@@ -197,7 +230,11 @@ execute_process(
 if(NOT DEVDIALOGUE_GIT_COMMIT)
     set(DEVDIALOGUE_GIT_COMMIT "dev")
 endif()
-target_compile_definitions(DevDialogue PRIVATE DEVDIALOGUE_GIT_COMMIT="${DEVDIALOGUE_GIT_COMMIT}")
+target_compile_definitions(DevDialogue PRIVATE
+    DEVDIALOGUE_GIT_COMMIT="${DEVDIALOGUE_GIT_COMMIT}"
+    DEVDIALOGUE_APP_VERSION="${DEVDIALOGUE_APP_VERSION}"
+    DEVDIALOGUE_ONLINE_MODE=${DEVDIALOGUE_ONLINE_MODE}
+)
 
 if(WIN32)
     target_link_libraries(DevDialogue PRIVATE Crypt32 Advapi32 ole32 oleaut32 mf mfplat mfreadwrite mfuuid strmiids winmm psapi)
@@ -246,6 +283,9 @@ qt_add_qml_module(DevDialogue
         qml/styles/I18n.qml
 
         # Reusable components
+        qml/components/AchievementBadge3D.qml
+        qml/components/AchievementInspectModal.qml
+        qml/components/AchievementUnlockBanner.qml
         qml/components/AlertBox.qml
         qml/components/AppPage.qml
         qml/components/AppText.qml
@@ -254,7 +294,6 @@ qt_add_qml_module(DevDialogue
         qml/components/DarkCard.qml
         qml/components/DarkTextArea.qml
         qml/components/DarkTextField.qml
-        qml/components/DebugOverlay.qml
         qml/components/DeviceSettingsOverlay.qml
         qml/components/GlowBlob.qml
         qml/components/Icon.qml
@@ -278,7 +317,6 @@ qt_add_qml_module(DevDialogue
         qml/components/SoftGlow.qml
         qml/components/Spinner.qml
         qml/components/SplashOverlay.qml
-        qml/components/SystemMonitorWindow.qml
         qml/components/TactileButton.qml
         qml/components/ThemedScrollBar.qml
         qml/components/Toast.qml
@@ -391,6 +429,12 @@ if(GTest_FOUND)
         Qt6::Gui
         Qt6::Network
         nlohmann_json::nlohmann_json
+    )
+
+    target_compile_definitions(DevDialogueTests PRIVATE
+        DEVDIALOGUE_GIT_COMMIT="${DEVDIALOGUE_GIT_COMMIT}"
+        DEVDIALOGUE_APP_VERSION="${DEVDIALOGUE_APP_VERSION}"
+        DEVDIALOGUE_ONLINE_MODE=${DEVDIALOGUE_ONLINE_MODE}
     )
 
     if(TARGET qt6keychain)

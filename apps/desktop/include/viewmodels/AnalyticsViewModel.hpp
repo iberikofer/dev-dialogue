@@ -23,10 +23,14 @@ class AnalyticsViewModel : public QObject, public support::BackendAware {
     Q_PROPERTY(bool loading READ loading NOTIFY loadingChanged)
     Q_PROPERTY(bool isDemoData READ isDemoData NOTIFY dataChanged)
     Q_PROPERTY(int completedCount READ completedCount NOTIFY dataChanged)
+    Q_PROPERTY(int totalInterviews READ totalInterviews NOTIFY dataChanged)
     Q_PROPERTY(QString averageScoreText READ averageScoreText NOTIFY dataChanged)
+    Q_PROPERTY(QString bestScoreText READ bestScoreText NOTIFY dataChanged)
     Q_PROPERTY(int reportCount READ reportCount NOTIFY dataChanged)
     // [{ score, dateText, directionTitle }], oldest first.
     Q_PROPERTY(QVariantList scorePoints READ scorePoints NOTIFY dataChanged)
+    // [{ roleTitle, direction, level, count, bestScore, averageScoreText }]
+    Q_PROPERTY(QVariantList roleStats READ roleStats NOTIFY dataChanged)
     // [{ id, title, directionTitle, good, weak }]
     Q_PROPERTY(QVariantList strongTopics READ strongTopics NOTIFY dataChanged)
     Q_PROPERTY(QVariantList weakTopics READ weakTopics NOTIFY dataChanged)
@@ -46,9 +50,12 @@ public:
     bool loading() const { return m_loading; }
     bool isDemoData() const { return m_isDemoData; }
     int completedCount() const { return m_completedCount; }
+    int totalInterviews() const { return m_completedCount; }
     QString averageScoreText() const { return m_averageScoreText; }
+    QString bestScoreText() const { return m_bestScoreText; }
     int reportCount() const { return static_cast<int>(m_samples.size()); }
     QVariantList scorePoints() const { return m_scorePoints; }
+    QVariantList roleStats() const { return m_roleStats; }
     QVariantList strongTopics() const { return m_strongTopics; }
     QVariantList weakTopics() const { return m_weakTopics; }
     int goodQuestionScore() const { return services::insights::GoodQuestionScore; }
@@ -83,7 +90,9 @@ private:
     std::vector<services::insights::FeedbackSample> m_samples;
     int m_completedCount{0};
     QString m_averageScoreText;
+    QString m_bestScoreText;
     QVariantList m_scorePoints;
+    QVariantList m_roleStats;
     QVariantList m_strongTopics;
     QVariantList m_weakTopics;
 };

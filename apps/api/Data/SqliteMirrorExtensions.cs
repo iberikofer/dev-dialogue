@@ -47,8 +47,74 @@ public static class SqliteMirrorExtensions
         }
     }
 
+    public static string GetPersistentDataDirectory(string contentRootPath)
+    {
+        var configuredDir = Environment.GetEnvironmentVariable("DEV_DIALOGUE_DATA_DIR");
+        string targetDir;
+        if (!string.IsNullOrWhiteSpace(configuredDir))
+        {
+            targetDir = configuredDir.Trim();
+        }
+        else
+        {
+            var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            targetDir = !string.IsNullOrWhiteSpace(localAppData)
+                ? Path.Combine(localAppData, "DevDialogue", "data")
+                : Path.Combine(contentRootPath, "Data");
+        }
+
+        Directory.CreateDirectory(targetDir);
+        MigrateLegacyDataIfNeeded(contentRootPath, targetDir);
+        return targetDir;
+    }
+
     public static string GetSqliteCopyPath(string contentRootPath)
-        => Path.Combine(contentRootPath, "Data", DefaultSqliteFileName);
+        => Path.Combine(GetPersistentDataDirectory(contentRootPath), DefaultSqliteFileName);
+
+    private static void MigrateLegacyDataIfNeeded(string contentRootPath, string targetDir)
+    {
+        var legacyDir = Path.Combine(contentRootPath, "Data");
+        if (string.Equals(
+                Path.GetFullPath(legacyDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+                Path.GetFullPath(targetDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+                StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        var legacyDb = Path.Combine(legacyDir, DefaultSqliteFileName);
+        var targetDb = Path.Combine(targetDir, DefaultSqliteFileName);
+        if (!File.Exists(legacyDb) || File.Exists(targetDb))
+        {
+            return;
+        }
+
+        try
+        {
+            File.Copy(legacyDb, targetDb, overwrite: false);
+
+            foreach (var suffix in new[] { "-wal", "-shm" })
+            {
+                var legacySidecar = legacyDb + suffix;
+                var targetSidecar = targetDb + suffix;
+                if (File.Exists(legacySidecar) && !File.Exists(targetSidecar))
+                {
+                    File.Copy(legacySidecar, targetSidecar, overwrite: false);
+                }
+            }
+
+            var legacyKey = Path.Combine(legacyDir, DefaultKeyFileName);
+            var targetKey = Path.Combine(targetDir, DefaultKeyFileName);
+            if (File.Exists(legacyKey) && !File.Exists(targetKey))
+            {
+                File.Copy(legacyKey, targetKey, overwrite: false);
+            }
+        }
+        catch
+        {
+            // Best-effort migration: never block API startup if legacy files are locked.
+        }
+    }
 
     public static bool ShouldUseSqlite(IConfiguration configuration, string? connectionString)
     {
@@ -339,7 +405,7 @@ public static class SqliteMirrorExtensions
             return configured.Trim();
         }
 
-        var keyPath = Path.Combine(contentRootPath, "Data", DefaultKeyFileName);
+        var keyPath = Path.Combine(GetPersistentDataDirectory(contentRootPath), DefaultKeyFileName);
         Directory.CreateDirectory(Path.GetDirectoryName(keyPath)!);
 
         if (File.Exists(keyPath))

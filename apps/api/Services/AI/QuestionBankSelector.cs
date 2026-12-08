@@ -283,14 +283,19 @@ public static class QuestionBankSelector
     public static IReadOnlyList<QuestionBank> BuildDefaultSeedQuestions()
     {
         var list = new List<QuestionBank>();
+        // Distribute seeded questions evenly across all supported DB levels: junior, middle, senior.
+        string[] levels = ["junior", "junior", "middle", "middle", "senior"];
+
         foreach (var (direction, items) in UkrainianFallback)
         {
-            foreach (var item in items)
+            for (int i = 0; i < items.Count; i++)
             {
+                var item = items[i];
+                var level = levels[i % levels.Length];
                 list.Add(new QuestionBank
                 {
                     Direction = direction,
-                    Level = "junior",
+                    Level = level,
                     Stage = "hard_skills",
                     Topic = item.Topic,
                     QuestionText = item.QuestionText,
@@ -299,6 +304,41 @@ public static class QuestionBankSelector
                 });
             }
         }
+
+        // Ensure every direction has dedicated Senior & Middle questions as well.
+        var extraQuestions = new List<(string Direction, string Level, string Topic, string Question, string Expected)>
+        {
+            ("frontend", "senior", "Frontend Architecture",
+             "Як ви проєктуєте архітектуру мікрофронтендів або великого SPA з фокусом на продуктивність, кешування та ізоляцію стану?",
+             "Чіткий поділ модулів/доменів, незалежні контракти API, стратегії кешування (stale-while-revalidate, HTTP cache), code-splitting, моніторинг Core Web Vitals та ізоляція збоїв (error boundaries)."),
+            ("backend", "senior", "Distributed Systems",
+             "Як реалізувати надійну узгодженість даних між кількома сервісами без розподілених транзакцій 2PC?",
+             "Використовують Outbox pattern для атомарного запису бізнес-даних і подій в одній БД, ідемпотентні консьюмери, патерн Saga (хореографія або оркестрація) з компенсуючими діями та моніторинг DLQ."),
+            ("devops", "senior", "High Availability & DR",
+             "Як ви будуєте стратегію Disaster Recovery (RPO/RTO) та multi-region відмовостійкість для продакшн-інфраструктури?",
+             "Визначають цільові RPO/RTO, налаштовують реплікацію БД, актив-актив або актив-пасив маршрутизацію (DNS/Global LB), автоматичний бекап із регулярним тестуванням відновлення та IaC для швидкого розгортання."),
+            ("qa", "senior", "Quality Engineering",
+             "Як ви вибудовуєте стратегію якості (Shift-Left, Contract Testing, CI Quality Gates) для команди з частими релізами?",
+             "Впровадження контрактного тестування (Pact/OpenAPI), швидкі unit/integration тести в кожному PR, ефемерні тестові середовища, автоматичні quality gates, аналіз flaky-тестів і моніторинг помилок у продакшні."),
+            ("pm", "senior", "Product Strategy & Scaling",
+             "Як ви масштабуєте процеси розробки та узгоджуєте roadmap, коли продукт росте з однієї команди до кількох автономних стрімів?",
+             "Перехід на доменну структуру команд із чіткими зонами відповідальності, синхронізація через спільні OKR/метрики, керування міжкомандними залежностями, регулярний огляд ризиків і збереження автономності команд.")
+        };
+
+        foreach (var q in extraQuestions)
+        {
+            list.Add(new QuestionBank
+            {
+                Direction = q.Direction,
+                Level = q.Level,
+                Stage = "hard_skills",
+                Topic = q.Topic,
+                QuestionText = q.Question,
+                ExpectedAnswer = q.Expected,
+                IsActive = true
+            });
+        }
+
         return list;
     }
 

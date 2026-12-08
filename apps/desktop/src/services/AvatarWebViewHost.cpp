@@ -67,6 +67,9 @@ public:
     HRESULT STDMETHODCALLTYPE Invoke(ICoreWebView2* a1, ICoreWebView2NavigationCompletedEventArgs* a2) {
         return InvokeImpl(a1, a2);
     }
+    HRESULT STDMETHODCALLTYPE Invoke(ICoreWebView2* a1, ICoreWebView2WebMessageReceivedEventArgs* a2) {
+        return InvokeImpl(a1, a2);
+    }
 
 private:
     std::atomic<ULONG> m_ref{1};
@@ -122,6 +125,7 @@ struct AvatarWebViewHost::Impl {
     ICoreWebView2Controller* controller{nullptr};
     ICoreWebView2* webview{nullptr};
     EventRegistrationToken navCompletedToken{};
+    EventRegistrationToken webMsgToken{};
     bool wasVisible{false};
     QRect lastPxBounds;
 };
@@ -471,18 +475,55 @@ void AvatarWebViewHost::ensureInitialized() {
                             settings->Release();
                         }
 
+                        auto* msgHandler = makeComHandler<
+                            ICoreWebView2WebMessageReceivedEventHandler,
+                            &IID_ICoreWebView2WebMessageReceivedEventHandler>(
+                            [this](ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs* args) -> HRESULT {
+                                if (!args) return S_OK;
+                                LPWSTR raw = nullptr;
+                                if (SUCCEEDED(args->TryGetWebMessageAsString(&raw)) && raw) {
+                                    const QString msg = QString::fromWCharArray(raw);
+                                    CoTaskMemFree(raw);
+                                    if (msg == QStringLiteral("avatar_ready")) {
+                                        if (!m_pageReady) {
+                                            m_pageReady = true;
+                                            emit readyChanged();
+                                        }
+                                        QTimer::singleShot(40, this, &AvatarWebViewHost::flushPendingScripts);
+                                        updateHostBounds();
+                                        runScript(QStringLiteral("window.__viewer && window.__viewer.refit && window.__viewer.refit();"));
+                                        scheduleSnapshotCapture(800);
+                                        focusHostWindow();
+                                    }
+                                }
+                                return S_OK;
+                            });
+                        m_impl->webview->add_WebMessageReceived(msgHandler, &m_impl->webMsgToken);
+                        msgHandler->Release();
+
                         auto* navHandler = makeComHandler<
                             ICoreWebView2NavigationCompletedEventHandler,
                             &IID_ICoreWebView2NavigationCompletedEventHandler>(
                             [this](ICoreWebView2*, ICoreWebView2NavigationCompletedEventArgs* args) -> HRESULT {
                                 BOOL ok = FALSE;
                                 if (args) args->get_IsSuccess(&ok);
-                                m_pageReady = (ok == TRUE);
-                                emit readyChanged();
-                                if (m_pageReady) {
-                                    QTimer::singleShot(150, this, &AvatarWebViewHost::flushPendingScripts);
-                                    scheduleSnapshotCapture(1300);
+                                if (ok != TRUE) {
+                                    m_pageReady = false;
+                                    emit readyChanged();
+                                    return S_OK;
                                 }
+                                // Wait for model.html to finish loading Bust_animated.glb and post "avatar_ready".
+                                // Keep a safe fallback check in case the message arrived before or wasn't received.
+                                QTimer::singleShot(4500, this, [this]() {
+                                    if (!m_pageReady && m_impl && m_impl->webview) {
+                                        m_pageReady = true;
+                                        emit readyChanged();
+                                        flushPendingScripts();
+                                        updateHostBounds();
+                                        runScript(QStringLiteral("window.__viewer && window.__viewer.refit && window.__viewer.refit();"));
+                                        scheduleSnapshotCapture(900);
+                                    }
+                                });
                                 updateHostBounds();
                                 focusHostWindow();
                                 return S_OK;
@@ -550,11 +591,16 @@ void AvatarWebViewHost::updateHostBounds() {
         SetWindowPos(m_impl->hostHwnd, HWND_TOP, pxX, pxY, pxW, pxH, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     }
     if (needsResizeDispatch && m_pageReady) {
-        QTimer::singleShot(40, this, [this]() {
+        auto dispatchResize = [this]() {
             if (m_visible && m_pageReady) {
-                runScript(QStringLiteral("window.dispatchEvent(new Event('resize'));"));
+                runScript(QStringLiteral(
+                    "window.dispatchEvent(new Event('resize'));"
+                    "if (window.__viewer && typeof window.__viewer.refit === 'function') { window.__viewer.refit(); }"
+                ));
             }
-        });
+        };
+        QTimer::singleShot(40, this, dispatchResize);
+        QTimer::singleShot(300, this, dispatchResize);
     }
 #endif
 }
@@ -574,6 +620,10 @@ void AvatarWebViewHost::destroyNative() {
 #ifdef Q_OS_WIN
     if (!m_impl) return;
     if (m_impl->webview) {
+        if (m_impl->webMsgToken.value != 0) {
+            m_impl->webview->remove_WebMessageReceived(m_impl->webMsgToken);
+            m_impl->webMsgToken.value = 0;
+        }
         if (m_impl->navCompletedToken.value != 0) {
             m_impl->webview->remove_NavigationCompleted(m_impl->navCompletedToken);
             m_impl->navCompletedToken.value = 0;

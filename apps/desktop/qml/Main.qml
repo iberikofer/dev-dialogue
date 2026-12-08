@@ -88,23 +88,28 @@ ApplicationWindow {
     // The account page is not part of NavigationViewModel; it is a local
     // overlay page that closes whenever the view model navigates.
     property bool accountOpen: false
-    property bool debugOpen: false
     property bool localModelWarningOpen: false
     property bool localModelWarningDismissed: false
     property bool updateToastShown: false
-    readonly property bool hideSidebarForChat: authVM.isAuthenticated
-        && pageIndex === 3
+    property bool profilePromptToastShown: false
+    property var inspectedAchievement: null
+
+    function inspectAchievement(ach) {
+        rootWindow.inspectedAchievement = ach
+    }
+
+    function openProfileTab(tabIndex) {
+        accountView.activeTab = tabIndex
+        accountOpen = true
+    }
+    readonly property bool hideSidebarForChat: pageIndex === 3
         && chatRoomView.chatOpen
         && !accountOpen
-    readonly property bool avatarSurfaceActive: authVM.isAuthenticated
-        && pageIndex === 3
+    readonly property bool avatarSurfaceActive: pageIndex === 3
         && !localModelWarningOpen
+        && !backendVM.isUpdating
         && !isFullscreenTransitioning
         && (!backendVM.isOffline || avatarHost.ready)
-
-    function toggleDebug() {
-        debugOpen = !debugOpen
-    }
 
     function openServicesManager() {
         backendVM.checkAllServices()
@@ -145,7 +150,6 @@ ApplicationWindow {
         case 8: return "study_plan"
         case 9: return "daily"
         case 10: return "achievements"
-        case 11: return "progress"
         case 12: return "library"
         default: return ""
         }
@@ -161,7 +165,6 @@ ApplicationWindow {
         case "study_plan": navVM.navigateToStudyPlan(); break
         case "daily": navVM.navigateToDailyQuestion(); break
         case "achievements": navVM.navigateToAchievements(); break
-        case "progress": navVM.navigateToAnalytics(); break
         case "library": navVM.navigateToLibrary(); break
         case "session":
             if (chatVM.hasActiveSession) {
@@ -182,7 +185,7 @@ ApplicationWindow {
         target: navVM
         function onCurrentViewIndexChanged() {
             rootWindow.accountOpen = false
-            if (authVM.isAuthenticated && rootWindow.sidebarSection !== "")
+            if (rootWindow.sidebarSection !== "")
                 achievementsVM.recordTabVisited(rootWindow.sidebarSection)
         }
     }
@@ -196,20 +199,14 @@ ApplicationWindow {
                 navVM.navigateToDashboard()
         }
         function onAuthStateChanged() {
-            if (!authVM.isAuthenticated) {
-                rootWindow.accountOpen = false
-                rootWindow.localModelWarningOpen = false
+            if (!authVM.isAdmin && navVM.currentViewIndex === 5)
                 navVM.navigateToDashboard()
-            } else {
-                if (!authVM.isAdmin && navVM.currentViewIndex === 5)
-                    navVM.navigateToDashboard()
-                backendVM.refreshLocalModelStatus()
-                if (rootWindow.sidebarSection !== "")
-                    achievementsVM.recordTabVisited(rootWindow.sidebarSection)
-            }
+            backendVM.refreshLocalModelStatus()
+            if (rootWindow.sidebarSection !== "")
+                achievementsVM.recordTabVisited(rootWindow.sidebarSection)
         }
         function onErrorOccurred(error) {
-            if (error !== "" && authVM.isAuthenticated)
+            if (error !== "" && !authVM.isLoginModalOpen)
                 toast.show(error, "info")
         }
     }
@@ -239,7 +236,7 @@ ApplicationWindow {
         property string avatarGender: "Male"
         property string avatarPreset: "realistic"
         property real avatarVolume: 0.85
-        property bool avatarMuted: false
+        property bool avatarMuted: true
         property bool hatVisible: false
         property bool glassesVisible: false
         property bool tieVisible: false
@@ -270,29 +267,56 @@ ApplicationWindow {
     Binding { target: trainingVM; property: "uiLanguage"; value: I18n.language }
     Binding { target: studyPlanVM; property: "uiLanguage"; value: I18n.language }
     Binding { target: dailyVM; property: "uiLanguage"; value: I18n.language }
+    Binding { target: dailyVM; property: "modelLanguage"; value: settingsVM.modelLanguage }
     Binding { target: achievementsVM; property: "uiLanguage"; value: I18n.language }
     Binding { target: analyticsVM; property: "uiLanguage"; value: I18n.language }
     Binding { target: libraryVM; property: "uiLanguage"; value: I18n.language }
 
+    function syncAvatarVoiceForModelLanguage(lang) {
+        const isEn = (lang || "").toLowerCase().startsWith("en")
+        const isFemale = chatVM.avatarGender === "Female"
+        const currentVoice = chatVM.avatarVoice || ""
+        if (isEn && currentVoice.startsWith("uk-")) {
+            chatVM.setAvatarVoice(isFemale ? "en-US-AvaNeural" : "en-US-AndrewNeural")
+        } else if (!isEn && currentVoice.startsWith("en-")) {
+            chatVM.setAvatarVoice(isFemale ? "uk-UA-PolinaNeural" : "uk-UA-OstapNeural")
+        }
+    }
+
+    Connections {
+        target: settingsVM
+        function onLanguageSettingsChanged() {
+            I18n.setLanguage(settingsVM.uiLanguage)
+            setupVM.language = settingsVM.modelLanguage
+            rootWindow.syncAvatarVoiceForModelLanguage(settingsVM.modelLanguage)
+        }
+    }
+
     Connections {
         target: achievementsVM
         function onAchievementUnlockedToast(message) {
-            if (authVM.isAuthenticated && message !== "")
+            if (message !== "")
                 toast.show(message, "success")
+        }
+        function onAchievementUnlockedBanner(achievement) {
+            achievementBanner.show(achievement)
         }
     }
 
     Component.onCompleted: {
+        I18n.setLanguage(settingsVM.uiLanguage)
+        setupVM.language = settingsVM.modelLanguage
         restoreDevAvatarSettings()
+        rootWindow.syncAvatarVoiceForModelLanguage(settingsVM.modelLanguage)
         if (navVM.currentViewIndex === 0)
             navVM.navigateToDashboard()
         backendVM.ensureAllServicesRunning()
+        backendVM.refreshLocalModelStatus()
         backendVM.checkForUpdates(true)
+        backendVM.refreshFeatureFlags()
         avatarHost.attachToWindow(rootWindow, "")
-        if (!backendVM.isOffline && devSettings.hasSavedAiMode && !rootWindow.appliedSavedDevAiMode && devSettings.aiProvider !== "") {
-            rootWindow.appliedSavedDevAiMode = true
-            backendVM.switchAiMode(devSettings.aiProvider, devSettings.bypassLocalModels)
-        }
+        if (rootWindow.sidebarSection !== "")
+            achievementsVM.recordTabVisited(rootWindow.sidebarSection)
     }
 
     Connections {
@@ -305,14 +329,6 @@ ApplicationWindow {
 
     Connections {
         target: chatVM
-        function onBusyChanged() {
-            if (!chatVM.isBusy && authVM.isAuthenticated && !backendVM.isOffline)
-                backendVM.refreshDebugInfo()
-        }
-        function onSessionChanged() {
-            if (chatVM.hasActiveSession && authVM.isAuthenticated && !backendVM.isOffline)
-                backendVM.refreshDebugInfo()
-        }
         function onAvatarSpeakRequested(text, emotion, actionsSequence, uiCommands) {
             avatarHost.speak(text, emotion, actionsSequence, uiCommands, chatVM.avatarVoice, chatVM.avatarGender)
         }
@@ -370,16 +386,9 @@ ApplicationWindow {
         target: backendVM
         function onStatusChanged() {
             if (!backendVM.isOffline) {
-                if (devSettings.hasSavedAiMode && !rootWindow.appliedSavedDevAiMode && devSettings.aiProvider !== "") {
-                    rootWindow.appliedSavedDevAiMode = true
-                    backendVM.switchAiMode(devSettings.aiProvider, devSettings.bypassLocalModels)
-                } else {
-                    backendVM.refreshLocalModelStatus()
-                }
+                backendVM.refreshLocalModelStatus()
                 if (!avatarHost.ready)
                     avatarHost.reload()
-            } else {
-                rootWindow.appliedSavedDevAiMode = false
             }
         }
         function onAvatarReloadRequested() {
@@ -389,19 +398,45 @@ ApplicationWindow {
             if (backendVM.updateAvailable && !rootWindow.updateToastShown && !backendVM.isUpdating) {
                 rootWindow.updateToastShown = true
                 toast.show(
-                    qsTr("Вийшла нова версія %1 (%2) — потрібно оновитись").arg(backendVM.latestVersion).arg(backendVM.latestCommit),
+                    I18n.t("Доступна нова версія v%1", "New version v%1 is available").arg(backendVM.latestVersion),
                     "info",
-                    qsTr("Оновити"),
+                    I18n.t("Оновити", "Update"),
                     () => backendVM.installUpdate()
                 )
             }
         }
+        function onModelStateTransitioned(state, detail) {
+            if (state === "ready") {
+                toast.show(I18n.t("Модель %1 завантажено і готово до роботи", "Model %1 loaded and ready").arg(detail), "success")
+                if (!backendVM.hasUserProfile && !rootWindow.profilePromptToastShown) {
+                    rootWindow.profilePromptToastShown = true
+                    toast.show(
+                        I18n.t("Модель готова — налаштуйте адаптивний профіль", "Model ready — configure your adaptive profile"),
+                        "info",
+                        I18n.t("Налаштувати", "Configure"),
+                        () => rootWindow.openProfileTab(2)
+                    )
+                }
+            } else if (state === "missing") {
+                toast.show(
+                    I18n.t("Локальна модель ще не завантажена — оберіть та завантажте модель", "Local model not downloaded yet — choose & download a model"),
+                    "info",
+                    I18n.t("Обрати модель", "Select model"),
+                    () => rootWindow.openProfileTab(2)
+                )
+            } else if (state === "error") {
+                toast.show(detail !== ""
+                           ? I18n.t("Помилка моделі: %1", "Model error: %1").arg(detail)
+                           : I18n.t("Не вдалося запустити модель", "Failed to load model"),
+                           "error",
+                           I18n.t("Налаштувати", "Settings"),
+                           () => rootWindow.openProfileTab(2))
+            }
+        }
         function onLocalModelChanged() {
             if (backendVM.localModelReady && !backendVM.isOffline) {
-                // Keep manual dialog open if user opened it explicitly, only auto-clear warning flag
                 rootWindow.localModelWarningDismissed = false
-            } else if (authVM.isAuthenticated && backendVM.localModelChecked && !backendVM.localModelReady && !rootWindow.localModelWarningDismissed) {
-                rootWindow.localModelWarningOpen = true
+                rootWindow.localModelWarningOpen = false
             }
         }
     }
@@ -409,16 +444,16 @@ ApplicationWindow {
     Connections {
         target: setupVM
         function onLocalModelRequired() {
-            rootWindow.localModelWarningDismissed = false
-            rootWindow.localModelWarningOpen = true
+            rootWindow.openProfileTab(2)
+            toast.show(I18n.t("Оберіть та завантажте локальну модель перед початком співбесіди", "Select and download a local model before starting an interview"), "info")
         }
     }
 
     Connections {
         target: chatVM
         function onLocalModelRequired() {
-            rootWindow.localModelWarningDismissed = false
-            rootWindow.localModelWarningOpen = true
+            rootWindow.openProfileTab(2)
+            toast.show(I18n.t("Оберіть та завантажте локальну модель", "Select and download a local model"), "info")
         }
     }
 
@@ -436,77 +471,62 @@ ApplicationWindow {
     // ---------------------------------------------------------- Shortcuts
     Shortcut {
         sequence: "Ctrl+1"
-        enabled: authVM.isAuthenticated
+        enabled: !authVM.isLoginModalOpen
         onActivated: rootWindow.go("home")
     }
     Shortcut {
         sequences: ["Ctrl+N", "Ctrl+2"]
-        enabled: authVM.isAuthenticated
+        enabled: !authVM.isLoginModalOpen
         onActivated: rootWindow.go("setup")
     }
     Shortcut {
         sequences: ["Ctrl+P"]
-        enabled: authVM.isAuthenticated
+        enabled: !authVM.isLoginModalOpen
         onActivated: rootWindow.go("preparation")
     }
     Shortcut {
         sequence: "Ctrl+4"
-        enabled: authVM.isAuthenticated
+        enabled: !authVM.isLoginModalOpen
         onActivated: rootWindow.go("training")
     }
     Shortcut {
         sequence: "Ctrl+5"
-        enabled: authVM.isAuthenticated
+        enabled: !authVM.isLoginModalOpen
         onActivated: rootWindow.go("study_plan")
     }
     Shortcut {
         sequence: "Ctrl+6"
-        enabled: authVM.isAuthenticated
+        enabled: !authVM.isLoginModalOpen
         onActivated: rootWindow.go("daily")
     }
     Shortcut {
         sequence: "Ctrl+7"
-        enabled: authVM.isAuthenticated
+        enabled: !authVM.isLoginModalOpen
         onActivated: rootWindow.go("achievements")
     }
     Shortcut {
-        sequence: "Ctrl+8"
-        enabled: authVM.isAuthenticated
-        onActivated: rootWindow.go("progress")
-    }
-    Shortcut {
         sequence: "Ctrl+9"
-        enabled: authVM.isAuthenticated
+        enabled: !authVM.isLoginModalOpen
         onActivated: rootWindow.go("library")
     }
     Shortcut {
         sequence: "Ctrl+3"
-        enabled: authVM.isAuthenticated && chatVM.hasActiveSession
+        enabled: !authVM.isLoginModalOpen && chatVM.hasActiveSession
         onActivated: rootWindow.go("session")
     }
     Shortcut {
         sequence: "Ctrl+,"
-        enabled: authVM.isAuthenticated
+        enabled: !authVM.isLoginModalOpen
         onActivated: rootWindow.go("account")
     }
     Shortcut {
         sequence: "Ctrl+B"
-        enabled: authVM.isAuthenticated
+        enabled: !authVM.isLoginModalOpen
         onActivated: sidebar.expanded = !sidebar.expanded
-    }
-    Shortcut {
-        sequences: ["F12", "Ctrl+D"]
-        onActivated: rootWindow.toggleDebug()
     }
     Shortcut {
         sequence: "F11"
         onActivated: rootWindow.toggleFullscreen()
-    }
-    Shortcut {
-        sequence: "Delete"
-        // Allow Delete to work normally when typing inside a text field or text area
-        enabled: !(rootWindow.activeFocusItem && (rootWindow.activeFocusItem.cursorVisible !== undefined))
-        onActivated: rootWindow.toggleDebug()
     }
 
     Item {
@@ -529,7 +549,7 @@ ApplicationWindow {
             id: shell
             anchors.fill: parent
             anchors.margins: Theme.windowGap
-            visible: authVM.isAuthenticated
+            visible: true
 
             Sidebar {
                 id: sidebar
@@ -539,7 +559,7 @@ ApplicationWindow {
                 anchors.bottom: parent.bottom
                 current: rootWindow.sidebarSection
                 onNavigate: (target) => rootWindow.go(target)
-                onOpenServicesRequested: rootWindow.openServicesManager()
+                onOpenModelSettings: rootWindow.openProfileTab(2)
             }
 
             Rectangle {
@@ -568,7 +588,6 @@ ApplicationWindow {
                         id: chatRoomView
                         avatarAllowed: rootWindow.avatarSurfaceActive
                         sidebarExpanded: sidebar.expanded
-                        onDebugRequested: rootWindow.toggleDebug()
                     }      // 3
                     ReportView {}        // 4
                     AdminView {}         // 5
@@ -577,16 +596,16 @@ ApplicationWindow {
                     StudyPlanView {}       // 8
                     DailyQuestionView {}   // 9
                     AchievementsView {}    // 10
-                    AnalyticsView {}       // 11
+                    Item {}                // 11: reserved (Progress moved into Profile)
                     LibraryView {}         // 12
-                    AccountView {}         // 13: local page, see accountOpen
+                    AccountView { id: accountView } // 13: local page, see accountOpen
                 }
             }
         }
 
         LoginView {
             anchors.fill: parent
-            visible: !authVM.isAuthenticated
+            visible: authVM.authEnabled && authVM.isLoginModalOpen
             onNotify: (message, tone) => toast.show(message, tone)
         }
     }
@@ -638,22 +657,92 @@ ApplicationWindow {
         }
     }
 
-    DebugOverlay {
-        transientParent: rootWindow
-        open: rootWindow.debugOpen
-        dockRight: rootWindow.pageIndex === 3
-        onCloseRequested: rootWindow.debugOpen = false
-        onAiSettingsChosen: (provider, bypassLocalModels) => {
-            devSettings.aiProvider = provider
-            devSettings.bypassLocalModels = bypassLocalModels
-            devSettings.hasSavedAiMode = true
-            rootWindow.appliedSavedDevAiMode = true
+    // Update warning modal: warns user to wait a few minutes and not close during update.
+    ModalOverlay {
+        open: backendVM.isUpdating
+        dialogWidth: 460
+        closeOnBackdrop: false
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 16
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 12
+                Spinner { size: 22 }
+                AppText {
+                    Layout.fillWidth: true
+                    text: I18n.t("Оновлення Dev Dialogue", "Updating Dev Dialogue")
+                    font.pixelSize: Typography.lg
+                    font.weight: Typography.bold
+                }
+            }
+
+            AppText {
+                Layout.fillWidth: true
+                text: I18n.t(
+                    "Зачекайте, це може зайняти декілька хвилин. Не закривайте програму та не вимикайте комп'ютер — після завершення застосунок запуститься автоматично. Усі ваші дані та історія будуть збережені.",
+                    "Please wait, this may take a few minutes. Do not close the app or turn off your computer — Dev Dialogue will relaunch automatically once complete. All your data and history will be preserved."
+                )
+                color: Theme.zinc300
+                font.pixelSize: Typography.sm
+                lineHeight: Typography.leadingRelaxed
+                wrapMode: Text.WordWrap
+            }
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 6
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    AppText {
+                        Layout.fillWidth: true
+                        text: backendVM.updateStatusText !== ""
+                            ? backendVM.updateStatusText
+                            : I18n.t("Підготовка оновлення...", "Preparing update...")
+                        color: Theme.zinc400
+                        font.pixelSize: Typography.xs
+                        elide: Text.ElideRight
+                    }
+                    MonoText {
+                        text: backendVM.updateProgress + "%"
+                        color: Theme.blue300
+                        font.pixelSize: Typography.xs
+                        font.weight: Typography.semibold
+                    }
+                }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    implicitHeight: 6
+                    radius: 3
+                    color: Theme.zinc800
+
+                    Rectangle {
+                        width: parent.width * Math.max(0.03, backendVM.updateProgress / 100.0)
+                        height: parent.height
+                        radius: 3
+                        color: Theme.blue500
+                        Behavior on width { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                    }
+                }
+            }
         }
+    }
+
+    AchievementUnlockBanner {
+        id: achievementBanner
+        onInspectRequested: (ach) => rootWindow.inspectedAchievement = ach
+    }
+
+    AchievementInspectModal {
+        achievement: rootWindow.inspectedAchievement
+        onCloseRequested: rootWindow.inspectedAchievement = null
     }
 
     SplashOverlay {
         anchors.fill: parent
     }
-
-    SystemMonitorWindow {}
 }

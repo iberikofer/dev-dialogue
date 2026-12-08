@@ -69,7 +69,7 @@ AppPage {
     subtitle: ready ? (context !== "" ? context : qsTr("AI performance summary & pacing overview."))
                     : failed ? qsTr("The report is not available right now.")
                     : qsTr("Analyzing answers and preparing the report…")
-    badgeText: ready && reportVM.isDemoData ? qsTr("Demo data") : ""
+    badgeText: ""
     scrollable: true
 
     actions: [

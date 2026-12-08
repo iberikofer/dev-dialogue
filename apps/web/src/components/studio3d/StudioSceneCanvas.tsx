@@ -29,6 +29,7 @@ export const StudioSceneCanvas: React.FC = () => {
 
   const [activeIntent, setActiveIntent] = useState<StudioIntentId>('overview');
   const [openFaqIndex, setOpenFaqIndex] = useState(0);
+  const [openFeatureId, setOpenFeatureId] = useState<string>('interview');
   const [loadProgress, setLoadProgress] = useState(14);
   const [sceneReady, setSceneReady] = useState(false);
   const [preloaderGone, setPreloaderGone] = useState(false);
@@ -67,6 +68,11 @@ export const StudioSceneCanvas: React.FC = () => {
   const handleSelectFaq = useCallback((idx: number) => {
     setOpenFaqIndex(idx);
     controllerRef.current?.setFaqPage(idx);
+  }, []);
+
+  const handleSelectFeature = useCallback((featureId: string) => {
+    setOpenFeatureId(featureId);
+    controllerRef.current?.setFeaturePreview(featureId);
   }, []);
 
   const handleSelectVersion = useCallback((tag: string) => {
@@ -317,6 +323,55 @@ export const StudioSceneCanvas: React.FC = () => {
                 </li>
               ))}
             </ul>
+          )}
+
+          {/* Interactive Feature Tabs Accordion synchronized with the 3D Monitor */}
+          {currentMeta.features && (
+            <div className="mt-4 md:mt-5 divide-y divide-white/[0.09] border-y border-white/[0.09]">
+              {currentMeta.features.map((feat, idx) => {
+                const isOpen = openFeatureId === feat.id;
+                return (
+                  <div key={feat.id} className="py-2 md:py-2.5">
+                    <button
+                      type="button"
+                      onClick={() => handleSelectFeature(feat.id)}
+                      aria-expanded={isOpen}
+                      className="flex w-full items-center justify-between gap-3 text-left text-[13px] md:text-[13.5px] font-medium text-zinc-100 transition-colors hover:text-amber-200 focus:outline-none"
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <span
+                          className={`font-mono text-[11px] shrink-0 transition-colors ${
+                            isOpen ? 'text-amber-400' : 'text-zinc-500'
+                          }`}
+                        >
+                          0{idx + 1}
+                        </span>
+                        <span className="truncate">{feat.title}</span>
+                        {feat.badge && (
+                          <span className="shrink-0 rounded bg-amber-400/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-300">
+                            {feat.badge}
+                          </span>
+                        )}
+                      </span>
+                      <ChevronDown
+                        className={`h-4 w-4 shrink-0 text-amber-300/80 transition-transform duration-300 ${
+                          isOpen ? 'rotate-180' : ''
+                        }`}
+                      />
+                    </button>
+                    <div
+                      className={`grid transition-all duration-300 ease-out ${
+                        isOpen ? 'grid-rows-[1fr] opacity-100 mt-1.5' : 'grid-rows-[0fr] opacity-0'
+                      }`}
+                    >
+                      <p className="overflow-hidden pl-6 text-xs md:text-[12.5px] leading-relaxed text-zinc-300/90">
+                        {feat.description}
+                      </p>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           )}
 
           {/* Interactive Version Selector & Direct Real .exe Downloads (Install Section) */}

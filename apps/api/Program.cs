@@ -86,6 +86,7 @@ builder.Services.AddDbContext<AppDbContext>((sp, options) =>
 
 // AI Service Registration (Runtime-switchable: Cloud OpenAI-compatible, Local Ollama, or Mock)
 builder.Services.AddSingleton<AiRuntimeModeState>();
+builder.Services.AddSingleton<UserProfileService>();
 builder.Services.AddSingleton<LocalModelManager>();
 builder.Services.AddSingleton<AvatarSpeechService>();
 builder.Services.AddSingleton<ParakeetSpeechToTextService>();
@@ -128,38 +129,45 @@ builder.Services.AddAuthentication(options =>
             ClockSkew = TimeSpan.Zero
         };
 
-        if (builder.Environment.IsDevelopment())
+        options.Events = new JwtBearerEvents
         {
-            options.Events = new JwtBearerEvents
+            OnMessageReceived = context =>
             {
-                OnMessageReceived = context =>
+                var authHeader = context.Request.Headers.Authorization.ToString();
+                var remoteIp = context.HttpContext.Connection.RemoteIpAddress;
+                var isLoopback = remoteIp == null || System.Net.IPAddress.IsLoopback(remoteIp);
+
+                // Allow local desktop guest requests on loopback without a Supabase JWT,
+                // as well as explicit dev/test tokens in Development.
+                var allowLocalGuest = isLoopback && string.IsNullOrEmpty(authHeader);
+                var allowDevToken = builder.Environment.IsDevelopment() && (
+                    string.IsNullOrEmpty(authHeader) ||
+                    authHeader.StartsWith("Bearer dev", StringComparison.OrdinalIgnoreCase) ||
+                    authHeader.StartsWith("Bearer test", StringComparison.OrdinalIgnoreCase) ||
+                    authHeader.Contains("mock-dev-jwt-token") ||
+                    authHeader.Contains("DYX1I2"));
+
+                if (allowLocalGuest || allowDevToken)
                 {
-                    var authHeader = context.Request.Headers.Authorization.ToString();
-                    // Дозволяємо тестування в Postman без живого Supabase токена
-                    if (string.IsNullOrEmpty(authHeader) ||
-                        authHeader.StartsWith("Bearer dev", StringComparison.OrdinalIgnoreCase) ||
-                        authHeader.StartsWith("Bearer test", StringComparison.OrdinalIgnoreCase) ||
-                        authHeader.Contains("mock-dev-jwt-token") ||
-                        authHeader.Contains("DYX1I2"))
+                    var role = allowDevToken && !allowLocalGuest ? "admin" : "user";
+                    var email = allowDevToken && !allowLocalGuest ? "demo@devdialogue.io" : "guest@devdialogue.local";
+                    var claims = new[]
                     {
-                        var claims = new[]
-                        {
-                            new Claim(ClaimTypes.NameIdentifier, "00000000-0000-0000-0000-000000000001"),
-                            new Claim("sub", "00000000-0000-0000-0000-000000000001"),
-                            new Claim(ClaimTypes.Email, "demo@devdialogue.io"),
-                            new Claim("email", "demo@devdialogue.io"),
-                            new Claim(ClaimTypes.Role, "admin"),
-                            new Claim("role", "admin"),
-                            new Claim("aud", "authenticated")
-                        };
-                        var identity = new ClaimsIdentity(claims, "DevMock");
-                        context.Principal = new ClaimsPrincipal(identity);
-                        context.Success();
-                    }
-                    return Task.CompletedTask;
+                        new Claim(ClaimTypes.NameIdentifier, "00000000-0000-0000-0000-000000000001"),
+                        new Claim("sub", "00000000-0000-0000-0000-000000000001"),
+                        new Claim(ClaimTypes.Email, email),
+                        new Claim("email", email),
+                        new Claim(ClaimTypes.Role, role),
+                        new Claim("role", role),
+                        new Claim("aud", "authenticated")
+                    };
+                    var identity = new ClaimsIdentity(claims, allowLocalGuest ? "LocalGuest" : "DevMock");
+                    context.Principal = new ClaimsPrincipal(identity);
+                    context.Success();
                 }
-            };
-        }
+                return Task.CompletedTask;
+            }
+        };
     });
 
 builder.Services.AddAuthorization();
@@ -329,10 +337,18 @@ using (var scope = app.Services.CreateScope())
             db.QuestionsBank.Add(seed);
             addedAny = true;
         }
-        else if (string.IsNullOrWhiteSpace(match.ExpectedAnswer))
+        else
         {
-            match.ExpectedAnswer = seed.ExpectedAnswer;
-            addedAny = true;
+            if (string.IsNullOrWhiteSpace(match.ExpectedAnswer))
+            {
+                match.ExpectedAnswer = seed.ExpectedAnswer;
+                addedAny = true;
+            }
+            if (!string.Equals(match.Level, seed.Level, StringComparison.OrdinalIgnoreCase))
+            {
+                match.Level = seed.Level;
+                addedAny = true;
+            }
         }
     }
 
@@ -343,5 +359,27 @@ using (var scope = app.Services.CreateScope())
 
     await SqliteMirrorExtensions.SyncSqliteCopyAsync(db, modeState.SqliteConnectionString, modeState.SqliteFilePath);
 }
+
+app.Lifetime.ApplicationStarted.Register(() =>
+{
+    var modelManager = app.Services.GetRequiredService<LocalModelManager>();
+    _ = modelManager.StartPreloadAsync();
+    _ = modelManager.EnsureSttAutoReadyAsync();
+});
+
+app.Lifetime.ApplicationStopping.Register(() =>
+{
+    try
+    {
+        app.Services.GetRequiredService<LocalModelManager>()
+            .UnloadModelAsync()
+            .GetAwaiter()
+            .GetResult();
+    }
+    catch
+    {
+        // Best-effort unload on API shutdown.
+    }
+});
 
 app.Run();

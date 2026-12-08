@@ -27,19 +27,22 @@ public class OllamaAiService : IAiService
     private readonly ILogger<OllamaAiService> _logger;
     private readonly MockAiService _fallback;
     private readonly AiRuntimeModeState? _aiMode;
+    private readonly UserProfileService? _userProfile;
 
     public OllamaAiService(
         HttpClient httpClient,
         IConfiguration config,
         IServiceScopeFactory scopeFactory,
         ILogger<OllamaAiService> logger,
-        AiRuntimeModeState? aiMode = null)
+        AiRuntimeModeState? aiMode = null,
+        UserProfileService? userProfile = null)
     {
         _httpClient = httpClient;
         _config = config;
         _scopeFactory = scopeFactory;
         _logger = logger;
         _aiMode = aiMode;
+        _userProfile = userProfile;
         _fallback = new MockAiService(scopeFactory);
 
         var ollamaUrl = _aiMode?.OllamaUrl
@@ -605,6 +608,12 @@ public class OllamaAiService : IAiService
               $"Candidate level: {levelNorm.ToUpperInvariant()}. Classify verdict ('nonsense'|'refusal'|'wrong'|'partial'|'solid') and score accuracy, completeness, terminology, clarity (0..100).\n" +
               "If verdict is 'nonsense' or 'refusal', all 4 scores MUST be 0. Otherwise score all 4 fields realistically. Return ONLY JSON: {\"verdict\":\"solid\",\"accuracy\":86,\"completeness\":82,\"terminology\":88,\"clarity\":84}.";
 
+        var adaptiveBg = _userProfile?.BuildInterviewBackgroundPrompt(isUk);
+        if (!string.IsNullOrWhiteSpace(adaptiveBg))
+        {
+            systemPrompt += adaptiveBg;
+        }
+
         var userPrompt = $"Питання ({levelNorm}): {questionText}\nЕталон: {expectedAnswer}\nВідповідь кандидата: {userAnswer}";
         var json = await TryCallOllamaJsonAsync(systemPrompt, userPrompt, cancellationToken, numPredict: 140, temperature: 0.15);
 
@@ -701,6 +710,12 @@ public class OllamaAiService : IAiService
               "СУВОРО ЗАБОРОНЕНО називати будь-які бали чи цифри оцінки (наприклад 80/100 або 0/100) — оцінку буде показано лише у фінальному звіті! Тільки JSON: {\"reply\":\"...\"}."
             : "You are Vladyslav, a smart technical interviewer. Speak directly as 'you' in 2 crisp sentences: 1) what concept they nailed and what specific point from the Reference was missed; 2) if Webcam telemetry is provided, briefly note their camera presence/lighting/demeanor.\n" +
               "STRICTLY FORBIDDEN to mention numeric scores (like 80/100) — scores are only shown in the final report! Return ONLY JSON: {\"reply\":\"...\"}.";
+
+        var adaptiveBg = _userProfile?.BuildInterviewBackgroundPrompt(isUk);
+        if (!string.IsNullOrWhiteSpace(adaptiveBg))
+        {
+            systemPrompt += adaptiveBg;
+        }
 
         var userPrompt = isUk
             ? $"Питання: {questionText}\nЕталон: {expectedAnswer}\nВідповідь користувача: {userAnswer}\nОцінка: {evaluation.TotalScore}/100 ({evaluation.Verdict}){camContextPrompt}"
@@ -1291,16 +1306,16 @@ public class OllamaAiService : IAiService
                          ?? Environment.GetEnvironmentVariable("OLLAMA_URL")
                          ?? "http://127.0.0.1:11434").TrimEnd('/');
 
-        var rawPrompt =
-            $"<|im_start|>system\n{systemPrompt}<|im_end|>\n" +
-            $"<|im_start|>user\n{userPrompt}<|im_end|>\n" +
-            "<|im_start|>assistant\n<think>\n\n</think>\n\n";
-
         var payload = new
         {
             model,
-            prompt = rawPrompt,
-            raw = true,
+            messages = new object[]
+            {
+                new { role = "system", content = systemPrompt },
+                new { role = "user", content = userPrompt }
+            },
+            format = "json",
+            think = false,
             stream = false,
             keep_alive = "30m",
             options = new
@@ -1308,19 +1323,28 @@ public class OllamaAiService : IAiService
                 temperature,
                 repeat_penalty = 1.15,
                 num_predict = numPredict,
-                stop = new[] { "<|im_end|>", "<|endoftext|>" }
+                num_ctx = 8192
             }
         };
 
         try
         {
-            using var response = await _httpClient.PostAsJsonAsync($"{ollamaUrl}/api/generate", payload, cancellationToken);
+            using var response = await _httpClient.PostAsJsonAsync($"{ollamaUrl}/api/chat", payload, cancellationToken);
             response.EnsureSuccessStatusCode();
 
             var body = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: cancellationToken);
-            var rawText = body.TryGetProperty("response", out var respProp)
-                ? respProp.GetString()?.Trim() ?? string.Empty
-                : string.Empty;
+            var rawText = string.Empty;
+            if (body.TryGetProperty("message", out var msgProp)
+                && msgProp.TryGetProperty("content", out var contentProp)
+                && contentProp.ValueKind == JsonValueKind.String)
+            {
+                rawText = contentProp.GetString()?.Trim() ?? string.Empty;
+            }
+            else if (body.TryGetProperty("response", out var respProp)
+                     && respProp.ValueKind == JsonValueKind.String)
+            {
+                rawText = respProp.GetString()?.Trim() ?? string.Empty;
+            }
 
             return ExtractJsonElementFromModelText(rawText);
         }
@@ -2234,6 +2258,12 @@ public class OllamaAiService : IAiService
               "Якщо більшість відповідей провальні або спам — скажи про це прямо без вигаданої похвали. НЕ повторюй дослівно список питань.\n" +
               "Поверни ТІЛЬКИ JSON: {\"summary\":\"...\"}"
             : "You are Vladyslav, a senior technical interviewer. Write an honest 2-3 sentence overall assessment addressing the candidate as 'you' based on their answers, scores, and pacing. Return ONLY JSON: {\"summary\":\"...\"}.";
+
+        var adaptiveBg = _userProfile?.BuildInterviewBackgroundPrompt(isUk);
+        if (!string.IsNullOrWhiteSpace(adaptiveBg))
+        {
+            systemPrompt += adaptiveBg;
+        }
 
         var userPrompt = isUk
             ? $"Напрямок: {interview.Direction.ToUpperInvariant()} ({interview.Level}). Середній бал: {avgScore}/100. Середній час відповіді: {avgResponseSec}с.\nАналіз темпу: {timingAnalysis}\nЗапитання та результати:\n{sb}"

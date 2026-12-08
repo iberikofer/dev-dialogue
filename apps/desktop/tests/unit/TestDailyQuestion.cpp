@@ -217,3 +217,28 @@ TEST(TestDailyQuestion, LanguageAndProfileSwitchUpdateQuestionAndProgress) {
     EXPECT_TRUE(fx.vm->hasAnsweredToday());
     EXPECT_EQ(fx.vm->streakCount(), 1);
 }
+
+TEST(TestDailyQuestion, AdaptiveModeFavorsTargetDirectionAndLevelInQuizDeck) {
+    DailyFixture fx;
+    const auto allCards = fx.trainingService->allCards();
+    ASSERT_GT(allCards.size(), 10);
+
+    const auto weighted = DailyQuestionViewModel::buildWeightedQuizDeck(
+        allCards,
+        true,
+        QStringLiteral("backend"),
+        QStringLiteral("junior"),
+        {QStringLiteral("C#"), QStringLiteral("PostgreSQL")},
+        12345u);
+    ASSERT_EQ(weighted.size(), allCards.size());
+
+    // First slice of cards should be heavily dominated (>= 70%) by the target track
+    const int headWindow = std::min<int>(10, static_cast<int>(weighted.size()));
+    int backendHits = 0;
+    for (int i = 0; i < headWindow; ++i) {
+        if (weighted.at(i).direction == QLatin1String("backend")) {
+            ++backendHits;
+        }
+    }
+    EXPECT_GE(backendHits, 7);
+}

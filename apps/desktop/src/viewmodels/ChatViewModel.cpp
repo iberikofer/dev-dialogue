@@ -257,7 +257,7 @@ void ChatViewModel::completeInterview() {
     QPointer<ChatViewModel> self(this);
     // The report opens whether or not the server call succeeds; the report
     // screen has its own fallback, exactly like the web client.
-    auto finish = [self, interviewId]() {
+    auto finish = [self, interviewId](int finalScore) {
         if (!self) {
             return;
         }
@@ -265,6 +265,7 @@ void ChatViewModel::completeInterview() {
         self->m_completed = true;
         emit self->sessionChanged();
         emit self->interviewCompleted(interviewId);
+        emit self->interviewCompletedWithScore(interviewId, self->m_direction, self->m_level, finalScore);
         if (self->m_navigation) {
             self->m_navigation->navigateToReport(interviewId);
         }
@@ -272,13 +273,19 @@ void ChatViewModel::completeInterview() {
 
     if (m_offline || !m_interviewService) {
         recordLocalInterview();
-        finish();
+        finish(-1);
         return;
     }
     const auto visual = m_visualAssessmentProbe ? m_visualAssessmentProbe() : std::nullopt;
     m_interviewService->completeInterview(
         interviewId,
-        [finish](const std::variant<models::CompleteInterviewResponse, models::ApiError>&) { finish(); },
+        [finish](const std::variant<models::CompleteInterviewResponse, models::ApiError>& res) {
+            int score = -1;
+            if (const auto* ok = std::get_if<models::CompleteInterviewResponse>(&res)) {
+                score = ok->score;
+            }
+            finish(score);
+        },
         visual);
 }
 

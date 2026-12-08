@@ -50,6 +50,7 @@ export interface StudioSceneController {
   setScrollProgress: (progress: number) => void;
   setFaqPage: (pageIndex: number) => void;
   setInstallVersion: (versionTag: string) => void;
+  setFeaturePreview: (featureId: string) => void;
   dispose: () => void;
 }
 
@@ -4278,6 +4279,7 @@ export function mountApartmentStudio(
   let lastAvatarOffscreenTick = -1;
   let lastRaycastTick = -1;
   let activeInstallVersion = 'v1.0.0';
+  let activeFeaturePreview = 'interview';
   let smoothFps = 60;
   let lastPerfPublish = 0;
 
@@ -4495,8 +4497,10 @@ export function mountApartmentStudio(
       arcTransition.active ||
       (mode === 'scroll' && Math.abs(targetScrollProgress - smoothScrollProgress) > 0.008);
     const monitorVisible = activeIntentId === 'overview' || activeIntentId === 'interview';
+    const effectivePreview = activeIntentId === 'interview' ? activeFeaturePreview : 'interview';
+    avatarScreenMesh.visible = effectivePreview === 'interview';
     if (!cameraInFlight && monitorVisible && elapsed - lastHudTick > 0.16) {
-      monitorHud.update(elapsed, hudLines[activeIntentId]);
+      monitorHud.update(elapsed, hudLines[activeIntentId], effectivePreview);
       lastHudTick = elapsed;
     }
     if (
@@ -4552,6 +4556,12 @@ export function mountApartmentStudio(
     setInstallVersion(versionTag: string) {
       activeInstallVersion = versionTag;
       laptopInstaller.update(timer.getElapsed(), activeInstallVersion);
+    },
+    setFeaturePreview(featureId: string) {
+      activeFeaturePreview = featureId || 'interview';
+      const effective = activeIntentId === 'interview' ? activeFeaturePreview : 'interview';
+      avatarScreenMesh.visible = effective === 'interview';
+      monitorHud.update(timer.getElapsed(), hudLines[activeIntentId], effective);
     },
     dispose() {
       disposed = true;

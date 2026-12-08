@@ -35,7 +35,7 @@ constexpr RawCard kRawCards[] = {
     {
         "fe-01", InterviewDirection::Frontend, "fe-html-css",
         "Semantic HTML5 & Modern CSS Layouts", "Семантичний HTML5 та сучасні CSS-макети",
-        InterviewLevel::Trainee,
+        InterviewLevel::Junior,
         "Why use semantic HTML tags like <main>, <article>, and <nav> instead of generic <div> elements?",
         "Навіщо використовувати семантичні теги HTML на кшталт <main>, <article> і <nav> замість звичайних <div>?",
         "Semantic elements communicate document structure to screen readers and search engines, improving accessibility and SEO without extra ARIA roles.",
@@ -46,7 +46,7 @@ constexpr RawCard kRawCards[] = {
     {
         "fe-02", InterviewDirection::Frontend, "fe-html-css",
         "Semantic HTML5 & Modern CSS Layouts", "Семантичний HTML5 та сучасні CSS-макети",
-        InterviewLevel::Trainee,
+        InterviewLevel::Junior,
         "What is the difference between content-box and border-box in the CSS box model?",
         "У чому різниця між content-box та border-box у блоковій моделі CSS?",
         "With content-box, width and height cover only the content area; with border-box, width and height include content, padding, and border.",
@@ -68,7 +68,7 @@ constexpr RawCard kRawCards[] = {
     {
         "fe-04", InterviewDirection::Frontend, "fe-html-css",
         "Semantic HTML5 & Modern CSS Layouts", "Семантичний HTML5 та сучасні CSS-макети",
-        InterviewLevel::Middle,
+        InterviewLevel::Senior,
         "How is CSS selector specificity calculated from highest to lowest weight?",
         "Як обчислюється специфічність CSS-селекторів від найбільшої ваги до найменшої?",
         "Inline styles outrank ID selectors, which outrank classes/attributes/pseudo-classes, which outrank type selectors and pseudo-elements.",
@@ -79,7 +79,7 @@ constexpr RawCard kRawCards[] = {
     {
         "fe-05", InterviewDirection::Frontend, "fe-js-ts",
         "TypeScript & Modern JavaScript (ES6+, Async)", "TypeScript та сучасний JavaScript (ES6+, Async)",
-        InterviewLevel::Trainee,
+        InterviewLevel::Junior,
         "How do let and const differ from var in JavaScript?",
         "Чим let і const відрізняються від var у JavaScript?",
         "let and const are block-scoped and stay in the temporal dead zone before initialization; var is function-scoped and hoisted with undefined.",
@@ -90,7 +90,7 @@ constexpr RawCard kRawCards[] = {
     {
         "fe-06", InterviewDirection::Frontend, "fe-js-ts",
         "TypeScript & Modern JavaScript (ES6+, Async)", "TypeScript та сучасний JavaScript (ES6+, Async)",
-        InterviewLevel::Junior,
+        InterviewLevel::Middle,
         "What is a closure in JavaScript?",
         "Що таке замикання (closure) в JavaScript?",
         "A closure is the combination of a function and its lexical environment, allowing an inner function to keep access to outer variables after the outer function returns.",
@@ -112,7 +112,7 @@ constexpr RawCard kRawCards[] = {
     {
         "fe-08", InterviewDirection::Frontend, "fe-js-ts",
         "TypeScript & Modern JavaScript (ES6+, Async)", "TypeScript та сучасний JavaScript (ES6+, Async)",
-        InterviewLevel::Middle,
+        InterviewLevel::Senior,
         "Why is unknown safer than any in TypeScript?",
         "Чому тип unknown безпечніший за any у TypeScript?",
         "any disables type checking for operations on the value, whereas unknown requires narrowing or a type guard before accessing properties or calling methods.",
@@ -123,7 +123,7 @@ constexpr RawCard kRawCards[] = {
     {
         "fe-09", InterviewDirection::Frontend, "fe-react-core",
         "React Framework, Hooks & Component Lifecycle", "React: хуки, стан та життєвий цикл компонентів",
-        InterviewLevel::Trainee,
+        InterviewLevel::Junior,
         "Why must list items have stable key props in React?",
         "Навіщо елементам списку в React потрібні стабільні пропси key?",
         "Keys let React match elements across renders so it can preserve component state and update only changed items instead of recreating DOM nodes.",
@@ -134,7 +134,7 @@ constexpr RawCard kRawCards[] = {
     {
         "fe-10", InterviewDirection::Frontend, "fe-react-core",
         "React Framework, Hooks & Component Lifecycle", "React: хуки, стан та життєвий цикл компонентів",
-        InterviewLevel::Junior,
+        InterviewLevel::Middle,
         "When does the cleanup function returned from useEffect execute?",
         "Коли виконується функція очищення (cleanup), повернута з useEffect?",
         "React runs the cleanup function before re-running the effect for new dependencies and once when the component unmounts.",
@@ -156,7 +156,7 @@ constexpr RawCard kRawCards[] = {
     {
         "fe-12", InterviewDirection::Frontend, "fe-react-core",
         "React Framework, Hooks & Component Lifecycle", "React: хуки, стан та життєвий цикл компонентів",
-        InterviewLevel::Middle,
+        InterviewLevel::Senior,
         "Why should hooks never be called inside conditions or loops?",
         "Чому хуки React не можна викликати всередині умов чи циклів?",
         "React tracks hooks by their consistent call order across renders; conditional calls shift indices and corrupt state matching.",
@@ -167,7 +167,7 @@ constexpr RawCard kRawCards[] = {
     {
         "fe-13", InterviewDirection::Frontend, "fe-nextjs",
         "Next.js App Router & Server Components (SSR/SSG)", "Next.js: App Router, серверні компоненти (SSR/SSG)",
-        InterviewLevel::Junior,
+        InterviewLevel::Middle,
         "What is the default component type in the Next.js App Router, and when do you add 'use client'?",
         "Який тип компонентів є стандартним у Next.js App Router і коли потрібно додавати 'use client'?",
         "Components in the App Router are Server Components by default; add 'use client' only when the component uses browser APIs, event handlers, or React state/effects.",
@@ -189,7 +189,7 @@ constexpr RawCard kRawCards[] = {
     {
         "fe-15", InterviewDirection::Frontend, "fe-nextjs",
         "Next.js App Router & Server Components (SSR/SSG)", "Next.js: App Router, серверні компоненти (SSR/SSG)",
-        InterviewLevel::Middle,
+        InterviewLevel::Senior,
         "What happens during React hydration after server-rendered HTML arrives in the browser?",
         "Що відбувається під час гідратації (hydration) після завантаження HTML із сервера в браузері?",
         "React attaches event listeners and reconciles client component trees with the existing server-rendered DOM without recreating all markup.",
@@ -200,7 +200,7 @@ constexpr RawCard kRawCards[] = {
     {
         "fe-16", InterviewDirection::Frontend, "fe-nextjs",
         "Next.js App Router & Server Components (SSR/SSG)", "Next.js: App Router, серверні компоненти (SSR/SSG)",
-        InterviewLevel::Middle,
+        InterviewLevel::Senior,
         "Why can importing a Server-only secret module inside a Client Component leak or fail?",
         "Чому імпорт серверного модуля із секретами в Client Component небезпечний або спричиняє помилку?",
         "Client Components are bundled into browser JavaScript, so server secrets or Node-only APIs would either be exposed to users or fail during client bundling.",
@@ -211,7 +211,7 @@ constexpr RawCard kRawCards[] = {
     {
         "fe-17", InterviewDirection::Frontend, "fe-state-mgmt",
         "Global State Management (Zustand, Redux Toolkit)", "Керування глобальним станом (Zustand, Redux Toolkit)",
-        InterviewLevel::Trainee,
+        InterviewLevel::Junior,
         "What does lifting state up mean in React architecture?",
         "Що означає підняття стану (lifting state up) в архітектурі React?",
         "Moving shared state to the closest common ancestor component so sibling components stay synchronized through props.",
@@ -222,7 +222,7 @@ constexpr RawCard kRawCards[] = {
     {
         "fe-18", InterviewDirection::Frontend, "fe-state-mgmt",
         "Global State Management (Zustand, Redux Toolkit)", "Керування глобальним станом (Zustand, Redux Toolkit)",
-        InterviewLevel::Junior,
+        InterviewLevel::Middle,
         "Why must Redux reducers remain pure functions?",
         "Чому редьюсери в Redux мають залишатися чистими функціями?",
         "Predictable state updates and time-travel debugging rely on reducers computing the next immutable state solely from current state and action without side effects.",
@@ -244,7 +244,7 @@ constexpr RawCard kRawCards[] = {
     {
         "fe-20", InterviewDirection::Frontend, "fe-state-mgmt",
         "Global State Management (Zustand, Redux Toolkit)", "Керування глобальним станом (Zustand, Redux Toolkit)",
-        InterviewLevel::Middle,
+        InterviewLevel::Senior,
         "How does Redux Toolkit's createSlice let you write mutating syntax safely?",
         "Як createSlice у Redux Toolkit дозволяє писати синтаксис мутацій без порушення незмінності стану?",
         "Redux Toolkit uses Immer internally to record draft changes and produce a new immutable state object automatically.",
@@ -259,7 +259,7 @@ constexpr RawCard kRawCards[] = {
     {
         "be-01", InterviewDirection::Backend, "be-csharp",
         "C# Language Features & .NET Runtime", "Мова C# та платформа .NET",
-        InterviewLevel::Trainee,
+        InterviewLevel::Junior,
         "How do value types (struct) differ from reference types (class) in C#?",
         "Чим типи значень (struct) відрізняються від посилальних типів (class) у C#?",
         "Value types hold their data directly and copy on assignment, whereas reference type variables hold a reference to an object allocated on the managed heap.",
@@ -270,7 +270,7 @@ constexpr RawCard kRawCards[] = {
     {
         "be-02", InterviewDirection::Backend, "be-csharp",
         "C# Language Features & .NET Runtime", "Мова C# та платформа .NET",
-        InterviewLevel::Junior,
+        InterviewLevel::Middle,
         "What is the purpose of record types introduced in C#?",
         "Для чого в C# призначені типи record?",
         "Records provide built-in value-based equality, concise immutable syntax, and non-destructive copying via the with expression for DTOs and domain models.",
@@ -292,7 +292,7 @@ constexpr RawCard kRawCards[] = {
     {
         "be-04", InterviewDirection::Backend, "be-csharp",
         "C# Language Features & .NET Runtime", "Мова C# та платформа .NET",
-        InterviewLevel::Middle,
+        InterviewLevel::Senior,
         "When should a class implement IDisposable in .NET?",
         "Коли клас у .NET має реалізовувати інтерфейс IDisposable?",
         "Implement IDisposable when a type owns unmanaged resources (file handles, sockets) or wraps other disposable objects that must be released deterministically.",
@@ -303,7 +303,7 @@ constexpr RawCard kRawCards[] = {
     {
         "be-05", InterviewDirection::Backend, "be-aspnet",
         "ASP.NET Core REST API, Controllers & Middleware", "ASP.NET Core: REST API, контролери та Middleware",
-        InterviewLevel::Trainee,
+        InterviewLevel::Junior,
         "What is middleware in the ASP.NET Core request pipeline?",
         "Що таке middleware у конвеєрі обробки запитів ASP.NET Core?",
         "Middleware components form a chain where each component can process an HTTP request, pass it to the next delegate, and inspect or modify the response on the way back.",
@@ -314,7 +314,7 @@ constexpr RawCard kRawCards[] = {
     {
         "be-06", InterviewDirection::Backend, "be-aspnet",
         "ASP.NET Core REST API, Controllers & Middleware", "ASP.NET Core: REST API, контролери та Middleware",
-        InterviewLevel::Junior,
+        InterviewLevel::Middle,
         "How do Transient, Scoped, and Singleton lifetimes differ in ASP.NET Core DI?",
         "Чим відрізняються часи життя сервісів Transient, Scoped і Singleton у DI ASP.NET Core?",
         "Transient creates a new instance every time requested, Scoped creates one instance per HTTP request, and Singleton shares one instance for the application lifetime.",
@@ -336,7 +336,7 @@ constexpr RawCard kRawCards[] = {
     {
         "be-08", InterviewDirection::Backend, "be-aspnet",
         "ASP.NET Core REST API, Controllers & Middleware", "ASP.NET Core: REST API, контролери та Middleware",
-        InterviewLevel::Middle,
+        InterviewLevel::Senior,
         "Why is Captive Dependency a bug in ASP.NET Core Dependency Injection?",
         "Чому Captive Dependency (захоплена залежність) є помилкою в DI ASP.NET Core?",
         "Injecting a Scoped service into a Singleton captures the scoped instance for the app's entire lifetime, causing concurrency bugs and stale DbContext state.",
@@ -347,7 +347,7 @@ constexpr RawCard kRawCards[] = {
     {
         "be-09", InterviewDirection::Backend, "be-sql-db",
         "Relational Databases, PostgreSQL & SQL Optimization", "Реляційні БД, PostgreSQL та оптимізація SQL",
-        InterviewLevel::Trainee,
+        InterviewLevel::Junior,
         "How do WHERE and HAVING differ in a SQL SELECT query?",
         "У чому різниця між WHERE та HAVING у SQL-запиті SELECT?",
         "WHERE filters individual rows before grouping, whereas HAVING filters aggregated groups produced by GROUP BY.",
@@ -358,7 +358,7 @@ constexpr RawCard kRawCards[] = {
     {
         "be-10", InterviewDirection::Backend, "be-sql-db",
         "Relational Databases, PostgreSQL & SQL Optimization", "Реляційні БД, PostgreSQL та оптимізація SQL",
-        InterviewLevel::Junior,
+        InterviewLevel::Middle,
         "What is the trade-off of adding B-tree indexes to a database table?",
         "Який компроміс виникає при додаванні B-tree індексів до таблиці БД?",
         "Indexes speed up read queries and sorting, but require extra disk space and slightly slow down INSERT, UPDATE, and DELETE operations because indexes must also be updated.",
@@ -380,7 +380,7 @@ constexpr RawCard kRawCards[] = {
     {
         "be-12", InterviewDirection::Backend, "be-sql-db",
         "Relational Databases, PostgreSQL & SQL Optimization", "Реляційні БД, PostgreSQL та оптимізація SQL",
-        InterviewLevel::Middle,
+        InterviewLevel::Senior,
         "When does PostgreSQL EXPLAIN ANALYZE help diagnose a slow query?",
         "Чим команда EXPLAIN ANALYZE у PostgreSQL допомагає в діагностиці повільних запитів?",
         "EXPLAIN ANALYZE executes the query and reports the real execution plan, actual row counts, and time spent at each node so you can spot sequential scans or bad estimates.",
@@ -391,7 +391,7 @@ constexpr RawCard kRawCards[] = {
     {
         "be-13", InterviewDirection::Backend, "be-efcore",
         "Entity Framework Core & Data Access", "Entity Framework Core та доступ до даних",
-        InterviewLevel::Trainee,
+        InterviewLevel::Junior,
         "What is the role of DbContext in Entity Framework Core?",
         "Яка роль DbContext у Entity Framework Core?",
         "DbContext represents a database session used to query entities, track changes in memory, and persist updates via SaveChangesAsync.",
@@ -402,7 +402,7 @@ constexpr RawCard kRawCards[] = {
     {
         "be-14", InterviewDirection::Backend, "be-efcore",
         "Entity Framework Core & Data Access", "Entity Framework Core та доступ до даних",
-        InterviewLevel::Junior,
+        InterviewLevel::Middle,
         "Why use AsNoTracking() on read-only EF Core queries?",
         "Навіщо використовувати AsNoTracking() у запитах EF Core лише для читання?",
         "AsNoTracking() skips building change-tracker snapshots, reducing memory overhead and CPU cost when entities will not be modified.",
@@ -424,7 +424,7 @@ constexpr RawCard kRawCards[] = {
     {
         "be-16", InterviewDirection::Backend, "be-efcore",
         "Entity Framework Core & Data Access", "Entity Framework Core та доступ до даних",
-        InterviewLevel::Middle,
+        InterviewLevel::Senior,
         "Why is IQueryable dangerous if exposed carelessly outside the data layer?",
         "Чому повернення IQueryable без контролю за межі шару даних може бути небезпечним?",
         "Callers can append untranslatable C# expressions causing runtime failures or trigger unexpected database queries and leaked data shape assumptions.",
@@ -435,7 +435,7 @@ constexpr RawCard kRawCards[] = {
     {
         "be-17", InterviewDirection::Backend, "be-async",
         "Asynchronous Programming & Concurrency", "Асинхронне програмування (async/await) та багатопоточність",
-        InterviewLevel::Trainee,
+        InterviewLevel::Junior,
         "Why should you avoid calling .Result or .Wait() on a Task in ASP.NET Core?",
         "Чому в ASP.NET Core слід уникати виклику .Result або .Wait() на Task?",
         "Blocking on tasks wastes thread-pool threads under load and can cause deadlocks when synchronization contexts are involved; prefer async/await all the way.",
@@ -446,7 +446,7 @@ constexpr RawCard kRawCards[] = {
     {
         "be-18", InterviewDirection::Backend, "be-async",
         "Asynchronous Programming & Concurrency", "Асинхронне програмування (async/await) та багатопоточність",
-        InterviewLevel::Junior,
+        InterviewLevel::Middle,
         "Why is async void discouraged outside UI event handlers?",
         "Чому async void не рекомендується використовувати поза обробниками подій UI?",
         "Callers cannot await an async void method, and unhandled exceptions inside it cannot be caught by normal try/catch blocks around the call.",
@@ -468,7 +468,7 @@ constexpr RawCard kRawCards[] = {
     {
         "be-20", InterviewDirection::Backend, "be-async",
         "Asynchronous Programming & Concurrency", "Асинхронне програмування (async/await) та багатопоточність",
-        InterviewLevel::Middle,
+        InterviewLevel::Senior,
         "When does Task.WhenAll outperform awaiting tasks sequentially in a loop?",
         "Коли Task.WhenAll працює швидше, ніж послідовний await задач у циклі?",
         "When tasks perform independent I/O operations (e.g., separate HTTP calls), Task.WhenAll runs them concurrently and finishes in max latency instead of their sum.",
@@ -483,7 +483,7 @@ constexpr RawCard kRawCards[] = {
     {
         "do-01", InterviewDirection::DevOps, "do-linux",
         "Linux Administration, Shell & Process Management", "Адміністрування Linux, Shell та керування процесами",
-        InterviewLevel::Trainee,
+        InterviewLevel::Junior,
         "What do the digits mean in chmod 755 on Linux?",
         "Що означають цифри у команді chmod 755 у Linux?",
         "7 (rwx) grants read, write, and execute to the owner; 5 (r-x) grants read and execute to the group and all other users.",
@@ -494,7 +494,7 @@ constexpr RawCard kRawCards[] = {
     {
         "do-02", InterviewDirection::DevOps, "do-linux",
         "Linux Administration, Shell & Process Management", "Адміністрування Linux, Shell та керування процесами",
-        InterviewLevel::Junior,
+        InterviewLevel::Middle,
         "How does SIGTERM differ from SIGKILL when stopping a process?",
         "Чим сигнал SIGTERM відрізняється від SIGKILL при зупинці процесу?",
         "SIGTERM asks the process to shut down gracefully so it can flush data and release locks, whereas SIGKILL immediately terminates the process at kernel level without cleanup.",
@@ -516,7 +516,7 @@ constexpr RawCard kRawCards[] = {
     {
         "do-04", InterviewDirection::DevOps, "do-linux",
         "Linux Administration, Shell & Process Management", "Адміністрування Linux, Shell та керування процесами",
-        InterviewLevel::Middle,
+        InterviewLevel::Senior,
         "What happens to disk space if you delete an open log file while a process still writes to it?",
         "Що відбувається з місцем на диску, якщо видалити відкритий файл журналу, поки процес ще пише в нього?",
         "The directory entry disappears immediately, but the kernel does not free the disk blocks until the process closes the open file descriptor.",
@@ -527,7 +527,7 @@ constexpr RawCard kRawCards[] = {
     {
         "do-05", InterviewDirection::DevOps, "do-docker",
         "Docker Containers & Multi-Stage Builds", "Docker: контейнери та багатоетапні збірки",
-        InterviewLevel::Trainee,
+        InterviewLevel::Junior,
         "What is the difference between a Docker image and a Docker container?",
         "У чому різниця між Docker-образом (image) та контейнером (container)?",
         "An image is an immutable read-only template with app binaries and dependencies, whereas a container is a running (or stopped) writable instance created from that image.",
@@ -538,7 +538,7 @@ constexpr RawCard kRawCards[] = {
     {
         "do-06", InterviewDirection::DevOps, "do-docker",
         "Docker Containers & Multi-Stage Builds", "Docker: контейнери та багатоетапні збірки",
-        InterviewLevel::Junior,
+        InterviewLevel::Middle,
         "Why use multi-stage builds in a Dockerfile?",
         "Навіщо використовувати багатоетапні збірки (multi-stage builds) у Dockerfile?",
         "Multi-stage builds compile in a full SDK image and copy only the built artifacts into a minimal runtime image, shrinking image size and attack surface.",
@@ -560,7 +560,7 @@ constexpr RawCard kRawCards[] = {
     {
         "do-08", InterviewDirection::DevOps, "do-docker",
         "Docker Containers & Multi-Stage Builds", "Docker: контейнери та багатоетапні збірки",
-        InterviewLevel::Middle,
+        InterviewLevel::Senior,
         "How do bind mounts differ from Docker named volumes for persistent data?",
         "Чим bind mounts відрізняються від іменованих Docker volumes для збереження даних?",
         "Named volumes are managed directly by Docker and decoupled from host layout, while bind mounts map a specific host file or directory path into the container.",
@@ -571,7 +571,7 @@ constexpr RawCard kRawCards[] = {
     {
         "do-09", InterviewDirection::DevOps, "do-k8s",
         "Kubernetes Architecture, Pods & Services", "Kubernetes: архітектура, поди та сервіси",
-        InterviewLevel::Trainee,
+        InterviewLevel::Junior,
         "What is the smallest deployable unit in Kubernetes?",
         "Яка найменша одиниця розгортання в Kubernetes?",
         "A Pod is the smallest deployable unit; it encapsulates one or more tightly coupled containers sharing network IP and storage volumes.",
@@ -582,7 +582,7 @@ constexpr RawCard kRawCards[] = {
     {
         "do-10", InterviewDirection::DevOps, "do-k8s",
         "Kubernetes Architecture, Pods & Services", "Kubernetes: архітектура, поди та сервіси",
-        InterviewLevel::Junior,
+        InterviewLevel::Middle,
         "How do livenessProbe and readinessProbe differ in Kubernetes?",
         "Чим відрізняються livenessProbe та readinessProbe у Kubernetes?",
         "Liveness checks whether a container is stuck and needs a restart; readiness checks whether the Pod is ready to receive Service traffic.",
@@ -604,7 +604,7 @@ constexpr RawCard kRawCards[] = {
     {
         "do-12", InterviewDirection::DevOps, "do-k8s",
         "Kubernetes Architecture, Pods & Services", "Kubernetes: архітектура, поди та сервіси",
-        InterviewLevel::Middle,
+        InterviewLevel::Senior,
         "What is the difference between a ConfigMap and a Secret in Kubernetes?",
         "Чим ConfigMap відрізняється від Secret у Kubernetes?",
         "ConfigMap stores non-confidential configuration key-value pairs, whereas Secret is designed for sensitive data like tokens and keys with stricter access controls.",
@@ -615,7 +615,7 @@ constexpr RawCard kRawCards[] = {
     {
         "do-13", InterviewDirection::DevOps, "do-cicd",
         "CI/CD Pipelines (GitHub Actions, Build & Deploy)", "CI/CD пайплайни (GitHub Actions, збірка та деплой)",
-        InterviewLevel::Trainee,
+        InterviewLevel::Junior,
         "What is the difference between Continuous Integration (CI) and Continuous Delivery/Deployment (CD)?",
         "У чому різниця між Continuous Integration (CI) та Continuous Delivery/Deployment (CD)?",
         "CI automatically builds and tests every code change merged or opened in PRs; CD automates packaging and releasing verified builds to staging or production.",
@@ -626,7 +626,7 @@ constexpr RawCard kRawCards[] = {
     {
         "do-14", InterviewDirection::DevOps, "do-cicd",
         "CI/CD Pipelines (GitHub Actions, Build & Deploy)", "CI/CD пайплайни (GitHub Actions, збірка та деплой)",
-        InterviewLevel::Junior,
+        InterviewLevel::Middle,
         "Why should secrets never be printed directly in CI/CD workflow logs?",
         "Чому секрети ніколи не можна виводити напряму в логи CI/CD пайплайнів?",
         "CI logs are often visible to repository collaborators or persisted in build history, and printing manipulated values can bypass automatic log masking.",
@@ -648,7 +648,7 @@ constexpr RawCard kRawCards[] = {
     {
         "do-16", InterviewDirection::DevOps, "do-cicd",
         "CI/CD Pipelines (GitHub Actions, Build & Deploy)", "CI/CD пайплайни (GitHub Actions, збірка та деплой)",
-        InterviewLevel::Middle,
+        InterviewLevel::Senior,
         "How does a Blue-Green deployment reduce release downtime and rollback risk?",
         "Як стратегія Blue-Green деплою зменшує простій та ризик під час релізу?",
         "Two identical environments run side by side; traffic switches atomically to the new environment after health checks pass, allowing instant rollback by switching back.",
@@ -659,7 +659,7 @@ constexpr RawCard kRawCards[] = {
     {
         "do-17", InterviewDirection::DevOps, "do-networking",
         "Networking, DNS, TLS & Reverse Proxies (Nginx)", "Мережі, DNS, TLS/SSL та Reverse Proxy (Nginx)",
-        InterviewLevel::Trainee,
+        InterviewLevel::Junior,
         "What is the primary role of DNS in web requests?",
         "Яка основна роль DNS під час веб-запиту?",
         "DNS translates human-readable domain names like api.example.com into the IP addresses computers use to route packets.",
@@ -670,7 +670,7 @@ constexpr RawCard kRawCards[] = {
     {
         "do-18", InterviewDirection::DevOps, "do-networking",
         "Networking, DNS, TLS & Reverse Proxies (Nginx)", "Мережі, DNS, TLS/SSL та Reverse Proxy (Nginx)",
-        InterviewLevel::Junior,
+        InterviewLevel::Middle,
         "Why place Nginx as a reverse proxy in front of an ASP.NET Core or Node backend?",
         "Навіщо ставити Nginx як reverse proxy перед бекендом на ASP.NET Core чи Node?",
         "Nginx handles TLS termination, static file serving, response compression, connection buffering, and load balancing efficiently before requests reach app workers.",
@@ -692,7 +692,7 @@ constexpr RawCard kRawCards[] = {
     {
         "do-20", InterviewDirection::DevOps, "do-networking",
         "Networking, DNS, TLS & Reverse Proxies (Nginx)", "Мережі, DNS, TLS/SSL та Reverse Proxy (Nginx)",
-        InterviewLevel::Middle,
+        InterviewLevel::Senior,
         "What is the difference between a 502 Bad Gateway and a 504 Gateway Timeout from a reverse proxy?",
         "У чому різниця між відповідями 502 Bad Gateway та 504 Gateway Timeout від reverse proxy?",
         "502 means the proxy received an invalid response or connection error from the upstream server, whereas 504 means the upstream failed to respond before the proxy timeout.",
@@ -707,7 +707,7 @@ constexpr RawCard kRawCards[] = {
     {
         "qa-01", InterviewDirection::Qa, "qa-fundamentals",
         "QA Fundamentals, SDLC & Test Design Techniques", "Основи тестування, SDLC та техніки тест-дизайну",
-        InterviewLevel::Trainee,
+        InterviewLevel::Junior,
         "How do Verification and Validation differ in QA?",
         "У чому різниця між верифікацією (Verification) та валідацією (Validation) у QA?",
         "Verification checks whether the product matches specifications ('building the product right'), while Validation checks whether it meets real user needs ('building the right product').",
@@ -718,7 +718,7 @@ constexpr RawCard kRawCards[] = {
     {
         "qa-02", InterviewDirection::Qa, "qa-fundamentals",
         "QA Fundamentals, SDLC & Test Design Techniques", "Основи тестування, SDLC та техніки тест-дизайну",
-        InterviewLevel::Junior,
+        InterviewLevel::Middle,
         "How do Equivalence Partitioning and Boundary Value Analysis complement each other?",
         "Як класи еквівалентності (Equivalence Partitioning) та аналіз граничних значень (BVA) доповнюють одне одного?",
         "Equivalence Partitioning splits inputs into representative groups so one case represents a partition, and BVA tests edges where off-by-one defects frequently hide.",
@@ -740,7 +740,7 @@ constexpr RawCard kRawCards[] = {
     {
         "qa-04", InterviewDirection::Qa, "qa-fundamentals",
         "QA Fundamentals, SDLC & Test Design Techniques", "Основи тестування, SDLC та техніки тест-дизайну",
-        InterviewLevel::Middle,
+        InterviewLevel::Senior,
         "What does the Test Pyramid recommend about the proportion of Unit, Integration, and E2E tests?",
         "Яке співвідношення Unit, Integration та E2E тестів рекомендує Піраміда тестування?",
         "Maintain a wide base of fast, cheap unit tests, a middle layer of integration/API tests, and a focused top layer of slower UI end-to-end tests.",
@@ -751,7 +751,7 @@ constexpr RawCard kRawCards[] = {
     {
         "qa-05", InterviewDirection::Qa, "qa-artifacts",
         "Test Documentation & Bug Reporting", "Тестова документація та складання баг-репортів",
-        InterviewLevel::Trainee,
+        InterviewLevel::Junior,
         "What essential fields should every clear bug report include?",
         "Які обов'язкові поля повинен містити якісний баг-репорт?",
         "Summary, environment/build version, clear steps to reproduce, actual result vs expected result, severity/priority, and supporting evidence (screenshot/logs).",
@@ -762,7 +762,7 @@ constexpr RawCard kRawCards[] = {
     {
         "qa-06", InterviewDirection::Qa, "qa-artifacts",
         "Test Documentation & Bug Reporting", "Тестова документація та складання баг-репортів",
-        InterviewLevel::Junior,
+        InterviewLevel::Middle,
         "How do Severity and Priority differ when triaging a defect?",
         "Чим відрізняються Severity (серйозність) та Priority (пріоритет) дефекту?",
         "Severity measures the technical impact of the defect on the system, while Priority defines how urgently the business wants it fixed.",
@@ -784,7 +784,7 @@ constexpr RawCard kRawCards[] = {
     {
         "qa-08", InterviewDirection::Qa, "qa-artifacts",
         "Test Documentation & Bug Reporting", "Тестова документація та складання баг-репортів",
-        InterviewLevel::Middle,
+        InterviewLevel::Senior,
         "What is the goal of a Requirements Traceability Matrix (RTM)?",
         "Яка мета матриці трасування вимог (RTM)?",
         "An RTM maps product requirements directly to test cases and defects to verify 100% coverage and spot untested requirements before release.",
@@ -795,7 +795,7 @@ constexpr RawCard kRawCards[] = {
     {
         "qa-09", InterviewDirection::Qa, "qa-api",
         "API Testing, HTTP Protocols & Postman", "Тестування API, протокол HTTP та Postman",
-        InterviewLevel::Trainee,
+        InterviewLevel::Junior,
         "What is the difference between HTTP status codes 401 Unauthorized and 403 Forbidden?",
         "У чому різниця між HTTP-кодами 401 Unauthorized та 403 Forbidden?",
         "401 means the client is not authenticated (missing or invalid credentials), whereas 403 means the client is authenticated but lacks permission for the resource.",
@@ -806,7 +806,7 @@ constexpr RawCard kRawCards[] = {
     {
         "qa-10", InterviewDirection::Qa, "qa-api",
         "API Testing, HTTP Protocols & Postman", "Тестування API, протокол HTTP та Postman",
-        InterviewLevel::Junior,
+        InterviewLevel::Middle,
         "What should you validate beyond HTTP 200 OK when testing a REST endpoint?",
         "Що потрібно перевіряти при тестуванні REST-ендпоінту окрім коду 200 OK?",
         "Verify response body schema and data types, boundary/negative inputs, authorization headers, database side effects, and response headers/latency.",
@@ -828,7 +828,7 @@ constexpr RawCard kRawCards[] = {
     {
         "qa-12", InterviewDirection::Qa, "qa-api",
         "API Testing, HTTP Protocols & Postman", "Тестування API, протокол HTTP та Postman",
-        InterviewLevel::Middle,
+        InterviewLevel::Senior,
         "What does contract testing catch that isolated unit tests miss?",
         "Що виявляє контрактне тестування API, чого не ловлять ізольовані юніт-тести?",
         "Contract testing detects mismatches in request/response schemas, renamed fields, or changed status codes between API providers and consumers before integration.",
@@ -839,7 +839,7 @@ constexpr RawCard kRawCards[] = {
     {
         "qa-13", InterviewDirection::Qa, "qa-automation",
         "Test Automation (Playwright, Cypress, Selenium)", "Автоматизація тестування (Playwright, Cypress, Selenium)",
-        InterviewLevel::Trainee,
+        InterviewLevel::Junior,
         "Which DOM locators are the most resilient against UI styling changes?",
         "Які локатори в автотестах найбільш стійкі до змін дизайну та стилів?",
         "Dedicated test attributes (like data-testid) and accessible roles/labels (getByRole) are far more stable than brittle XPath chains or generated CSS class names.",
@@ -850,7 +850,7 @@ constexpr RawCard kRawCards[] = {
     {
         "qa-14", InterviewDirection::Qa, "qa-automation",
         "Test Automation (Playwright, Cypress, Selenium)", "Автоматизація тестування (Playwright, Cypress, Selenium)",
-        InterviewLevel::Junior,
+        InterviewLevel::Middle,
         "Why should automated UI tests avoid fixed sleep calls like waitForTimeout?",
         "Чому в автоматизованих UI-тестах слід уникати фіксованих пауз (sleep / waitForTimeout)?",
         "Fixed sleeps make suites unnecessarily slow when elements load quickly and still cause flaky failures when CI is slightly slower; use auto-waiting assertions instead.",
@@ -872,7 +872,7 @@ constexpr RawCard kRawCards[] = {
     {
         "qa-16", InterviewDirection::Qa, "qa-automation",
         "Test Automation (Playwright, Cypress, Selenium)", "Автоматизація тестування (Playwright, Cypress, Selenium)",
-        InterviewLevel::Middle,
+        InterviewLevel::Senior,
         "Why should tests never depend on the execution order or state left by a previous test?",
         "Чому автотести не повинні залежати від порядку запуску чи стану, залишеного попереднім тестом?",
         "Order-dependent tests fail unpredictably when run in parallel, retried individually, or filtered; each test must prepare and isolate its own test data.",
@@ -883,7 +883,7 @@ constexpr RawCard kRawCards[] = {
     {
         "qa-17", InterviewDirection::Qa, "qa-sql",
         "SQL Queries for QA & Database Verification", "SQL-запити та перевірка стану бази даних",
-        InterviewLevel::Trainee,
+        InterviewLevel::Junior,
         "How do INNER JOIN and LEFT JOIN differ when verifying related records?",
         "Чим INNER JOIN відрізняється від LEFT JOIN під час перевірки пов'язаних записів?",
         "INNER JOIN returns only rows matching in both tables, whereas LEFT JOIN preserves all rows from the left table and fills missing right columns with NULL.",
@@ -894,7 +894,7 @@ constexpr RawCard kRawCards[] = {
     {
         "qa-18", InterviewDirection::Qa, "qa-sql",
         "SQL Queries for QA & Database Verification", "SQL-запити та перевірка стану бази даних",
-        InterviewLevel::Junior,
+        InterviewLevel::Middle,
         "Why can COUNT(*) and COUNT(column_name) return different numbers in SQL?",
         "Чому COUNT(*) та COUNT(column_name) можуть повертати різні значення у SQL?",
         "COUNT(*) counts every row including NULLs, whereas COUNT(column_name) counts only rows where that specific column is not NULL.",
@@ -916,7 +916,7 @@ constexpr RawCard kRawCards[] = {
     {
         "qa-20", InterviewDirection::Qa, "qa-sql",
         "SQL Queries for QA & Database Verification", "SQL-запити та перевірка стану бази даних",
-        InterviewLevel::Middle,
+        InterviewLevel::Senior,
         "Why is checking database state directly important alongside UI verification?",
         "Чому важливо перевіряти стан БД напряму на додачу до перевірки UI?",
         "UI caches or optimistic updates can hide persistence bugs, constraint violations, orphan records, or wrong timestamps that only direct DB verification exposes.",
@@ -931,7 +931,7 @@ constexpr RawCard kRawCards[] = {
     {
         "pm-01", InterviewDirection::Pm, "pm-scrum",
         "Agile, Scrum & Kanban Frameworks", "Методології Agile, Scrum та Kanban",
-        InterviewLevel::Trainee,
+        InterviewLevel::Junior,
         "What are the three official accountabilities defined in the Scrum Guide?",
         "Які три ролі (відповідальності) визначені в офіційному Scrum Guide?",
         "The Scrum Team consists of one Product Owner, one Scrum Master, and Developers — with no sub-teams or hierarchies.",
@@ -942,7 +942,7 @@ constexpr RawCard kRawCards[] = {
     {
         "pm-02", InterviewDirection::Pm, "pm-scrum",
         "Agile, Scrum & Kanban Frameworks", "Методології Agile, Scrum та Kanban",
-        InterviewLevel::Junior,
+        InterviewLevel::Middle,
         "How does Kanban limit Work in Progress (WIP), and why?",
         "Навіщо в Kanban встановлюють WIP-ліміти (Work in Progress)?",
         "WIP limits cap how many items can sit in a workflow column at once, exposing bottlenecks early and encouraging finishing work before starting new tasks.",
@@ -964,7 +964,7 @@ constexpr RawCard kRawCards[] = {
     {
         "pm-04", InterviewDirection::Pm, "pm-scrum",
         "Agile, Scrum & Kanban Frameworks", "Методології Agile, Scrum та Kanban",
-        InterviewLevel::Middle,
+        InterviewLevel::Senior,
         "How does Definition of Ready (DoR) differ from Definition of Done (DoD)?",
         "Чим Definition of Ready (DoR) відрізняється від Definition of Done (DoD)?",
         "DoR ensures a backlog item has clear scope and dependencies before entering a Sprint, while DoD defines the shared quality criteria an Increment must meet to be releasable.",
@@ -975,7 +975,7 @@ constexpr RawCard kRawCards[] = {
     {
         "pm-05", InterviewDirection::Pm, "pm-requirements",
         "Requirements Breakdown & User Stories Definition", "Аналіз вимог, створення User Stories та критеріїв прийомки",
-        InterviewLevel::Trainee,
+        InterviewLevel::Junior,
         "What is the standard structure of a User Story?",
         "Яка стандартна структура User Story?",
         "As a [user role], I want [capability/goal], so that [business or user value] — keeping focus on user outcomes rather than implementation details.",
@@ -986,7 +986,7 @@ constexpr RawCard kRawCards[] = {
     {
         "pm-06", InterviewDirection::Pm, "pm-requirements",
         "Requirements Breakdown & User Stories Definition", "Аналіз вимог, створення User Stories та критеріїв прийомки",
-        InterviewLevel::Junior,
+        InterviewLevel::Middle,
         "What do the letters in the INVEST criteria for good User Stories stand for?",
         "Що означає абревіатура INVEST для якісних User Stories?",
         "Independent, Negotiable, Valuable, Estimable, Small, and Testable.",
@@ -1008,7 +1008,7 @@ constexpr RawCard kRawCards[] = {
     {
         "pm-08", InterviewDirection::Pm, "pm-requirements",
         "Requirements Breakdown & User Stories Definition", "Аналіз вимог, створення User Stories та критеріїв прийомки",
-        InterviewLevel::Middle,
+        InterviewLevel::Senior,
         "How do Functional Requirements differ from Non-Functional Requirements (NFRs)?",
         "Чим функціональні вимоги відрізняються від нефункціональних (NFR)?",
         "Functional requirements define what the system must do (features/workflows), while NFRs define how well it operates (latency, security, availability, scalability).",
@@ -1019,7 +1019,7 @@ constexpr RawCard kRawCards[] = {
     {
         "pm-09", InterviewDirection::Pm, "pm-planning",
         "Sprint Planning, Estimation & Backlog Refinement", "Планування спринту, оцінка задач та пріоритизація беклогу",
-        InterviewLevel::Trainee,
+        InterviewLevel::Junior,
         "What three factors do Story Points estimate instead of direct hours?",
         "Які три фактори оцінюють у Story Points замість годин?",
         "Story Points represent relative effort combining complexity, amount of work, and uncertainty/risk.",
@@ -1030,7 +1030,7 @@ constexpr RawCard kRawCards[] = {
     {
         "pm-10", InterviewDirection::Pm, "pm-planning",
         "Sprint Planning, Estimation & Backlog Refinement", "Планування спринту, оцінка задач та пріоритизація беклогу",
-        InterviewLevel::Junior,
+        InterviewLevel::Middle,
         "What does MoSCoW prioritization stand for?",
         "Що означають категорії пріоритизації MoSCoW?",
         "Must have, Should have, Could have, and Won't have (this time) — helping stakeholders agree on release scope boundaries.",
@@ -1052,7 +1052,7 @@ constexpr RawCard kRawCards[] = {
     {
         "pm-12", InterviewDirection::Pm, "pm-planning",
         "Sprint Planning, Estimation & Backlog Refinement", "Планування спринту, оцінка задач та пріоритизація беклогу",
-        InterviewLevel::Middle,
+        InterviewLevel::Senior,
         "Why should you avoid comparing Story Point velocity across two different teams?",
         "Чому не можна порівнювати velocity в Story Points між двома різними командами?",
         "Story Points are calibrated internally per team as a relative scale, so comparing raw numbers across teams leads to metric gaming and inaccurate forecasts.",
@@ -1063,7 +1063,7 @@ constexpr RawCard kRawCards[] = {
     {
         "pm-13", InterviewDirection::Pm, "pm-risk",
         "Project Risk Management & Mitigation Strategies", "Управління проектними ризиками та шляхи їх зменшення",
-        InterviewLevel::Trainee,
+        InterviewLevel::Junior,
         "How does a project risk differ from a project issue?",
         "Чим проєктний ризик (risk) відрізняється від проблеми (issue)?",
         "A risk is an uncertain future event that may impact the project, whereas an issue is a problem that has already occurred and requires immediate resolution.",
@@ -1074,7 +1074,7 @@ constexpr RawCard kRawCards[] = {
     {
         "pm-14", InterviewDirection::Pm, "pm-risk",
         "Project Risk Management & Mitigation Strategies", "Управління проектними ризиками та шляхи їх зменшення",
-        InterviewLevel::Junior,
+        InterviewLevel::Middle,
         "How is a qualitative Risk Score usually evaluated for prioritization?",
         "За якими двома параметрами зазвичай оцінюють пріоритет ризику?",
         "Multiply or map Probability (likelihood of occurrence) by Impact (severity on scope, schedule, cost, or quality).",
@@ -1096,7 +1096,7 @@ constexpr RawCard kRawCards[] = {
     {
         "pm-16", InterviewDirection::Pm, "pm-risk",
         "Project Risk Management & Mitigation Strategies", "Управління проектними ризиками та шляхи їх зменшення",
-        InterviewLevel::Middle,
+        InterviewLevel::Senior,
         "What is a timeboxed Technical Spike used for when managing technical uncertainty?",
         "Для чого використовують обмежений у часі Technical Spike для зниження ризиків?",
         "A Spike gives developers a short, fixed timebox to prototype or research an unknown dependency or API so the team can estimate and lower delivery risk.",
@@ -1107,7 +1107,7 @@ constexpr RawCard kRawCards[] = {
     {
         "pm-17", InterviewDirection::Pm, "pm-metrics",
         "Agile Delivery Metrics (Velocity, Burndown, Lead Time)", "Метрики ефективності команди (Velocity, Burndown, Lead Time)",
-        InterviewLevel::Trainee,
+        InterviewLevel::Junior,
         "What does a Sprint Burndown Chart show?",
         "Що відображає графік згоряння спринту (Sprint Burndown Chart)?",
         "It plots remaining work (in story points or tasks) against time over the sprint, showing whether the team is tracking toward its sprint goal.",
@@ -1118,7 +1118,7 @@ constexpr RawCard kRawCards[] = {
     {
         "pm-18", InterviewDirection::Pm, "pm-metrics",
         "Agile Delivery Metrics (Velocity, Burndown, Lead Time)", "Метрики ефективності команди (Velocity, Burndown, Lead Time)",
-        InterviewLevel::Junior,
+        InterviewLevel::Middle,
         "How do Lead Time and Cycle Time differ?",
         "Чим Lead Time відрізняється від Cycle Time?",
         "Lead Time measures total time from request creation to delivery to the customer; Cycle Time measures active work time from starting development until completion.",
@@ -1140,7 +1140,7 @@ constexpr RawCard kRawCards[] = {
     {
         "pm-20", InterviewDirection::Pm, "pm-metrics",
         "Agile Delivery Metrics (Velocity, Burndown, Lead Time)", "Метрики ефективності команди (Velocity, Burndown, Lead Time)",
-        InterviewLevel::Middle,
+        InterviewLevel::Senior,
         "What does a widening horizontal band on a Cumulative Flow Diagram (CFD) warn about?",
         "Про що сигналізує розширення смуги певного статусу на Cumulative Flow Diagram (CFD)?",
         "A widening status band indicates work piling up in that stage (for example QA or Code Review), revealing an active workflow bottleneck.",

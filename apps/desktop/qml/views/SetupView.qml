@@ -27,9 +27,9 @@ AppPage {
           desc: qsTr("Agile, backlog, risk management, team dynamics") }
     ]
     readonly property var levels: [
-        { id: "trainee", title: "Trainee", subtitle: qsTr("Core principles and syntax") },
-        { id: "junior", title: "Junior", subtitle: qsTr("Hands-on development and APIs") },
-        { id: "middle", title: "Middle", subtitle: qsTr("Architecture and internals") }
+        { id: "junior", title: "Junior", subtitle: I18n.t("Основи розробки, API та практика", "Hands-on development and APIs") },
+        { id: "middle", title: "Middle", subtitle: I18n.t("Архітектура, патерни та внутрішні механізми", "Architecture and internals") },
+        { id: "senior", title: "Senior", subtitle: I18n.t("Масштабування, системний дизайн та trade-offs", "System design, scaling & trade-offs") }
     ]
     readonly property var languages: [
         { id: "uk", short: "UA", title: "Українська" },
@@ -71,16 +71,45 @@ AppPage {
                 spacing: 12
 
                 AlertBox {
-                    visible: backendVM.localModelChecked && !backendVM.localModelReady
+                    visible: !backendVM.systemFullyReady
                     Layout.fillWidth: true
                     Layout.bottomMargin: 4
-                    text: backendVM.isDownloadingModel
-                        ? (backendVM.localModelStatus !== ""
-                            ? backendVM.localModelStatus + " " + qsTr("Interview will unlock once ready.")
-                            : qsTr("Downloading local AI model %1 (%2%)... Interview will unlock once ready.")
-                                .arg(backendVM.localModelName).arg(backendVM.modelDownloadProgress))
-                        : qsTr("Local AI model (%1) is not downloaded. Please download it before starting an interview.")
-                            .arg(backendVM.localModelName)
+                    tone: (backendVM.readinessStage === "llm_missing" || backendVM.readinessStage === "error")
+                        ? "error" : "info"
+                    text: {
+                        switch (backendVM.readinessStage) {
+                        case "api":
+                            return I18n.t("Запуск локального сервера DevDialogue (%1%)… Співбесіда розблокується автоматично.",
+                                          "Starting local DevDialogue server (%1%)… Interview will unlock automatically.")
+                                .arg(backendVM.readinessPercent)
+                        case "llm_download":
+                            return I18n.t("Завантаження моделі %1 (%2%)… Співбесіда розблокується після завершення.",
+                                          "Downloading model %1 (%2%)… Interview will unlock once ready.")
+                                .arg(backendVM.localModelName).arg(backendVM.modelDownloadProgress)
+                        case "llm_warmup":
+                            return I18n.t("Модель (%1) прогрівається в пам'яті (%2%)… зачекайте кілька секунд.",
+                                          "Model (%1) is warming up in memory (%2%)… please wait a few seconds.")
+                                .arg(backendVM.localModelName).arg(backendVM.readinessPercent)
+                        case "stt_download":
+                            return I18n.t("Автозавантаження моделі розпізнавання голосу Parakeet STT (%1%)…",
+                                          "Auto-downloading Parakeet STT voice model (%1%)…")
+                                .arg(backendVM.sttDownloadProgress)
+                        case "stt_init":
+                            return I18n.t("Запуск моделі розпізнавання голосу Parakeet STT (%1%)…",
+                                          "Initializing Parakeet STT voice recognition (%1%)…")
+                                .arg(backendVM.readinessPercent)
+                        case "llm_missing":
+                            return I18n.t("Модель (%1) не завантажена. Оберіть та завантажте її у «Профіль → Модель».",
+                                          "Model (%1) is not downloaded. Please select and download it in Profile → Model.")
+                                .arg(backendVM.localModelName)
+                        default:
+                            return backendVM.localModelError !== ""
+                                ? backendVM.localModelError
+                                : (backendVM.sttError !== ""
+                                    ? backendVM.sttError
+                                    : I18n.t("Підготовка сервісів (%1%)…", "Preparing services (%1%)…").arg(backendVM.readinessPercent))
+                        }
+                    }
                 }
 
                 AlertBox {
@@ -200,7 +229,10 @@ AppPage {
                             Layout.fillHeight: true
                             Layout.preferredWidth: 1
                             selected: setupVM.language === modelData.id
-                            onClicked: setupVM.language = modelData.id
+                            onClicked: {
+                                setupVM.language = modelData.id
+                                settingsVM.modelLanguage = modelData.id
+                            }
                             contentItem: RowLayout {
                                 spacing: 12
                                 MonoText {
@@ -288,16 +320,24 @@ AppPage {
                 TactileButton {
                     Layout.fillWidth: true
                     Layout.topMargin: 24
-                    text: setupVM.isBusy ? qsTr("Starting...")
-                        : (backendVM.localModelChecked && !backendVM.localModelReady
-                            ? qsTr("Download local model")
-                            : qsTr("Start interview"))
+                    text: setupVM.isBusy ? I18n.t("Запуск...", "Starting...")
+                        : (backendVM.readinessStage === "llm_missing"
+                            ? I18n.t("Завантажити модель", "Download model")
+                            : (!backendVM.systemFullyReady
+                                ? I18n.t("Підготовка (%1%)…", "Preparing (%1%)…").arg(backendVM.readinessPercent)
+                                : I18n.t("Почати співбесіду", "Start interview")))
                     iconRight: setupVM.isBusy ? "" : "arrow-right"
-                    busy: setupVM.isBusy || backendVM.isDownloadingModel
-                    enabled: !setupVM.isBusy
+                    busy: setupVM.isBusy || (!backendVM.systemFullyReady && backendVM.readinessStage !== "llm_missing" && backendVM.readinessStage !== "error")
+                    enabled: !setupVM.isBusy && (backendVM.systemFullyReady || backendVM.readinessStage === "llm_missing")
                     implicitHeight: 46
                     glow: true
-                    onClicked: setupVM.start()
+                    onClicked: {
+                        if (backendVM.readinessStage === "llm_missing") {
+                            backendVM.downloadLocalModel()
+                        } else {
+                            setupVM.start()
+                        }
+                    }
                 }
             }
         }

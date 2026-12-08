@@ -39,11 +39,9 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
-Name: "installlocalai"; Description: "Download && configure local AI (gemma4:e4b) + Speech-to-Text (Parakeet TDT 0.6B v3) — required before starting interviews"; GroupDescription: "Local AI & Voice Models:"; Flags: unchecked
 
 [Files]
 Source: "..\dist\stage\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
-Source: "..\scripts\install-local-model.ps1"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExeName}"
@@ -51,14 +49,15 @@ Name: "{group}\{cm:UninstallProgram,{#AppName}}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; Tasks: desktopicon
 
 [Run]
-Filename: "powershell.exe"; \
-  Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\install-local-model.ps1"" -Model ""gemma4:e4b"" -SttDir ""{localappdata}\DevDialogue\models\parakeet-tdt-0.6b"""; \
-  Description: "Downloading and setting up local AI (gemma4:e4b) and Speech-to-Text (Parakeet TDT 0.6B v3)..."; \
-  Tasks: installlocalai; \
-  Flags: waituntilterminated
 Filename: "{app}\{#AppExeName}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#AppExeName}"; Flags: nowait runasoriginaluser; Check: ShouldAutoStartAfterSilentUpdate
 
 [Code]
+function ShouldAutoStartAfterSilentUpdate(): Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:AUTOSTART|0}') = '1');
+end;
+
 function UpdateReadyMemo(Space, NewLine, MemoUserInfoInfo, MemoDirInfo, MemoTypeInfo,
   MemoComponentsInfo, MemoGroupInfo, MemoTasksInfo: String): String;
 var
@@ -69,9 +68,6 @@ begin
     Info := Info + MemoDirInfo + NewLine + NewLine;
   if MemoTasksInfo <> '' then
     Info := Info + MemoTasksInfo + NewLine + NewLine;
-  Info := Info + 'Local AI & Speech-to-Text Models Notice:' + NewLine +
-    Space + 'Dev Dialogue requires both gemma4:e4b (Ollama, ~5.5 GB) and Parakeet TDT 0.6B v3 STT (~650 MB).' + NewLine +
-    Space + 'If skipped during setup, the app will require downloading both before starting an interview.' + NewLine;
   Result := Info;
 end;
 

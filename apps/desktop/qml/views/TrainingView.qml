@@ -11,13 +11,13 @@ AppPage {
     id: page
 
     active: StackLayout.isCurrentItem
-    title: qsTr("Practice")
+    title: I18n.t("Тренування питань", "Practice")
     subtitle: trainingVM.sessionActive
         ? (trainingVM.sessionCompleted
-            ? qsTr("Review your session summary and repeat difficult cards.")
-            : qsTr("Read the question, reveal the reference answer, and rate your recall."))
-        : qsTr("Choose a track, topic, and difficulty to practice with flashcards.")
-    badgeText: qsTr("Local Decks · Offline")
+            ? I18n.t("Підсумок сесії та повторення складних карток.", "Review your session summary and repeat difficult cards.")
+            : I18n.t("Прочитайте питання, відкрийте еталонну відповідь і оцініть себе.", "Read the question, reveal the reference answer, and rate your recall."))
+        : I18n.t("Оберіть напрям, тему та складність для тренування за картками.", "Choose a track, topic, and difficulty to practice with flashcards.")
+    badgeText: ""
 
     readonly property var directionMeta: ({
         "frontend": { icon: "code-xml", title: "Frontend", desc: qsTr("HTML/CSS, JS/TS, React, Next.js, State") },
@@ -28,10 +28,10 @@ AppPage {
     })
 
     readonly property var levels: [
-        { id: "all",     title: qsTr("All levels"), subtitle: qsTr("Full mix across Trainee, Junior & Middle") },
-        { id: "trainee", title: "Trainee",          subtitle: qsTr("Core fundamentals and terminology") },
-        { id: "junior",  title: "Junior",           subtitle: qsTr("Practical development and patterns") },
-        { id: "middle",  title: "Middle",           subtitle: qsTr("Architecture, edge cases & trade-offs") }
+        { id: "all",    title: I18n.t("Усі рівні", "All levels"), subtitle: I18n.t("Повний мікс: Junior, Middle та Senior", "Full mix across Junior, Middle & Senior") },
+        { id: "junior", title: "Junior",                          subtitle: I18n.t("Базові принципи, синтаксис та API", "Core fundamentals, syntax & APIs") },
+        { id: "middle", title: "Middle",                          subtitle: I18n.t("Практична розробка, патерни та деталі", "Practical development, patterns & internals") },
+        { id: "senior", title: "Senior",                          subtitle: I18n.t("Архітектура, edge cases та trade-offs", "Architecture, edge cases & trade-offs") }
     ]
 
     function metaForDirection(dirId) {

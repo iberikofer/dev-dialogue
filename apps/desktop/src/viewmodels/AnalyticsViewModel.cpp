@@ -1,5 +1,6 @@
 #include "viewmodels/AnalyticsViewModel.hpp"
 
+#include <QMap>
 #include <QPointer>
 #include <QVariantMap>
 #include <algorithm>
@@ -20,6 +21,23 @@ QString directionTitle(const QString& direction) {
     if (direction == QLatin1String("qa")) return QStringLiteral("QA");
     if (direction == QLatin1String("pm")) return QStringLiteral("PM");
     return direction;
+}
+
+QString levelTitle(const QString& level) {
+    if (level == QLatin1String("junior")) return QStringLiteral("Junior");
+    if (level == QLatin1String("middle")) return QStringLiteral("Middle");
+    if (level == QLatin1String("senior")) return QStringLiteral("Senior");
+    return level;
+}
+
+QString roleVacancyTitle(const QString& level, const QString& direction) {
+    const QString lvl = levelTitle(level);
+    if (direction == QLatin1String("frontend")) return lvl + QStringLiteral(" Frontend Developer");
+    if (direction == QLatin1String("backend")) return lvl + QStringLiteral(" Backend Developer");
+    if (direction == QLatin1String("devops")) return lvl + QStringLiteral(" DevOps Engineer");
+    if (direction == QLatin1String("qa")) return lvl + QStringLiteral(" QA Engineer");
+    if (direction == QLatin1String("pm")) return lvl + QStringLiteral(" Project Manager");
+    return lvl + QLatin1Char(' ') + directionTitle(direction);
 }
 
 bool isFinished(const models::InterviewSummary& interview) {
@@ -67,15 +85,7 @@ void AnalyticsViewModel::setLoading(bool value) {
 }
 
 void AnalyticsViewModel::loadDemo() {
-    const std::vector<models::InterviewSummary> interviews = demo::interviews();
-    std::vector<services::insights::FeedbackSample> samples;
-    for (const models::InterviewSummary& interview : interviews) {
-        if (isFinished(interview)) {
-            const QString id = QString::fromStdString(interview.id);
-            samples.push_back({support::enumToString(interview.direction), demo::report(id, m_uiLanguage)});
-        }
-    }
-    apply(interviews, std::move(samples), true);
+    apply({}, {}, false);
 }
 
 void AnalyticsViewModel::refresh() {
@@ -153,7 +163,41 @@ void AnalyticsViewModel::apply(const std::vector<models::InterviewSummary>& inte
                      });
 
     m_scorePoints.clear();
+    m_roleStats.clear();
+    m_bestScoreText.clear();
+
+    struct RoleAccum {
+        QString direction;
+        QString level;
+        int count{0};
+        int scoredCount{0};
+        int sumScore{0};
+        int bestScore{0};
+    };
+    QMap<QString, RoleAccum> byRole;
+
     int total = 0;
+    int globalBest = -1;
+    for (const models::InterviewSummary& interview : interviews) {
+        if (!isFinished(interview)) {
+            continue;
+        }
+        const QString dir = support::enumToString(interview.direction);
+        const QString lvl = support::enumToString(interview.level);
+        const QString key = lvl + QLatin1Char('|') + dir;
+        auto& acc = byRole[key];
+        acc.direction = dir;
+        acc.level = lvl;
+        acc.count += 1;
+        if (interview.score.has_value()) {
+            const int sc = *interview.score;
+            acc.scoredCount += 1;
+            acc.sumScore += sc;
+            acc.bestScore = std::max(acc.bestScore, sc);
+            globalBest = std::max(globalBest, sc);
+        }
+    }
+
     for (const models::InterviewSummary& interview : scored) {
         QVariantMap point;
         point[QStringLiteral("score")] = *interview.score;
@@ -170,6 +214,32 @@ void AnalyticsViewModel::apply(const std::vector<models::InterviewSummary>& inte
             text.chop(2);
         }
         m_averageScoreText = text;
+    }
+    if (globalBest >= 0) {
+        m_bestScoreText = QString::number(globalBest);
+    }
+
+    QList<RoleAccum> roleList = byRole.values();
+    std::sort(roleList.begin(), roleList.end(), [](const RoleAccum& a, const RoleAccum& b) {
+        if (a.bestScore != b.bestScore) return a.bestScore > b.bestScore;
+        return a.count > b.count;
+    });
+    for (const auto& acc : roleList) {
+        QVariantMap rm;
+        rm[QStringLiteral("roleTitle")] = roleVacancyTitle(acc.level, acc.direction);
+        rm[QStringLiteral("direction")] = acc.direction;
+        rm[QStringLiteral("level")] = acc.level;
+        rm[QStringLiteral("count")] = acc.count;
+        rm[QStringLiteral("bestScore")] = acc.scoredCount > 0 ? acc.bestScore : -1;
+        QString avgTxt;
+        if (acc.scoredCount > 0) {
+            avgTxt = QString::number(static_cast<double>(acc.sumScore) / static_cast<double>(acc.scoredCount), 'f', 1);
+            if (avgTxt.endsWith(QLatin1String(".0"))) {
+                avgTxt.chop(2);
+            }
+        }
+        rm[QStringLiteral("averageScoreText")] = avgTxt;
+        m_roleStats.append(rm);
     }
 
     m_samples = std::move(samples);

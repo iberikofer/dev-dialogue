@@ -48,7 +48,7 @@ function classifyAsset(name: string): {
     return {
       kind: 'setup',
       label: 'Завантажити Windows x64',
-      subtitle: 'Qt 6, офлайн AI та 3D-аватар усередині',
+      subtitle: 'Легкий інсталятор · вибір локальної AI-моделі всередині',
     };
   }
   return {
@@ -72,7 +72,7 @@ const FALLBACK_RELEASES: ReleaseVersionItem[] = [
         name: 'DevDialogue-Setup-1.0.0-x64.exe',
         kind: 'setup',
         label: 'Завантажити Windows x64',
-        subtitle: 'Qt 6, офлайн AI та 3D-аватар усередині',
+        subtitle: 'Легкий інсталятор · вибір локальної AI-моделі всередині',
         sizeBytes: 29957000,
         sizeLabel: '28.6 МБ',
         downloadUrl:

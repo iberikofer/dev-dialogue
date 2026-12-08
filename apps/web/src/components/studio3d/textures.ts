@@ -1541,7 +1541,7 @@ export function createMonitorHudTexture(
   compact = false
 ): {
   texture: THREE.CanvasTexture;
-  update: (elapsed: number, activeLine: string) => void;
+  update: (elapsed: number, activeLine: string, featureId?: string) => void;
 } {
   // Logical design space stays 2048x1024 while physical canvas is scaled cleanly (saves 61-75% GPU texImage2D bandwidth!)
   const logicalW = 2048;
@@ -1841,12 +1841,305 @@ export function createMonitorHudTexture(
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = anisotropy;
 
-  const update = (elapsed: number, activeLine: string) => {
+  const drawFeatureMockup = (
+    c2: CanvasRenderingContext2D,
+    featureId: string,
+    elapsed: number
+  ) => {
+    // Opaque app content panel covering the main workspace right of sidebar
+    const px = 310;
+    const py = 20;
+    const pw = 1718;
+    const ph = 984;
+    c2.fillStyle = '#0e0f14';
+    c2.beginPath();
+    c2.roundRect(px, py, pw, ph, 24);
+    c2.fill();
+    c2.strokeStyle = 'rgba(255,255,255,0.09)';
+    c2.lineWidth = 2;
+    c2.stroke();
+
+    const drawHeader = (title: string, sub: string, badge?: string, badgeCol = '#60a5fa') => {
+      c2.fillStyle = '#fafafa';
+      c2.font = '700 40px system-ui, sans-serif';
+      c2.fillText(title, px + 44, py + 76);
+      c2.fillStyle = '#a1a1aa';
+      c2.font = '400 22px system-ui, sans-serif';
+      c2.fillText(sub, px + 44, py + 114);
+      if (badge) {
+        c2.fillStyle = 'rgba(59,130,246,0.16)';
+        c2.beginPath();
+        c2.roundRect(px + pw - 270, py + 42, 226, 44, 22);
+        c2.fill();
+        c2.strokeStyle = badgeCol;
+        c2.lineWidth = 1.5;
+        c2.stroke();
+        c2.fillStyle = badgeCol;
+        c2.font = '600 19px ui-monospace, monospace';
+        c2.fillText(badge, px + pw - 242, py + 70);
+      }
+      c2.strokeStyle = 'rgba(255,255,255,0.08)';
+      c2.beginPath();
+      c2.moveTo(px + 44, py + 144);
+      c2.lineTo(px + pw - 44, py + 144);
+      c2.stroke();
+    };
+
+    const drawCard = (x: number, y: number, w: number, h: number, fill = '#151720', stroke = 'rgba(255,255,255,0.09)') => {
+      c2.fillStyle = fill;
+      c2.beginPath();
+      c2.roundRect(x, y, w, h, 18);
+      c2.fill();
+      c2.strokeStyle = stroke;
+      c2.lineWidth = 1.5;
+      c2.stroke();
+    };
+
+    if (featureId === 'preparation') {
+      drawHeader('Підготовка до співбесіди', 'Персональна карта тем на основі ваших навичок та профілю', 'Адаптивний', '#34d399');
+      drawCard(px + 44, py + 174, pw - 88, 136, 'rgba(16,185,129,0.09)', 'rgba(52,211,153,0.45)');
+      c2.fillStyle = '#6ee7b7';
+      c2.font = '600 20px ui-monospace, monospace';
+      c2.fillText('● АДАПТИВНИЙ ПРОФІЛЬ АКТИВНИЙ · Junior Backend Developer', px + 76, py + 220);
+      c2.fillStyle = '#e4e4e7';
+      c2.font = '400 22px system-ui, sans-serif';
+      c2.fillText('Стек: C#, ASP.NET Core, PostgreSQL, EF Core · Поза досвідом: Kubernetes, Kafka', px + 76, py + 266);
+
+      const topics = [
+        ['Асинхронність (async / await & Task)', 'Високий пріоритет', '#f87171'],
+        ['Індекси та оптимізація SQL-запитів', 'Високий пріоритет', '#f87171'],
+        ['Dependency Injection та життєві цикли', 'Середній пріоритет', '#fbbf24'],
+        ['REST API: ідемпотентність і статус-коди', 'Уже покрито', '#34d399'],
+      ];
+      topics.forEach(([name, tag, col], i) => {
+        const cy = py + 344 + i * 136;
+        drawCard(px + 44, cy, pw - 88, 114);
+        c2.fillStyle = '#fafafa';
+        c2.font = '600 25px system-ui, sans-serif';
+        c2.fillText(name, px + 76, cy + 52);
+        c2.fillStyle = '#a1a1aa';
+        c2.font = '400 19px system-ui, sans-serif';
+        c2.fillText('Рекомендовані матеріали · Офіційна документація + практика', px + 76, cy + 88);
+        c2.fillStyle = col;
+        c2.font = '600 18px ui-monospace, monospace';
+        c2.fillText(tag, px + pw - 320, cy + 62);
+      });
+    } else if (featureId === 'training') {
+      drawHeader('Тренування питань', 'Флешкартки по напрямках і рівнях Junior / Middle / Senior', '14 / 45 карток', '#60a5fa');
+      drawCard(px + 120, py + 200, pw - 240, 520, '#141722', 'rgba(96,165,250,0.42)');
+      c2.fillStyle = '#60a5fa';
+      c2.font = '600 20px ui-monospace, monospace';
+      c2.fillText('MIDDLE · BACKEND · БАЗИ ДАНИХ', px + 170, py + 262);
+      c2.fillStyle = '#fafafa';
+      c2.font = '700 34px system-ui, sans-serif';
+      c2.fillText('У чому різниця між кластерним та', px + 170, py + 344);
+      c2.fillText('некластерним індексом у SQL?', px + 170, py + 392);
+      drawCard(px + 170, py + 440, pw - 340, 148, 'rgba(16,185,129,0.08)', 'rgba(52,211,153,0.32)');
+      c2.fillStyle = '#6ee7b7';
+      c2.font = '600 19px ui-monospace, monospace';
+      c2.fillText('ЕТАЛОННА ВІДПОВІДЬ', px + 200, py + 480);
+      c2.fillStyle = '#d4d4d8';
+      c2.font = '400 21px system-ui, sans-serif';
+      c2.fillText('Кластерний індекс визначає фізичний порядок рядків у таблиці (лише 1 на таблицю),', px + 200, py + 520);
+      c2.fillText('а некластерний зберігає окрему B-Tree структуру з посиланнями на рядки.', px + 200, py + 554);
+
+      drawCard(px + 260, py + 764, 520, 74, 'rgba(244,63,94,0.14)', 'rgba(244,63,94,0.48)');
+      c2.fillStyle = '#fda4af';
+      c2.font = '600 24px system-ui, sans-serif';
+      c2.fillText('Повторити пізніше', px + 408, py + 810);
+      drawCard(px + 840, py + 764, 520, 74, 'rgba(16,185,129,0.2)', 'rgba(52,211,153,0.6)');
+      c2.fillStyle = '#6ee7b7';
+      c2.fillText('Знаю впевнено ✓', px + 1005, py + 810);
+    } else if (featureId === 'study_plan') {
+      drawHeader('План навчання', 'Чекліст тем із пріоритетами та прогресом вивчення', '68% виконано', '#fbbf24');
+      drawCard(px + 44, py + 176, pw - 88, 96);
+      c2.fillStyle = '#27272a';
+      c2.beginPath();
+      c2.roundRect(px + 76, py + 216, pw - 152, 18, 9);
+      c2.fill();
+      c2.fillStyle = '#fbbf24';
+      c2.beginPath();
+      c2.roundRect(px + 76, py + 216, (pw - 152) * 0.68, 18, 9);
+      c2.fill();
+
+      const items = [
+        [true, 'HTTP/2, CORS та безпека веб-застосунків', 'Frontend · Junior'],
+        [true, 'Event Loop, Microtasks та Macrotasks у JS', 'Frontend · Middle'],
+        [false, 'Оптимізація рендерингу React та мемоїзація', 'Frontend · Middle'],
+        [false, 'Паттерни кешування та інвалідація (Redis)', 'Backend · Senior'],
+      ] as const;
+      items.forEach(([done, title, meta], i) => {
+        const cy = py + 306 + i * 144;
+        drawCard(px + 44, cy, pw - 88, 120, done ? 'rgba(16,185,129,0.07)' : '#151720');
+        c2.fillStyle = done ? '#34d399' : '#52525b';
+        c2.font = '700 28px system-ui, sans-serif';
+        c2.fillText(done ? '✓' : '○', px + 78, cy + 68);
+        c2.fillStyle = done ? '#a1a1aa' : '#fafafa';
+        c2.font = '600 25px system-ui, sans-serif';
+        c2.fillText(title, px + 128, cy + 56);
+        c2.fillStyle = '#71717a';
+        c2.font = '400 20px ui-monospace, monospace';
+        c2.fillText(meta, px + 128, cy + 92);
+      });
+    } else if (featureId === 'daily') {
+      drawHeader('Щоденний квіз', 'Перевірка відповідей локальною AI-моделлю та міні-репорти', 'Стрік: 5 днів', '#f59e0b');
+      drawCard(px + 44, py + 178, pw - 88, 146, 'rgba(16,185,129,0.1)', 'rgba(52,211,153,0.45)');
+      c2.fillStyle = '#a1a1aa';
+      c2.font = '600 18px ui-monospace, monospace';
+      c2.fillText('РЕЗУЛЬТАТ КВІЗУ', px + 78, py + 220);
+      c2.fillStyle = '#34d399';
+      c2.font = '700 44px system-ui, sans-serif';
+      c2.fillText('Середня оцінка: 86%', px + 78, py + 278);
+
+      drawCard(px + 44, py + 356, pw - 88, 520, '#141722', 'rgba(96,165,250,0.4)');
+      c2.fillStyle = '#60a5fa';
+      c2.font = '600 20px ui-monospace, monospace';
+      c2.fillText('МІНІ-РЕПОРТ · JUNIOR · BACKEND · 92%', px + 78, py + 408);
+      c2.fillStyle = '#fafafa';
+      c2.font = '700 28px system-ui, sans-serif';
+      c2.fillText('Для чого призначений тип record у C#?', px + 78, py + 458);
+      drawCard(px + 78, py + 492, pw - 156, 128, '#1a1d28');
+      c2.fillStyle = '#a1a1aa';
+      c2.font = '600 17px ui-monospace, monospace';
+      c2.fillText('ТВОЯ ВІДПОВІДЬ', px + 104, py + 528);
+      c2.fillStyle = '#e4e4e7';
+      c2.font = '400 21px system-ui, sans-serif';
+      c2.fillText('Для імутабельних DTO-моделей із порівнянням за значенням та виразом with.', px + 104, py + 568);
+      drawCard(px + 78, py + 644, pw - 156, 180, 'rgba(59,130,246,0.1)', 'rgba(96,165,250,0.35)');
+      c2.fillStyle = '#93c5fd';
+      c2.font = '600 17px ui-monospace, monospace';
+      c2.fillText('КОМЕНТАР МОДЕЛІ', px + 104, py + 680);
+      c2.fillStyle = '#e4e4e7';
+      c2.font = '400 21px system-ui, sans-serif';
+      c2.fillText('Точно названо value-based equality, незмінність та nondestructive mutation (with).', px + 104, py + 722);
+      c2.fillText('Для 100% можна також згадати деконструкцію та різницю між record class і record struct.', px + 104, py + 760);
+    } else if (featureId === 'achievements') {
+      drawHeader('Досягнення', 'Колекційні голографічні Holo-картки за ваш прогрес', '6 / 14 відкрито', '#fbbf24');
+      // Left: 2x3 badges grid
+      const badges = [
+        ['Перша співбесіда', 'Отримано', '#34d399'],
+        ['Високий результат', 'Отримано', '#fbbf24'],
+        ['Дослідник застосунку', 'Отримано', '#38bdf8'],
+        ['Серія 3 дні', 'Отримано', '#f472b6'],
+      ];
+      badges.forEach(([title, st, col], i) => {
+        const bx = px + 44;
+        const by = py + 186 + i * 176;
+        drawCard(bx, by, 980, 148, '#141720', 'rgba(251,191,36,0.35)');
+        c2.fillStyle = col;
+        c2.beginPath();
+        c2.arc(bx + 72, by + 74, 34, 0, Math.PI * 2);
+        c2.fill();
+        c2.fillStyle = '#fafafa';
+        c2.font = '600 26px system-ui, sans-serif';
+        c2.fillText(title, bx + 132, by + 66);
+        c2.fillStyle = '#34d399';
+        c2.font = '600 19px ui-monospace, monospace';
+        c2.fillText('● ' + st, bx + 132, by + 104);
+      });
+      // Right: Holo Pokémon-style Card preview with animated rainbow sheen
+      const hx = px + 1090;
+      const hy = py + 190;
+      const hw = 540;
+      const hh = 720;
+      const shift = Math.sin(elapsed * 1.4) * 180;
+      const hGrad = c2.createLinearGradient(hx + shift, hy, hx + hw + shift, hy + hh);
+      hGrad.addColorStop(0, '#1e293b');
+      hGrad.addColorStop(0.28, 'rgba(244,114,182,0.38)');
+      hGrad.addColorStop(0.5, 'rgba(56,189,248,0.45)');
+      hGrad.addColorStop(0.75, 'rgba(250,204,21,0.38)');
+      hGrad.addColorStop(1, '#0f172a');
+      drawCard(hx, hy, hw, hh, '#0c101b', '#fbbf24');
+      c2.fillStyle = hGrad;
+      c2.beginPath();
+      c2.roundRect(hx + 10, hy + 10, hw - 20, hh - 20, 14);
+      c2.fill();
+      c2.fillStyle = '#38bdf8';
+      c2.beginPath();
+      c2.arc(hx + hw / 2, hy + 300, 118, 0, Math.PI * 2);
+      c2.fill();
+      c2.fillStyle = '#fafafa';
+      c2.font = '700 32px system-ui, sans-serif';
+      c2.fillText('Дослідник застосунку', hx + 92, hy + 580);
+      c2.fillStyle = '#6ee7b7';
+      c2.font = '600 20px ui-monospace, monospace';
+      c2.fillText('HOLO EDITION · 08.12.2026', hx + 124, hy + 634);
+    } else if (featureId === 'library') {
+      drawHeader('Бібліотека знань', 'Документація, гайди, закладки та особисті нотатки', '32 матеріали', '#a78bfa');
+      drawCard(px + 44, py + 178, pw - 88, 66, '#151720', 'rgba(255,255,255,0.14)');
+      c2.fillStyle = '#71717a';
+      c2.font = '400 22px system-ui, sans-serif';
+      c2.fillText('Пошук тем, технологій та закладок…', px + 78, py + 219);
+      const articles = [
+        ['System Design: кешування та балансування навантаження', 'Backend · Senior', '★ Закладка'],
+        ['TypeScript Generics & Type Narrowing у великих проєктах', 'Frontend · Middle', '★ Закладка'],
+        ['Docker Multi-Stage Builds та оптимізація образів', 'DevOps · Junior', 'Нотатка'],
+        ['Піраміда тестування та контрактні API-тести', 'QA · Middle', 'Офіційний гайд'],
+      ];
+      articles.forEach(([t, m, b], i) => {
+        const ay = py + 278 + i * 164;
+        drawCard(px + 44, ay, pw - 88, 138);
+        c2.fillStyle = '#fafafa';
+        c2.font = '600 25px system-ui, sans-serif';
+        c2.fillText(t, px + 76, ay + 58);
+        c2.fillStyle = '#a1a1aa';
+        c2.font = '400 20px ui-monospace, monospace';
+        c2.fillText(m, px + 76, ay + 100);
+        c2.fillStyle = '#c4b5fd';
+        c2.fillText(b, px + pw - 260, ay + 78);
+      });
+    } else if (featureId === 'model') {
+      drawHeader('Профіль · Локальна модель', '3 рівні Ollama, визначення заліза ПК та Адаптивний режим', 'Ollama Ready', '#34d399');
+      drawCard(px + 44, py + 174, pw - 88, 86, 'rgba(59,130,246,0.09)', 'rgba(96,165,250,0.4)');
+      c2.fillStyle = '#e4e4e7';
+      c2.font = '500 22px ui-monospace, monospace';
+      c2.fillText('16 GB RAM · NVIDIA RTX 3060 (12 GB VRAM) · 84 GB вільно', px + 76, py + 225);
+
+      const tiers = [
+        ['Легка (Lite)', 'qwen2.5:1.5b · ~1.0 GB', 'Завантажити', false],
+        ['Оптимальна (Balanced)', 'gemma3:4b · ~3.3 GB', 'Використовувати', false],
+        ['Максимальна (Pro)', 'gemma4:e4b · ~5.5 GB', '● Активна', true],
+      ] as const;
+      tiers.forEach(([name, tag, btn, active], i) => {
+        const ty = py + 288 + i * 136;
+        drawCard(px + 44, ty, pw - 88, 112, active ? 'rgba(16,185,129,0.12)' : '#151720', active ? 'rgba(52,211,153,0.65)' : 'rgba(255,255,255,0.1)');
+        c2.fillStyle = '#fafafa';
+        c2.font = '600 26px system-ui, sans-serif';
+        c2.fillText(name, px + 76, ty + 52);
+        c2.fillStyle = '#a1a1aa';
+        c2.font = '400 20px ui-monospace, monospace';
+        c2.fillText(tag, px + 76, ty + 88);
+        c2.fillStyle = active ? '#34d399' : '#60a5fa';
+        c2.font = '600 21px system-ui, sans-serif';
+        c2.fillText(btn, px + pw - 270, ty + 64);
+      });
+
+      drawCard(px + 44, py + 716, pw - 88, 224, '#141722', 'rgba(16,185,129,0.38)');
+      c2.fillStyle = '#fafafa';
+      c2.font = '600 26px system-ui, sans-serif';
+      c2.fillText('Адаптивний режим програми', px + 76, py + 772);
+      c2.fillStyle = '#34d399';
+      c2.font = '600 20px ui-monospace, monospace';
+      c2.fillText('[ АДАПТИВНИЙ АКТИВНИЙ ]', px + pw - 390, py + 772);
+      c2.fillStyle = '#a1a1aa';
+      c2.font = '400 21px system-ui, sans-serif';
+      c2.fillText('Локальна модель проаналізувала ваш профіль та адаптує Щоденний квіз,', px + 76, py + 834);
+      c2.fillText('Підготовку й оцінювання відповідей на технічній співбесіді.', px + 76, py + 874);
+    }
+  };
+
+  const update = (elapsed: number, activeLine: string, featureId = 'interview') => {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, physW, physH);
     ctx.drawImage(staticBase, 0, 0);
 
     ctx.scale(scale, scale);
+
+    if (featureId !== 'interview') {
+      drawFeatureMockup(ctx, featureId, elapsed);
+      texture.needsUpdate = true;
+      return;
+    }
 
     // Live session timer pill
     const secs = 522 + Math.floor(elapsed);

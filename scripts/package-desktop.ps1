@@ -49,13 +49,14 @@ if (-not (Test-Path $webview2Header)) {
     Remove-Item $nupkgZip -Force -ErrorAction SilentlyContinue
 }
 
-# 1. Configure (only when there is no build folder yet).
+# 1. Configure (or update embedded app version if build folder already exists).
 if (-not (Test-Path (Join-Path $buildDir 'CMakeCache.txt'))) {
     Write-Host '== Configuring (CMake) =='
     $cmakeArgs = @(
         '-B', $buildDir,
         '-S', (Join-Path $root 'apps\desktop'),
-        "-DCMAKE_BUILD_TYPE=$Configuration"
+        "-DCMAKE_BUILD_TYPE=$Configuration",
+        "-DDEVDIALOGUE_APP_VERSION=$AppVersion"
     )
     $candidates = @('C:\msys64\ucrt64')
     $gppCmd = Get-Command 'g++' -ErrorAction SilentlyContinue
@@ -75,6 +76,9 @@ if (-not (Test-Path (Join-Path $buildDir 'CMakeCache.txt'))) {
     }
     & cmake @cmakeArgs
     if ($LASTEXITCODE -ne 0) { throw 'CMake configure failed.' }
+} else {
+    & cmake "-DDEVDIALOGUE_APP_VERSION=$AppVersion" $buildDir
+    if ($LASTEXITCODE -ne 0) { throw 'CMake version update failed.' }
 }
 
 # 2. Build.

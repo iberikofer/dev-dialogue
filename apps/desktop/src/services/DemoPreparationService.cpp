@@ -30,10 +30,10 @@ models::TopicPriority DemoPreparationService::adjustPriority(
     const QString& level
 ) const {
     const QString lvl = level.trimmed().toLower();
-    if (lvl == QStringLiteral("trainee")) {
+    if (lvl == QStringLiteral("junior")) {
         if (isFundamental) return models::TopicPriority::High;
         if (isAdvanced) return models::TopicPriority::Low;
-    } else if (lvl == QStringLiteral("middle")) {
+    } else if (lvl == QStringLiteral("senior")) {
         if (isAdvanced) return models::TopicPriority::High;
         if (isFundamental) return models::TopicPriority::Low;
     }

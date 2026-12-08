@@ -42,7 +42,6 @@
 #include "viewmodels/SettingsViewModel.hpp"
 #include "viewmodels/SetupViewModel.hpp"
 #include "viewmodels/StudyPlanViewModel.hpp"
-#include "viewmodels/SystemMonitorViewModel.hpp"
 #include "viewmodels/TrainingViewModel.hpp"
 
 int main(int argc, char *argv[]) {
@@ -109,13 +108,20 @@ int main(int argc, char *argv[]) {
 
   // View models exposed to QML
   auto navVM = std::make_unique<viewmodels::NavigationViewModel>();
-  auto authVM = std::make_unique<viewmodels::AuthViewModel>(authService);
+  auto authVM = std::make_unique<viewmodels::AuthViewModel>(authService, appConfig);
   auto settingsVM =
       std::make_unique<viewmodels::SettingsViewModel>(authService);
   settingsVM->installGlobalHotkeyFilter(&app);
   auto backendVM =
       std::make_unique<viewmodels::BackendStatusViewModel>(apiClient);
   backendVM->setLocalApiBaseUrl(QString::fromStdString(appConfig->apiBaseUrl()));
+  QObject::connect(backendVM.get(),
+                   &viewmodels::BackendStatusViewModel::onlineModeReceived,
+                   authVM.get(),
+                   &viewmodels::AuthViewModel::applyOnlineMode);
+  QObject::connect(&app, &QCoreApplication::aboutToQuit,
+                   backendVM.get(),
+                   &viewmodels::BackendStatusViewModel::unloadLocalModelSync);
   auto validators = std::make_unique<viewmodels::FormValidator>();
   auto dashboardVM =
       std::make_unique<viewmodels::DashboardViewModel>(interviewService);
@@ -151,7 +157,7 @@ int main(int argc, char *argv[]) {
   auto studyPlanVM = std::make_unique<viewmodels::StudyPlanViewModel>(
       studyPlanService, achievementService);
   auto dailyVM = std::make_unique<viewmodels::DailyQuestionViewModel>(
-      trainingService, localStore, achievementService);
+      trainingService, localStore, achievementService, apiClient);
   auto achievementsVM = std::make_unique<viewmodels::AchievementsViewModel>(
       achievementService);
   auto analyticsVM = std::make_unique<viewmodels::AnalyticsViewModel>(
@@ -159,13 +165,6 @@ int main(int argc, char *argv[]) {
   auto libraryVM = std::make_unique<viewmodels::LibraryViewModel>(
       preparationService, localStore);
   auto notesVM = std::make_unique<viewmodels::NotesViewModel>(localStore);
-
-  auto systemMonitorVM =
-      std::make_unique<viewmodels::SystemMonitorViewModel>();
-  QObject::connect(settingsVM.get(),
-                   &viewmodels::SettingsViewModel::systemMonitorToggleTriggered,
-                   systemMonitorVM.get(),
-                   &viewmodels::SystemMonitorViewModel::toggle);
 
   // While the backend is known to be down, screens go straight to their
   // local sample data instead of waiting for requests to time out.
@@ -175,7 +174,7 @@ int main(int argc, char *argv[]) {
   dashboardVM->setBackendOnlineProbe(backendOnline);
   setupVM->setBackendOnlineProbe(backendOnline);
   setupVM->setLocalModelReadyProbe([b = backendVM.get()]() {
-    return b->localModelReady();
+    return b->systemFullyReady();
   });
   setupVM->setEnsureServicesProbe([b = backendVM.get()]() {
     if (b) b->ensureAllServicesRunning();
@@ -224,14 +223,63 @@ int main(int argc, char *argv[]) {
                      }
                    });
 
+  // Refresh dashboard, analytics, and interview achievements when an interview finishes.
+  QObject::connect(chatVM.get(),
+                   &viewmodels::ChatViewModel::interviewCompletedWithScore,
+                   dashboardVM.get(),
+                   [dashPtr = QPointer(dashboardVM.get()),
+                    anaPtr = QPointer(analyticsVM.get()),
+                    ach = achievementService.get()](const QString&, const QString& direction,
+                                                   const QString& level, int score) {
+                     if (dashPtr) {
+                       dashPtr->refresh();
+                     }
+                     if (anaPtr) {
+                       anaPtr->refresh();
+                     }
+                     if (ach) {
+                       ach->recordEvent(QStringLiteral("interview_completed"),
+                                        {{QStringLiteral("direction"), direction},
+                                         {QStringLiteral("level"), level},
+                                         {QStringLiteral("score"), score}});
+                     }
+                   });
   // Refresh dashboard data automatically when auto-started backend comes online.
   QObject::connect(apiClient.get(), &network::ApiClient::onlineStatusChanged,
                    dashboardVM.get(),
-                   [dashPtr = QPointer(dashboardVM.get()), authPtr = QPointer(authVM.get())](bool online) {
-                     if (online && dashPtr && authPtr && authPtr->isAuthenticated()) {
-                       dashPtr->refresh();
+                   [dashPtr = QPointer(dashboardVM.get()), anaPtr = QPointer(analyticsVM.get())](bool online) {
+                     if (online) {
+                       if (dashPtr) dashPtr->refresh();
+                       if (anaPtr) anaPtr->refresh();
                      }
                    });
+
+  auto syncAdaptiveProfile = [b = QPointer(backendVM.get()),
+                              daily = QPointer(dailyVM.get()),
+                              prep = QPointer(preparationVM.get()),
+                              setup = QPointer(setupVM.get())]() {
+    if (!b) {
+      return;
+    }
+    const bool enabled = b->adaptiveMode() && b->hasUserProfile();
+    const QVariantMap prof = b->userProfile();
+    const QString dir = prof.value(QStringLiteral("direction")).toString();
+    const QString lvl = prof.value(QStringLiteral("level")).toString();
+    const QStringList skills = prof.value(QStringLiteral("knownSkills")).toStringList();
+    if (daily) {
+      daily->setAdaptiveProfile(enabled, dir, lvl, skills);
+    }
+    if (prep) {
+      prep->applyAdaptiveProfile(enabled, prof);
+    }
+    if (setup && enabled) {
+      if (!dir.isEmpty()) setup->setDirection(dir);
+      if (!lvl.isEmpty()) setup->setLevel(lvl);
+    }
+  };
+  QObject::connect(backendVM.get(), &viewmodels::BackendStatusViewModel::userProfileChanged,
+                   &app, syncAdaptiveProfile);
+  syncAdaptiveProfile();
 
   QQmlApplicationEngine engine;
   engine.addImportPath(app.applicationDirPath() + QStringLiteral("/qml"));
@@ -259,7 +307,6 @@ int main(int argc, char *argv[]) {
   rootContext->setContextProperty("analyticsVM", analyticsVM.get());
   rootContext->setContextProperty("libraryVM", libraryVM.get());
   rootContext->setContextProperty("notesVM", notesVM.get());
-  rootContext->setContextProperty("systemMonitorVM", systemMonitorVM.get());
   rootContext->setContextProperty("apiClient", apiClient.get());
   rootContext->setContextProperty("avatarHost", avatarHost.get());
   rootContext->setContextProperty("webcamService", webcamService.get());

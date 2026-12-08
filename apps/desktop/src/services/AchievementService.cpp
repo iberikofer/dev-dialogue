@@ -107,9 +107,41 @@ const QVector<models::AchievementDefinition>& AchievementService::catalog() {
             QStringLiteral("streak_3"),
             QStringLiteral("Three-Day Streak"), QStringLiteral("Серія 3 дні"),
             QStringLiteral("Reach a 3-day streak in Daily question."),
-            QStringLiteral("Досягти серії з 3 днів поспіль у «Питанні дня»."),
+            QStringLiteral("Досягти серії з 3 днів поспіль у «Щоденному квізі»."),
             QStringLiteral("trophy"),
             3
+        },
+        {
+            QStringLiteral("first_interview"),
+            QStringLiteral("First Interview"), QStringLiteral("Перша співбесіда"),
+            QStringLiteral("Complete your first technical interview."),
+            QStringLiteral("Завершити першу технічну співбесіду."),
+            QStringLiteral("bot"),
+            1
+        },
+        {
+            QStringLiteral("interview_veteran"),
+            QStringLiteral("Interview Veteran"), QStringLiteral("Досвідчений кандидат"),
+            QStringLiteral("Complete 5 technical interviews."),
+            QStringLiteral("Пройти 5 технічних співбесід."),
+            QStringLiteral("trophy"),
+            5
+        },
+        {
+            QStringLiteral("high_scorer"),
+            QStringLiteral("High Achiever"), QStringLiteral("Високий результат"),
+            QStringLiteral("Score 85% or higher on an interview."),
+            QStringLiteral("Отримати 85% або вище на співбесіді."),
+            QStringLiteral("shield-check"),
+            85
+        },
+        {
+            QStringLiteral("track_challenger"),
+            QStringLiteral("Multi-Track Challenger"), QStringLiteral("Універсальний боєць"),
+            QStringLiteral("Complete interviews in 2 different tracks."),
+            QStringLiteral("Пройти співбесіди щонайменше у 2 різних напрямах."),
+            QStringLiteral("briefcase"),
+            2
         }
     };
     return defs;
@@ -164,6 +196,15 @@ int AchievementService::computeMetricForRule(const QString& id) const {
         const auto& daily = m_store->dailyState();
         return std::max(daily.streakCount, daily.bestStreak);
     }
+    if (id == QStringLiteral("first_interview") || id == QStringLiteral("interview_veteran")) {
+        return m_store->completedInterviewsCount();
+    }
+    if (id == QStringLiteral("high_scorer")) {
+        return m_store->bestInterviewScore();
+    }
+    if (id == QStringLiteral("track_challenger")) {
+        return static_cast<int>(m_store->completedInterviewDirections().size());
+    }
     return 0;
 }
 
@@ -204,6 +245,10 @@ void AchievementService::recordEvent(const QString& eventName, const QVariantMap
         m_store->incrementReviewedCardsCount(delta);
     } else if (eventName == QStringLiteral("preparation_analyzed")) {
         m_store->incrementPreparationAnalyzedCount();
+    } else if (eventName == QStringLiteral("interview_completed")) {
+        const QString direction = payload.value(QStringLiteral("direction")).toString();
+        const int score = payload.value(QStringLiteral("score"), -1).toInt();
+        m_store->recordCompletedInterview(direction, score);
     }
 
     evaluateAll();

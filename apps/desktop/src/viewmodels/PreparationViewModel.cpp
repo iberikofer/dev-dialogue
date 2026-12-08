@@ -222,6 +222,58 @@ void PreparationViewModel::refineDescription() {
     emit resultChanged();
 }
 
+void PreparationViewModel::applyAdaptiveProfile(bool enabled, const QVariantMap& profile) {
+    const bool hasProfile = profile.value(QStringLiteral("hasProfile")).toBool();
+    if (!enabled || !hasProfile) {
+        if (m_adaptiveProfileActive || !m_adaptiveProfileSummary.isEmpty()) {
+            m_adaptiveProfileActive = false;
+            m_adaptiveProfileSummary.clear();
+            emit adaptiveProfileChanged();
+        }
+        return;
+    }
+
+    const QString dir = profile.value(QStringLiteral("direction")).toString().trimmed().toLower();
+    const QString lvl = profile.value(QStringLiteral("level")).toString().trimmed().toLower();
+    if (!dir.isEmpty()) {
+        setDirection(dir);
+    }
+    if (!lvl.isEmpty()) {
+        setLevel(lvl);
+    }
+
+    const QString targetRole = profile.value(QStringLiteral("targetRole")).toString().trimmed();
+    const QStringList known = profile.value(QStringLiteral("knownSkills")).toStringList();
+    const QStringList unknown = profile.value(QStringLiteral("unknownSkills")).toStringList();
+    const QString exp = profile.value(QStringLiteral("experienceSummary")).toString().trimmed();
+    const QString edited = profile.value(QStringLiteral("editedSummary")).toString().trimmed();
+
+    QStringList parts;
+    if (!targetRole.isEmpty()) {
+        parts.append(QStringLiteral("Target role: ") + targetRole);
+    }
+    if (!known.isEmpty()) {
+        parts.append(QStringLiteral("Known stack: ") + known.join(QStringLiteral(", ")));
+    }
+    if (!unknown.isEmpty()) {
+        parts.append(QStringLiteral("Not yet familiar with: ") + unknown.join(QStringLiteral(", ")));
+    }
+    if (!exp.isEmpty()) {
+        parts.append(exp);
+    } else if (!edited.isEmpty()) {
+        parts.append(edited);
+    }
+
+    const QString composed = parts.join(QStringLiteral(". "));
+    if (!composed.isEmpty()) {
+        setUserDescription(composed);
+    }
+
+    m_adaptiveProfileSummary = !edited.isEmpty() ? edited : composed;
+    m_adaptiveProfileActive = true;
+    emit adaptiveProfileChanged();
+}
+
 void PreparationViewModel::reset() {
     m_currentRequestId++;
     if (m_isAnalyzing) {
