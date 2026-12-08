@@ -37,10 +37,18 @@ import {
 } from './textures';
 import { AvatarStudioHandle, createAvatarStudio } from './avatarStudio';
 
+export interface StudioAnchorProjection {
+  id: StudioIntentId;
+  x: number;
+  y: number;
+  visible: boolean;
+}
+
 export interface StudioSceneCallbacks {
   onIntentChange?: (intentId: StudioIntentId) => void;
   onHoverIntentChange?: (intentId: StudioIntentId | null) => void;
   onHoverPosition?: (x: number, y: number) => void;
+  onAnchorsProject?: (anchors: StudioAnchorProjection[]) => void;
   onLoadProgress?: (percent: number) => void;
   onReady?: () => void;
 }
@@ -516,7 +524,7 @@ export function mountApartmentStudio(
     antialias: true,
     powerPreference: 'high-performance',
   });
-  const dpr = Math.min(window.devicePixelRatio, compactInit ? 1.0 : 1.25);
+  const dpr = Math.min(window.devicePixelRatio, compactInit ? 1.0 : 1.2);
   renderer.setPixelRatio(dpr);
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -561,10 +569,10 @@ export function mountApartmentStudio(
     55
   );
 
-  // MSAA HalfFloat EffectComposer (desktop) -> mobile renders directly via renderer.render() to save 5-mip bloom fill-rate
+  // HalfFloat EffectComposer (desktop) with half-res UnrealBloomPass for steady 60fps
   const composerTarget = new THREE.WebGLRenderTarget(window.innerWidth, window.innerHeight, {
     type: THREE.HalfFloatType,
-    samples: compactInit ? 0 : 2,
+    samples: 0,
   });
   const composer = new EffectComposer(renderer, composerTarget);
   composer.setPixelRatio(dpr);
@@ -572,7 +580,10 @@ export function mountApartmentStudio(
 
   const renderPass = new RenderPass(scene, camera);
   const bloomPass = new UnrealBloomPass(
-    new THREE.Vector2(window.innerWidth, window.innerHeight),
+    new THREE.Vector2(
+      Math.max(1, Math.floor(window.innerWidth * 0.5)),
+      Math.max(1, Math.floor(window.innerHeight * 0.5))
+    ),
     0.11,
     0.42,
     1.42
@@ -3977,15 +3988,16 @@ export function mountApartmentStudio(
   addHitbox('authors', 1.65, 1.25, 0.58, 1.92, 1.2, -2.14);
   addHitbox('faq', 1.75, 0.95, 1.45, -1.85, 0.55, 1.05);
 
-  // Subtle Zero-Cost 3D Hover Beacon Ring (glides to hovered object, no shader light cost)
+  // 3D Hover Beacon Ring disabled in-scene; rendered in z-[15] SVG overlay above the scrim so it stays bright
   const beaconMat = new THREE.MeshBasicMaterial({
-    color: 0xf2b458,
+    color: 0xffcf66,
     transparent: true,
     opacity: 0,
     depthTest: false,
     side: THREE.DoubleSide,
   });
   const hoverBeacon = new THREE.Mesh(new THREE.RingGeometry(0.032, 0.044, 28), beaconMat);
+  hoverBeacon.visible = false;
   hoverBeacon.renderOrder = 10;
   scene.add(hoverBeacon);
 
@@ -4011,7 +4023,7 @@ export function mountApartmentStudio(
       avatarStudio.update(0.016, 0, 0, 0);
       avatarStudio.render(renderer);
     }
-    if (mobileMode) {
+    if (mobileMode || bypassPostFx) {
       renderer.render(scene, camera);
     } else {
       composer.render();
@@ -4176,6 +4188,8 @@ export function mountApartmentStudio(
   const ndcPointer = new THREE.Vector2();
   let pointerX = 0;
   let pointerY = 0;
+  let smoothPointerX = 0;
+  let smoothPointerY = 0;
   let lastClientX = 0;
   let lastClientY = 0;
   let pointerOverCanvas = false;
@@ -4246,13 +4260,14 @@ export function mountApartmentStudio(
       desiredTarget.set(...pose.target);
       desiredFov = pose.fov;
     }
-    const nextDpr = Math.min(window.devicePixelRatio, mobileMode ? 1.0 : 1.25);
+    const nextDpr = Math.min(window.devicePixelRatio, mobileMode ? 1.0 : 1.2);
     renderer.setPixelRatio(nextDpr);
     composer.setPixelRatio(nextDpr);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     renderer.setSize(w, h);
     composer.setSize(w, h);
+    bloomPass.resolution.set(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5)));
   };
 
   let tabHidden = document.hidden;
@@ -4274,6 +4289,14 @@ export function mountApartmentStudio(
 
   const tmpPos = new THREE.Vector3();
   const tmpTarget = new THREE.Vector3();
+  const tmpProj = new THREE.Vector3();
+  const anchorIds: StudioIntentId[] = ['interview', 'install', 'authors', 'faq'];
+  const projectedAnchors: StudioAnchorProjection[] = anchorIds.map((id) => ({
+    id,
+    x: 0,
+    y: 0,
+    visible: false,
+  }));
   let lastHudTick = -1;
   let lastLaptopTick = -1;
   let lastAvatarOffscreenTick = -1;
@@ -4283,6 +4306,8 @@ export function mountApartmentStudio(
   let activeFeaturePreview = 'interview';
   let smoothFps = 60;
   let lastPerfPublish = 0;
+  let lowFpsAccum = 0;
+  let bypassPostFx = false;
 
   const animate = () => {
     if (tabHidden) return;
@@ -4292,6 +4317,17 @@ export function mountApartmentStudio(
     const elapsed = timer.getElapsed();
     if (rawDt > 0.0005 && rawDt < 0.25) {
       smoothFps = THREE.MathUtils.lerp(smoothFps, 1 / rawDt, 0.08);
+      if (!mobileMode && !bypassPostFx && elapsed > 2.0) {
+        if (smoothFps < 46) {
+          lowFpsAccum += rawDt;
+          if (lowFpsAccum > 1.0) {
+            bypassPostFx = true;
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.0));
+          }
+        } else {
+          lowFpsAccum = Math.max(0, lowFpsAccum - rawDt * 0.5);
+        }
+      }
     }
 
     // Throttled zero-lag proxy hitbox raycast (~30Hz max, only when pointer moved)
@@ -4363,12 +4399,16 @@ export function mountApartmentStudio(
       currentFov = THREE.MathUtils.lerp(currentFov, desiredFov, damp);
     }
 
-    // Apply subtle organic parallax offset around settled pose
+    // Apply subtle smoothed organic parallax offset around settled pose
+    const ptrDamp = 1 - Math.exp(-8 * dt);
+    smoothPointerX = THREE.MathUtils.lerp(smoothPointerX, pointerX, ptrDamp);
+    smoothPointerY = THREE.MathUtils.lerp(smoothPointerY, pointerY, ptrDamp);
+
     const renderPos = tmpPos.copy(currentPos);
     if (!reducedMotion && !mobileMode) {
       const parallaxScale = activeIntentId === 'overview' ? 0.14 : 0.042;
-      renderPos.x += pointerX * parallaxScale;
-      renderPos.y += -pointerY * parallaxScale * 0.55;
+      renderPos.x += smoothPointerX * parallaxScale;
+      renderPos.y += -smoothPointerY * parallaxScale * 0.55;
     }
 
     if (Math.abs(camera.fov - currentFov) > 0.01) {
@@ -4380,6 +4420,7 @@ export function mountApartmentStudio(
     if (Math.abs(bankRoll) > 0.0001) {
       camera.rotateZ(bankRoll);
     }
+    camera.updateMatrixWorld();
 
     // 3D Animated FAQ Notebook 2D Corner-Peel Page Turning Physics + Gliding Cast Shadow
     if (flipState.active) {
@@ -4482,19 +4523,22 @@ export function mountApartmentStudio(
       candleHalo.scale.setScalar(0.056 * flicker);
     }
 
-    // Subtle zero-cost 3D hover beacon ring (snaps cleanly to new anchor while faded out!)
-    const showBeacon = hoveredIntent !== null && hoveredIntent !== activeIntentId;
-    const prevBeaconOpacity = beaconMat.opacity;
-    beaconMat.opacity = THREE.MathUtils.lerp(beaconMat.opacity, showBeacon ? 0.8 : 0, 1 - Math.exp(-12 * dt));
-    if (hoveredIntent && beaconMat.opacity > 0.02) {
-      if (prevBeaconOpacity < 0.04) {
-        hoverBeacon.position.copy(intentBeaconAnchors[hoveredIntent]);
-      } else {
-        hoverBeacon.position.lerp(intentBeaconAnchors[hoveredIntent], 1 - Math.exp(-14 * dt));
+    // Project 4 interactive anchor positions to screen space for the SVG ring + cursor guide lines
+    if (callbacks.onAnchorsProject && !mobileMode) {
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      for (let i = 0; i < anchorIds.length; i++) {
+        const id = anchorIds[i];
+        tmpProj.copy(intentBeaconAnchors[id]).project(camera);
+        const inFront = tmpProj.z >= -1 && tmpProj.z <= 1;
+        const sx = (tmpProj.x * 0.5 + 0.5) * vw;
+        const sy = (-tmpProj.y * 0.5 + 0.5) * vh;
+        projectedAnchors[i].x = sx;
+        projectedAnchors[i].y = sy;
+        projectedAnchors[i].visible =
+          inFront && sx >= -40 && sx <= vw + 40 && sy >= -40 && sy <= vh + 40;
       }
-      hoverBeacon.lookAt(camera.position);
-      const pulse = 1 + Math.sin(elapsed * 5) * 0.12;
-      hoverBeacon.scale.setScalar(pulse);
+      callbacks.onAnchorsProject(projectedAnchors);
     }
 
     // Pause dynamic 2D canvas GPU uploads during camera sweeps so transitions stay silky smooth!
@@ -4527,7 +4571,7 @@ export function mountApartmentStudio(
       }
     }
 
-    if (mobileMode) {
+    if (mobileMode || bypassPostFx) {
       renderer.render(scene, camera);
     } else {
       composer.render();
