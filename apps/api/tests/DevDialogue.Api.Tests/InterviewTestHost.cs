@@ -27,6 +27,8 @@ public sealed class FakeOllamaHandler : HttpMessageHandler
     /// <summary>Reply to the second request after a reply slipped into «ти»; null means the same <see cref="Reply"/>.</summary>
     public string? ReplyWhenAskedForVy { get; set; }
     public List<string> SystemPrompts { get; } = new();
+    /// <summary>Every request sent to the model: system prompt and user prompt.</summary>
+    public List<(string System, string User)> Requests { get; } = new();
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
@@ -34,6 +36,7 @@ public sealed class FakeOllamaHandler : HttpMessageHandler
         using var doc = JsonDocument.Parse(body);
         var system = doc.RootElement.GetProperty("messages")[0].GetProperty("content").GetString() ?? string.Empty;
         SystemPrompts.Add(system);
+        Requests.Add((system, doc.RootElement.GetProperty("messages")[1].GetProperty("content").GetString() ?? string.Empty));
 
         string content;
         if (system.Contains("verdict", StringComparison.Ordinal))

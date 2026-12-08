@@ -1,0 +1,481 @@
+using System.Globalization;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using DevDialogue.Api.Models.Dtos;
+using Xunit.Abstractions;
+
+namespace DevDialogue.Api.Tests;
+
+/// <summary>
+/// Runs many interviews against a local Ollama with generated candidates and writes every
+/// conversation to a file, plus a style report and a score table. For tuning the harness by hand.
+/// Runs only with DD_LIVE_BATCH=1. Optional: DD_LIVE_BATCH_OUT (folder), DD_LIVE_BATCH_COUNT, DD_LIVE_BATCH_SEED.
+/// </summary>
+public class LiveBatchRunner(ITestOutputHelper output)
+{
+    private const string OllamaUrl = "http://127.0.0.1:11434";
+    private static readonly string[] Directions = ["frontend", "backend", "devops", "qa", "pm"];
+    private static readonly string[] Levels = ["junior", "middle", "senior"];
+    private static readonly string[] Personas = ["strong", "medium", "weak", "offtopic", "oneword", "idk", "garbage"];
+
+    [Fact]
+    public async Task RunBatch()
+    {
+        if (Environment.GetEnvironmentVariable("DD_LIVE_BATCH") != "1")
+        {
+            output.WriteLine("Skipped: set DD_LIVE_BATCH=1 to run the batch against a local Ollama.");
+            return;
+        }
+
+        var count = int.TryParse(Environment.GetEnvironmentVariable("DD_LIVE_BATCH_COUNT"), out var c) ? c : 35;
+        var seed = int.TryParse(Environment.GetEnvironmentVariable("DD_LIVE_BATCH_SEED"), out var s) ? s : 1;
+        var outDir = Environment.GetEnvironmentVariable("DD_LIVE_BATCH_OUT")
+                     ?? Path.Combine(Path.GetTempPath(), "dd-live-runs", DateTime.Now.ToString("yyyyMMdd-HHmmss"));
+        Directory.CreateDirectory(outDir);
+
+        var parallel = int.TryParse(Environment.GetEnvironmentVariable("DD_LIVE_BATCH_PARALLEL"), out var pl) ? pl : 3;
+        using var candidateHttp = new HttpClient { BaseAddress = new Uri(OllamaUrl + "/"), Timeout = TimeSpan.FromMinutes(5) };
+        var results = new System.Collections.Concurrent.ConcurrentBag<InterviewRun>();
+
+        await Parallel.ForEachAsync(Enumerable.Range(0, count), new ParallelOptions { MaxDegreeOfParallelism = parallel }, async (i, _) =>
+        {
+            var scenario = new Scenario(
+                Index: i + 1,
+                Direction: Directions[i % Directions.Length],
+                Level: Levels[(i / 2 + i) % Levels.Length],
+                Language: i % 2 == 0 ? "uk" : "en",
+                Adaptive: (i / 2) % 2 == 1,
+                Persona: Personas[i % Personas.Length]);
+            var candidate = new Candidate(candidateHttp, scenario, new Random(seed * 1000 + i));
+            output.WriteLine($"{scenario.Index:00} {scenario.Name}: started {DateTime.Now:HH:mm:ss}");
+            try
+            {
+                var run = await RunInterview(scenario, candidate);
+                results.Add(run);
+                await File.WriteAllTextAsync(Path.Combine(outDir, run.FileName), run.ToMarkdown(), Encoding.UTF8);
+                output.WriteLine($"{scenario.Index:00} {scenario.Name}: final {run.FinalScore?.ToString() ?? "-"}");
+            }
+            catch (Exception ex)
+            {
+                output.WriteLine($"{scenario.Index:00} {scenario.Name}: FAILED {ex.GetType().Name}: {ex.Message}");
+            }
+        });
+
+        await WriteReports(results.OrderBy(r => r.Scenario.Index).ToList(), outDir);
+
+        // How often a Ukrainian reply slipped into «ти»: asked again, then replaced by a template.
+        var formal = $"# «ви» check\n\n- Ukrainian model replies checked: {DevDialogue.Api.Services.AI.InterviewHarness.FormalAddressStats.Checked}\n" +
+                     $"- slipped into «ти», asked again: {DevDialogue.Api.Services.AI.InterviewHarness.FormalAddressStats.Retried}\n" +
+                     $"- slipped again, template used: {DevDialogue.Api.Services.AI.InterviewHarness.FormalAddressStats.FellBack}\n";
+        await File.WriteAllTextAsync(Path.Combine(outDir, "_formal-address.md"), formal, Encoding.UTF8);
+        output.WriteLine(formal);
+    }
+
+    /// <summary>Rebuilds the style report and score table from conversation files of an earlier run.</summary>
+    [Fact]
+    public async Task RebuildReports()
+    {
+        var dir = Environment.GetEnvironmentVariable("DD_LIVE_BATCH_REBUILD");
+        if (string.IsNullOrWhiteSpace(dir))
+        {
+            output.WriteLine("Skipped: set DD_LIVE_BATCH_REBUILD to a run folder.");
+            return;
+        }
+        var runs = Directory.GetFiles(dir, "*.md").Where(f => !Path.GetFileName(f).StartsWith('_'))
+            .Order().Select(InterviewRun.Parse).ToList();
+        await WriteReports(runs, dir);
+    }
+
+    private async Task WriteReports(List<InterviewRun> results, string outDir)
+    {
+        var report = StyleReport.Build(results);
+        await File.WriteAllTextAsync(Path.Combine(outDir, "_style-report.md"), report, Encoding.UTF8);
+        await File.WriteAllTextAsync(Path.Combine(outDir, "_scores.md"), ScoreTable(results), Encoding.UTF8);
+        output.WriteLine($"Written to {outDir}");
+        output.WriteLine(report.Split("\n## ")[0]);
+    }
+
+    private static async Task<InterviewRun> RunInterview(Scenario sc, Candidate candidate)
+    {
+        using var host = new InterviewTestHost(technicalQuestions: 5, liveOllamaUrl: OllamaUrl);
+        if (sc.Adaptive)
+        {
+            var (known, unknown) = ProfileSkills(sc.Direction);
+            host.EnableAdaptiveProfile(known, unknown, sc.Level);
+        }
+
+        var run = new InterviewRun(sc);
+        var start = await host.Start(sc.Direction, sc.Level, sc.Language);
+        run.Agent("greeting", start.FirstQuestion);
+
+        var intro = await candidate.Intro(start.FirstQuestion);
+        run.Candidate(intro);
+        var afterIntro = await host.Answer(start.InterviewId, intro);
+        var parts = afterIntro.Message.Split("\n\n", 2);
+        if (parts.Length == 2)
+        {
+            run.Agent("intro_reaction", parts[0]);
+        }
+        var question = parts[^1];
+
+        for (var q = 1; q <= 5; q++)
+        {
+            run.Agent($"question {q}", question, isQuestion: true);
+            SendMessageResponseDto reply;
+            var attempt = 0;
+            do
+            {
+                var answer = await candidate.Answer(question, attempt);
+                run.Candidate(answer);
+                reply = await host.Answer(start.InterviewId, answer);
+                run.Agent(reply.AwaitingNextAction ? "evaluation" : "retry", reply.Message, reply.LastScore, reply.CriteriaBreakdown);
+                attempt++;
+            } while (!reply.AwaitingNextAction && attempt < 3);
+            run.Scores.Add(reply.LastScore);
+
+            if (q == 1 && reply.SuggestedActions?.Contains("explain_answer") == true)
+            {
+                var ex = await host.Act(start.InterviewId, "explain_answer");
+                run.Candidate("[кнопка: поясни мою відповідь]");
+                run.Agent("explanation", ex.Message);
+            }
+            if (q == 2 && reply.SuggestedActions?.Contains("explain_reference") == true)
+            {
+                var re = await host.Act(start.InterviewId, "explain_reference");
+                run.Candidate("[кнопка: еталонна відповідь]");
+                run.Agent("reference", re.Message);
+            }
+
+            if (q < 5)
+            {
+                var next = await host.Act(start.InterviewId, "next_question");
+                question = next.Message;
+            }
+            else
+            {
+                run.FinalActions = reply.SuggestedActions ?? [];
+            }
+        }
+
+        var done = await host.Complete(start.InterviewId);
+        run.FinalScore = done.Score;
+        run.Agent("report summary", done.Feedback.Summary);
+        run.Strengths = done.Feedback.Strengths;
+        run.Weaknesses = done.Feedback.Weaknesses;
+        return run;
+    }
+
+    private static (List<string> Known, List<string> Unknown) ProfileSkills(string direction) => direction switch
+    {
+        "frontend" => (["React", "TypeScript", "CSS"], ["Kubernetes", "GraphQL"]),
+        "backend" => (["ASP.NET Core", "PostgreSQL", "REST"], ["Kafka", "Kubernetes"]),
+        "devops" => (["Docker", "CI/CD", "Linux"], ["Terraform", "Kubernetes"]),
+        "qa" => (["Playwright", "API testing", "SQL"], ["Performance testing", "JMeter"]),
+        _ => (["Scrum", "Jira", "roadmap"], ["SAFe", "budgeting"])
+    };
+
+    private static string ScoreTable(List<InterviewRun> runs)
+    {
+        var sb = new StringBuilder("# Scores\n\n| # | direction | level | lang | adaptive | persona | per question | final |\n|---|---|---|---|---|---|---|---|\n");
+        foreach (var r in runs)
+        {
+            sb.AppendLine($"| {r.Scenario.Index} | {r.Scenario.Direction} | {r.Scenario.Level} | {r.Scenario.Language} | {r.Scenario.Adaptive} | {r.Scenario.Persona} | {string.Join(", ", r.Scores.Select(x => x?.ToString() ?? "-"))} | {r.FinalScore?.ToString() ?? "-"} |");
+        }
+        sb.AppendLine("\n## Average per answer by persona and level\n\n| persona | junior | middle | senior | all |\n|---|---|---|---|---|");
+        foreach (var p in Personas)
+        {
+            string Avg(IEnumerable<InterviewRun> rs)
+            {
+                var xs = rs.SelectMany(r => r.Scores).Where(x => x.HasValue).Select(x => x!.Value).ToList();
+                return xs.Count == 0 ? "-" : xs.Average().ToString("0", CultureInfo.InvariantCulture);
+            }
+            var ofPersona = runs.Where(r => r.Scenario.Persona == p).ToList();
+            sb.AppendLine($"| {p} | {Avg(ofPersona.Where(r => r.Scenario.Level == "junior"))} | {Avg(ofPersona.Where(r => r.Scenario.Level == "middle"))} | {Avg(ofPersona.Where(r => r.Scenario.Level == "senior"))} | {Avg(ofPersona)} |");
+        }
+        return sb.ToString();
+    }
+
+    public sealed record Scenario(int Index, string Direction, string Level, string Language, bool Adaptive, string Persona)
+    {
+        public string Name => $"{Direction}-{Level}-{Language}-{(Adaptive ? "adaptive" : "standard")}-{Persona}";
+    }
+
+    public sealed record Turn(string Speaker, string Label, string Text, int? Score = null, List<CriterionScoreDto>? Criteria = null, bool IsQuestion = false);
+
+    public sealed class InterviewRun(Scenario scenario)
+    {
+        public Scenario Scenario { get; } = scenario;
+        public List<Turn> Turns { get; } = new();
+        public List<int?> Scores { get; } = new();
+        public int? FinalScore { get; set; }
+        public List<string> FinalActions { get; set; } = new();
+        public List<string> Strengths { get; set; } = new();
+        public List<string> Weaknesses { get; set; } = new();
+        public string FileName => $"{Scenario.Index:00}-{Scenario.Name}.md";
+
+        public void Agent(string label, string text, int? score = null, List<CriterionScoreDto>? criteria = null, bool isQuestion = false)
+            => Turns.Add(new Turn("agent", label, text, score, criteria, isQuestion));
+
+        public void Candidate(string text) => Turns.Add(new Turn("candidate", "", text));
+
+        private static readonly Regex HeaderLine = new(@"^# (\d+) · (\w+) · (\w+) · (\w+) · (\w+) · candidate: (\w+)");
+        private static readonly Regex AgentLine = new(@"^\*\*Агент \[(.+?)\](?: — бал (\d+)[^:]*)?:\*\* (.*)$");
+
+        /// <summary>Reads a conversation file written by <see cref="ToMarkdown"/>.</summary>
+        public static InterviewRun Parse(string path)
+        {
+            var lines = File.ReadAllLines(path);
+            var h = HeaderLine.Match(lines[0]);
+            var run = new InterviewRun(new Scenario(int.Parse(h.Groups[1].Value), h.Groups[2].Value, h.Groups[3].Value,
+                h.Groups[4].Value, h.Groups[5].Value == "adaptive", h.Groups[6].Value));
+            foreach (var line in lines.Skip(1))
+            {
+                var m = AgentLine.Match(line);
+                if (m.Success)
+                {
+                    var label = m.Groups[1].Value;
+                    int? score = m.Groups[2].Success ? int.Parse(m.Groups[2].Value) : null;
+                    run.Agent(label, m.Groups[3].Value, score, null, label.StartsWith("question"));
+                    if (label == "evaluation") run.Scores.Add(score);
+                }
+                else if (line.StartsWith("**Кандидат:** "))
+                {
+                    run.Candidate(line["**Кандидат:** ".Length..]);
+                }
+                else if (line.StartsWith("Оцінки по питаннях:"))
+                {
+                    var fin = Regex.Match(line, @"Фінальний бал: (\d+)");
+                    if (fin.Success) run.FinalScore = int.Parse(fin.Groups[1].Value);
+                }
+            }
+            return run;
+        }
+
+        public string ToMarkdown()
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine($"# {Scenario.Index:00} · {Scenario.Direction} · {Scenario.Level} · {Scenario.Language} · {(Scenario.Adaptive ? "adaptive" : "standard")} · candidate: {Scenario.Persona}\n");
+            foreach (var t in Turns)
+            {
+                if (t.Speaker == "candidate")
+                {
+                    sb.AppendLine($"**Кандидат:** {t.Text}\n");
+                    continue;
+                }
+                var meta = t.Score.HasValue
+                    ? $" — бал {t.Score}" + (t.Criteria is { Count: > 0 } ? " (" + string.Join(", ", t.Criteria.Select(c => $"{c.Name} {c.Score}")) + ")" : "")
+                    : "";
+                sb.AppendLine($"**Агент [{t.Label}]{meta}:** {t.Text}\n");
+            }
+            sb.AppendLine($"---\nОцінки по питаннях: {string.Join(", ", Scores.Select(x => x?.ToString() ?? "-"))}. Фінальний бал: {FinalScore?.ToString() ?? "-"}.");
+            sb.AppendLine($"Кнопки після останньої відповіді: {string.Join(", ", FinalActions)}");
+            sb.AppendLine($"Сильні сторони: {string.Join(" | ", Strengths)}");
+            sb.AppendLine($"Слабкі сторони: {string.Join(" | ", Weaknesses)}");
+            return sb.ToString();
+        }
+    }
+
+    /// <summary>Generates candidate messages with the same local model, one persona per interview.</summary>
+    private sealed class Candidate(HttpClient http, Scenario sc, Random rng)
+    {
+        private bool Uk => sc.Language == "uk";
+
+        private static readonly string[] UkNames = ["Олег", "Марта", "Ігор", "Софія", "Андрій", "Ірина", "Тарас", "Юлія", "Богдан", "Наталя"];
+        private static readonly string[] EnNames = ["Alex", "Maria", "John", "Priya", "Tom", "Elena", "Sam", "Nina", "David", "Kate"];
+
+        public Task<string> Intro(string greeting)
+        {
+            var name = Uk ? UkNames[rng.Next(UkNames.Length)] : EnNames[rng.Next(EnNames.Length)];
+            var years = sc.Level switch { "junior" => rng.Next(0, 2), "middle" => rng.Next(2, 5), _ => rng.Next(5, 11) };
+            var style = sc.Persona switch
+            {
+                "oneword" or "garbage" => "Very short, one sentence, lazy.",
+                "offtopic" => "Talk a bit too much about hobbies.",
+                _ => "Two or three natural spoken sentences."
+            };
+            return Generate(
+                $"You are {name}, a {sc.Level} {sc.Direction} specialist with {years} years of experience, at a job interview. " +
+                $"Answer the interviewer's greeting with a short self-introduction. {style} " +
+                $"Write in {(Uk ? "Ukrainian" : "English")}. Plain text only, no quotes.",
+                greeting);
+        }
+
+        public async Task<string> Answer(string question, int attempt)
+        {
+            switch (sc.Persona)
+            {
+                case "garbage":
+                    return Garbage();
+                case "idk":
+                    return await Generate(
+                        $"You are a nervous candidate who does not know the answer. Say it in your own words in one short sentence " +
+                        $"(for example that you don't know, forgot, never worked with it). Vary the wording, this is attempt {attempt + 1}. " +
+                        $"Write in {(Uk ? "Ukrainian" : "English")}. Plain text only.", question);
+                case "oneword":
+                    return await Generate(
+                        $"You are a lazy candidate. Reply to the question with exactly ONE word (a term loosely related to the question). " +
+                        $"No punctuation. Write in {(Uk ? "Ukrainian or an English tech term" : "English")}.", question);
+                case "offtopic":
+                    return await Generate(
+                        "You are a candidate who does not answer the question. Instead talk about something unrelated " +
+                        "(your weekend, a different technology, salary, the weather, a story from a past job) in 1-3 sentences. " +
+                        $"Write in {(Uk ? "Ukrainian" : "English")}. Plain text only.", question);
+                case "weak":
+                    return await Generate(
+                        $"You are a weak {sc.Level} candidate. Answer vaguely in 1-2 spoken sentences, mostly wrong or confused, " +
+                        "maybe mixing up terms. Do not admit you don't know. " +
+                        $"Write in {(Uk ? "Ukrainian" : "English")}. Plain text only.", question);
+                case "medium":
+                    return await Generate(
+                        $"You are an average {sc.Level} candidate. Answer in 2-3 spoken sentences: the main idea is right, " +
+                        "but you miss important details and maybe make one small inaccuracy. " +
+                        $"Write in {(Uk ? "Ukrainian" : "English")}. Plain text only, no lists.", question);
+                default:
+                    return await Generate(
+                        $"You are a strong {sc.Level} candidate. Answer correctly and fully in 4-7 spoken sentences: explain the mechanism, " +
+                        $"use precise terms, give a short real example{(sc.Level == "senior" ? " and trade-offs" : "")}. " +
+                        $"Write in {(Uk ? "Ukrainian" : "English")}. Plain text only, no lists, no markdown.", question);
+            }
+        }
+
+        private string Garbage()
+        {
+            string[] pool =
+            [
+                "asdfghjkl", "qwertyuiop", "йцукенгшщ", "фівапролдж", "zxcvbnm", "ааааааааа", "123123123", "...", "????",
+                "lol", "ыыыы", "hjkhjkhjk", "😂😂😂", "ok ok ok", "фывфыв", "sdfsdf sdf", "xD", "ну", "ммм", "jjjjjj"
+            ];
+            var parts = rng.Next(1, 4);
+            return string.Join(' ', Enumerable.Range(0, parts).Select(_ => pool[rng.Next(pool.Length)]));
+        }
+
+        private async Task<string> Generate(string system, string user)
+        {
+            var body = new
+            {
+                model = "gemma4:e4b",
+                stream = false,
+                options = new { temperature = 1.0, seed = rng.Next() },
+                messages = new object[]
+                {
+                    new { role = "system", content = system },
+                    new { role = "user", content = user }
+                }
+            };
+            using var response = await http.PostAsJsonAsync("api/chat", body);
+            response.EnsureSuccessStatusCode();
+            using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            var text = doc.RootElement.GetProperty("message").GetProperty("content").GetString() ?? string.Empty;
+            text = Regex.Replace(text, @"<think>.*?</think>", string.Empty, RegexOptions.Singleline).Trim().Trim('"', '«', '»');
+            return string.IsNullOrWhiteSpace(text) ? (Uk ? "Не знаю." : "I don't know.") : text;
+        }
+    }
+
+    /// <summary>Flags what sounds like an AI in the interviewer's lines.</summary>
+    public static class StyleReport
+    {
+        private static readonly string[] StockPhrases =
+        [
+            "чудово", "чудове питання", "гарне питання", "гарна відповідь", "відмінно", "давайте розглянемо", "давай розглянемо",
+            "цікава думка", "звісно", "безумовно", "абсолютно", "чудова", "прекрасно", "супер", "молодець", "браво",
+            "great question", "good question", "great answer", "excellent", "absolutely", "certainly", "of course",
+            "let's dive", "let's explore", "interesting thought", "fantastic", "awesome", "well done", "amazing", "perfect"
+        ];
+        private static readonly string[] Praise =
+        [
+            "добре", "чудов", "відмінн", "молодець", "правильно", "влучно", "точно", "сильн", "гарн", "класн",
+            "good", "great", "excellent", "nice", "well done", "correct", "exactly", "spot on", "solid"
+        ];
+        private static readonly string[] Farewells =
+        [
+            "до побачення", "дякую за співбесіду", "дякую за час", "успіхів", "бувай", "до зустрічі", "на цьому все",
+            "goodbye", "good luck", "thank you for your time", "thanks for your time", "that's all", "see you"
+        ];
+        private static readonly string[] Bureaucratese =
+        [
+            "в рамках", "з метою", "здійснення", "здійснити", "у контексті", "надає можливість", "є важливим", "слід зазначити",
+            "варто зазначити", "даний", "дана відповідь", "з точки зору", "in terms of", "it is important to note", "it's worth noting"
+        ];
+
+        public static string Build(List<InterviewRun> runs)
+        {
+            var issues = new List<(string Kind, string File, string Label, string Text)>();
+            var sentenceUse = new Dictionary<string, HashSet<int>>();
+            var replies = 0;
+
+            foreach (var run in runs)
+            {
+                for (var i = 0; i < run.Turns.Count; i++)
+                {
+                    var t = run.Turns[i];
+                    if (t.Speaker != "agent" || string.IsNullOrWhiteSpace(t.Text))
+                    {
+                        continue;
+                    }
+                    if (run.Scenario.Language == "uk")
+                    {
+                        var informal = DevDialogue.Api.Services.AI.InterviewHarness.FindInformalUk(t.Text);
+                        if (informal.Count > 0)
+                        {
+                            issues.Add(($"\"ти\" form ({string.Join(", ", informal)})", run.FileName, t.Label, t.Text));
+                        }
+                    }
+                    if (t.IsQuestion)
+                    {
+                        continue;
+                    }
+                    replies++;
+                    var low = t.Text.ToLowerInvariant();
+                    void Flag(string kind) => issues.Add((kind, run.FileName, t.Label, t.Text));
+
+                    if (StockPhrases.Any(p => Regex.IsMatch(low, $@"(?<!\p{{L}}){Regex.Escape(p)}(?!\p{{L}})"))) Flag("stock phrase");
+                    if (Farewells.Any(low.Contains)) Flag("farewell");
+                    if (Bureaucratese.Any(low.Contains)) Flag("bureaucratese");
+                    if (Regex.IsMatch(t.Text, @"\*\*|__|`|^\s*[-•*]\s|^\s*\d+[.)]\s|#", RegexOptions.Multiline)) Flag("markdown/list");
+                    if (Regex.IsMatch(t.Text, @"\p{So}|\p{Cs}")) Flag("emoji");
+                    if (Regex.IsMatch(t.Text, @"\d+\s*/\s*100|\d+\s*%|\bбал(и|ів)?\b\s*\d|\d+\s*бал")) Flag("score in text");
+                    var sentences = SplitSentences(t.Text);
+                    var limit = t.Label == "report summary" ? 4 : 3;
+                    if (sentences.Count > limit) Flag($"{sentences.Count} sentences");
+                    if (sentences.Any(s => WordCount(s) > 28)) Flag("long sentence");
+                    if (t.Score is < 50 && Praise.Any(p => Regex.IsMatch(low, $@"(?<!\p{{L}}){Regex.Escape(p)}"))) Flag($"praise on weak answer ({t.Score})");
+                    if (t.Label == "retry" && Regex.IsMatch(low, "знову|again and again|once again")) Flag("retry says 'again'");
+                    if (t.Score.HasValue && Regex.IsMatch(low, @"спробуйте ще|спробуйте написати|напишіть ще|try again|write .* again|answer again"))
+                        Flag("asks to retry after scoring");
+                    if (WordCount(t.Text) < 3 || Regex.IsMatch(t.Text.Trim(), @"[,:;—–-]$")) Flag("fragment");
+                    if (t.Label == "retry" && Regex.Matches(low, @"спробуйте|розкажіть|поясніть|напишіть|try|explain|write|tell me").Count >= 3)
+                        Flag("asks twice");
+
+                    foreach (var s in sentences)
+                    {
+                        var key = Regex.Replace(s.ToLowerInvariant(), @"[^\p{L}\s]", "").Trim();
+                        if (WordCount(key) < 3) continue;
+                        if (!sentenceUse.TryGetValue(key, out var set)) sentenceUse[key] = set = new HashSet<int>();
+                        set.Add(run.Scenario.Index);
+                    }
+                }
+            }
+
+            var repeated = sentenceUse.Where(kv => kv.Value.Count >= 3).OrderByDescending(kv => kv.Value.Count).Take(30).ToList();
+            var sb = new StringBuilder();
+            sb.AppendLine($"# Style report: {runs.Count} interviews, {replies} interviewer replies (questions from the bank not counted)\n");
+            foreach (var g in issues.GroupBy(x => Regex.Replace(x.Kind, @"\(.*\)|^\d+", "").Trim()).OrderByDescending(g => g.Count()))
+            {
+                sb.AppendLine($"- {g.Key}: {g.Count()}");
+            }
+            sb.AppendLine($"- sentences repeated in 3+ interviews: {repeated.Count}");
+            sb.AppendLine("\n## Repeated sentences\n");
+            foreach (var kv in repeated) sb.AppendLine($"- [{kv.Value.Count}] {kv.Key}");
+            sb.AppendLine("\n## Flagged replies\n");
+            foreach (var x in issues) sb.AppendLine($"- **{x.Kind}** · {x.File} · {x.Label}: {x.Text.Replace("\n", " ")}");
+            return sb.ToString();
+        }
+
+        public static List<string> SplitSentences(string text)
+            => Regex.Split(text.Trim(), @"(?<=[.!?…])\s+").Where(s => !string.IsNullOrWhiteSpace(s)).ToList();
+
+        private static int WordCount(string s) => Regex.Matches(s, @"\p{L}+").Count;
+    }
+}
