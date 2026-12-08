@@ -188,8 +188,10 @@ public class OllamaAiService : IAiService
         var isSpamOrGibberish = precheck is AnswerPrecheckKind.Gibberish
             or AnswerPrecheckKind.EmptyOrTooShort
             or AnswerPrecheckKind.CasualOrJunk;
+        // One "try again" per question; after that the answer is scored.
+        var canAskToRetry = InterviewHarness.CanAskToRetry(transcript);
 
-        if (isSpamOrGibberish)
+        if (isSpamOrGibberish && canAskToRetry)
         {
             var (precheckReply, precheckEmotion) = await GeneratePrecheckReactionStyledAsync(
                 precheck,
@@ -256,7 +258,9 @@ public class OllamaAiService : IAiService
         if (precheck != AnswerPrecheckKind.None)
         {
             evaluation = BuildCriteriaResult(0, 0, 0, 0, isUk, precheck.ToString().ToLowerInvariant(), visualContext);
-            reaction = await GeneratePrecheckReactionAsync(precheck, questionText, lastUserAnswer, isUk, cancellationToken);
+            reaction = isSpamOrGibberish
+                ? InterviewHarness.NotCountedReply(isUk)
+                : await GeneratePrecheckReactionAsync(precheck, questionText, lastUserAnswer, isUk, cancellationToken);
             if (visualContext is { CameraActive: true, IncludeInScore: true } && !visualContext.PersonPresent)
             {
                 reaction += isUk
@@ -309,7 +313,14 @@ public class OllamaAiService : IAiService
                 ? ["Smile", "Laugh"]
                 : [ToClipName(emotion)];
 
-            if (evaluation.Verdict == "nonsense")
+            if (evaluation.Verdict == "nonsense" && !canAskToRetry)
+            {
+                // Already asked once: score it (calibrated to 0) and move on.
+                reaction = InterviewHarness.NotCountedReply(isUk);
+                emotion = "skeptical";
+                sequence = [ToClipName(emotion)];
+            }
+            else if (evaluation.Verdict == "nonsense")
             {
                 var retryMsg = EnsureRetryPromptSuffix(reaction, isUk);
                 var retrySeq = explicitActions.Count > 0 ? explicitActions : sequence;
@@ -1777,7 +1788,7 @@ public class OllamaAiService : IAiService
                 ($"З «{snippet}» я не зрозумію твій хід думок. Спробуй пояснити ще раз.", "skeptical"),
                 ($"Це не схоже на відповідь. Напиши, будь ласка, по суті питання.", "skeptical"),
                 ($"Набір символів я не зарахую. Давай нормальну відповідь, і йдемо далі.", "anger"),
-                ($"Без відповіді по суті ми далі не підемо. Спробуй ще раз.", "anger")
+                ($"Спробуй ще раз, коротко і по суті питання.", "skeptical")
             ],
             (AnswerPrecheckKind.Gibberish, false) =>
             [
@@ -1786,7 +1797,7 @@ public class OllamaAiService : IAiService
                 ($"\"{snippet}\" doesn't show me how you think. Try explaining it again.", "skeptical"),
                 ($"That doesn't look like an answer. Please answer the question itself.", "skeptical"),
                 ($"I can't count random characters. Give me a real answer and we'll move on.", "anger"),
-                ($"We can't move on without a real answer. Try again.", "anger")
+                ($"Try once more, briefly and on the question itself.", "skeptical")
             ],
             (AnswerPrecheckKind.Refusal, true) =>
             [
@@ -1859,13 +1870,13 @@ public class OllamaAiService : IAiService
                 ($"Не бачу, як «{snippet}» стосується питання. Спробуй ще раз по темі.", "skeptical"),
                 ($"Це не те, про що я питав. Як ти розумієш саме це питання?", "thinking"),
                 ($"«{snippet}» тут не підходить. Відповідай по суті, і підемо далі.", "smirk"),
-                ("Ми знову не про питання. Без відповіді по темі далі не підемо.", "anger")
+                ("Це не про те питання. Спробуй ще раз, по темі.", "skeptical")
             ]
             : [
                 ($"I don't see how \"{snippet}\" relates to the question. Try again on topic.", "skeptical"),
                 ("That's not what I asked. How do you understand this question?", "thinking"),
                 ($"\"{snippet}\" doesn't fit here. Answer the substance and we'll move on.", "smirk"),
-                ("We're off topic again. We can't move on without an answer to the question.", "anger")
+                ("That's off topic. Try once more on the question itself.", "skeptical")
             ];
         return PickDistinctStyledTemplate(retryTemplates, snippet, recentAssistantReplies, retryAttempt, preferredStyleIdx);
     }

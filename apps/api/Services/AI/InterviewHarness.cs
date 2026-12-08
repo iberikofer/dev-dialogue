@@ -55,6 +55,44 @@ public static class InterviewHarness
     public static bool UsesKinds(IReadOnlyList<InterviewMessageDto> transcript)
         => transcript.Any(m => !string.IsNullOrEmpty(m.Kind));
 
+    /// <summary>
+    /// How many times the interviewer may ask to answer the same question again.
+    /// After that a weak answer is scored, so a candidate who does not know never gets stuck.
+    /// </summary>
+    public const int MaxRetriesPerQuestion = 1;
+
+    /// <summary>"Try again" replies since the current question (or the intro) was asked.</summary>
+    public static int RetriesForCurrentQuestion(IReadOnlyList<InterviewMessageDto> transcript)
+    {
+        var start = -1;
+        for (var i = transcript.Count - 1; i >= 0; i--)
+        {
+            if (transcript[i].Kind is Kinds.Question or Kinds.Intro)
+            {
+                start = i;
+                break;
+            }
+        }
+        var retries = 0;
+        for (var i = start + 1; i < transcript.Count; i++)
+        {
+            if (transcript[i].Kind == Kinds.Retry)
+            {
+                retries++;
+            }
+        }
+        return retries;
+    }
+
+    public static bool CanAskToRetry(IReadOnlyList<InterviewMessageDto> transcript)
+        => !UsesKinds(transcript) || RetriesForCurrentQuestion(transcript) < MaxRetriesPerQuestion;
+
+    /// <summary>Reply when an answer that misses the question is scored instead of retried.</summary>
+    public static string NotCountedReply(bool isUk)
+        => isUk
+            ? "Це не відповідь на питання, тому зарахувати її не можу."
+            : "That does not answer the question, so I can't count it.";
+
     public static Progress ReadProgress(IReadOnlyList<InterviewMessageDto> transcript)
     {
         var introDone = transcript.Any(m => m.Kind == Kinds.IntroReaction);

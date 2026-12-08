@@ -129,6 +129,40 @@ public class InterviewFlowTests
     }
 
     [Fact]
+    public async Task Gibberish_Twice_IsScoredZero_SoTheCandidateIsNotStuck()
+    {
+        using var host = new InterviewTestHost();
+        var start = await host.Start();
+        await host.Answer(start.InterviewId, Intro);
+
+        await host.Answer(start.InterviewId, "asdfgh qwerty zxcvb");
+        var second = await host.Answer(start.InterviewId, "asdfgh qwerty zxcvb");
+
+        Assert.True(second.AwaitingNextAction);
+        Assert.Equal(0, second.LastScore);
+        Assert.Equal(1, second.AnsweredQuestions);
+        Assert.Contains("next_question", second.SuggestedActions!);
+    }
+
+    [Fact]
+    public async Task OffTopicAnswer_GetsOneRetry_ThenZero()
+    {
+        using var host = new InterviewTestHost();
+        host.Ollama.EvaluationVerdict = "nonsense";
+        var start = await host.Start();
+        await host.Answer(start.InterviewId, Intro);
+
+        var first = await host.Answer(start.InterviewId, "Це база даних для зберігання стилів CSS у браузері.");
+        var second = await host.Answer(start.InterviewId, "Ну це щось про React, точно не пам'ятаю деталей.");
+
+        Assert.False(first.AwaitingNextAction);
+        Assert.Equal(0, first.AnsweredQuestions);
+        Assert.True(second.AwaitingNextAction);
+        Assert.Equal(0, second.LastScore);
+        Assert.Equal(1, second.AnsweredQuestions);
+    }
+
+    [Fact]
     public async Task Complete_SavesScoreFromTechnicalAnswersOnly_AndCountsInStats()
     {
         using var host = new InterviewTestHost();
