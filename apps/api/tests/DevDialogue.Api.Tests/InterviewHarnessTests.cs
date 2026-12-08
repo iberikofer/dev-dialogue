@@ -187,6 +187,13 @@ public class InterviewHarnessTests
     }
 
     [Fact]
+    public void Humanize_DropsALoneShortFragment()
+    {
+        Assert.Equal(string.Empty, InterviewHarness.Humanize("Ви згадали про"));
+        Assert.Equal(string.Empty, InterviewHarness.Humanize("Ви згадали"));
+    }
+
+    [Fact]
     public void HumanizeLong_KeepsParagraphsAndCode()
     {
         var raw = "useEffect запускає код після рендеру. Він приймає функцію і масив залежностей.\n\n" +

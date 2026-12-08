@@ -517,7 +517,9 @@ public static class InterviewHarness
         {
             var last = sentences[^1];
             var lastWord = Regex.Match(last, @"(\p{L}+)\W*$").Groups[1].Value;
-            if (sentences.Count > 1 || Regex.IsMatch(last, @"[,:;—–-]\s*$") || lastWord.Length <= 2)
+            // A lone fragment of up to three words ("Ви згадали про") says nothing either.
+            if (sentences.Count > 1 || Regex.IsMatch(last, @"[,:;—–-]\s*$") || lastWord.Length <= 2
+                || Regex.Matches(last, @"\p{L}+").Count <= 3)
             {
                 sentences.RemoveAt(sentences.Count - 1);
             }

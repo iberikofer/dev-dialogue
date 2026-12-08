@@ -1054,7 +1054,7 @@ public class OllamaAiService : IAiService
         if (isUk)
         {
             var actionNote = explainMode
-                ? "Поясни в 1-2 реченнях чому така відповідь не зарахована і запропонуй глянути еталон."
+                ? "Відповідь уже оцінено, повторної спроби не буде, тож НЕ проси відповісти ще раз. У 2-3 коротких реченнях поясни, чому за неї майже нічого не можна поставити: що саме написав кандидат і чого чекало Питання. Можна порадити глянути еталон."
                 : scored
                 ? "Відповідь уже оцінено, повторної спроби не буде. Спокійно прийми це в 1-2 коротких реченнях, без докору й без іронії, НЕ проси відповісти ще раз. Можна порадити глянути еталон."
                 : (kind == AnswerPrecheckKind.Refusal
@@ -1088,7 +1088,7 @@ public class OllamaAiService : IAiService
         else
         {
             var enAction = explainMode
-                ? "Explain in 1-2 sentences why this input wasn't scored and invite them to view the reference answer."
+                ? "The answer is already scored and there is no second try, so do NOT ask them to answer again. In 2-3 short sentences explain why it gets almost nothing: what they actually wrote and what the question was after. You may suggest looking at the reference answer."
                 : scored
                 ? "The answer is already scored and there is no second try. Calmly accept it in 1-2 short sentences, without reproach or sarcasm, and do NOT ask them to answer again. You may suggest looking at the reference answer."
                 : "Give a fresh, natural 1-2 sentence reaction without mentioning numeric scores, and ask them to write a proper technical answer again.";
@@ -1104,7 +1104,7 @@ public class OllamaAiService : IAiService
 
         systemPrompt += InterviewHarness.StyleRules(isUk);
         var temp = explainMode ? 0.35 : 0.7;
-        var (reply, json) = await GenerateReplyAsync(systemPrompt, userPrompt, isUk, cancellationToken, numPredict: 180, temperature: temp, maxSentences: 2);
+        var (reply, json) = await GenerateReplyAsync(systemPrompt, userPrompt, isUk, cancellationToken, numPredict: 180, temperature: temp, maxSentences: explainMode ? 3 : 2);
         var llmEmotion = ExtractJsonString(json, "emotion");
 
         if (!string.IsNullOrWhiteSpace(reply)
@@ -1163,7 +1163,7 @@ public class OllamaAiService : IAiService
                   $"{variationHint}Підбери emotion до свого тону (smirk|laugh|wink|surprise|skeptical|thinking|anger). Тільки JSON: {{\"reply\":\"...\",\"emotion\":\"...\"}}."
                 : "Ти — Владислав, живий український IT-інтерв'ювер. Спілкуйся простою українською, до кандидата звертайся на «ви» (БЕЗ слова «Кандидат»).\n" +
                   "Користувач на технічне запитання написав оффтоп або технічну нісенітницю.\n" +
-                  "За 1-2 коротких речення чесно вкажи саме на невідповідність його конкретних слів темі Питання, без похвали, без викладання теорії і БЕЗ згадування балів (жодних 0/100). Тільки JSON: {\"reply\":\"...\",\"emotion\":\"skeptical|anger\"}.";
+                  "Відповідь уже оцінено, повторної спроби не буде, тож НЕ проси відповісти ще раз. За 2-3 короткі речення чесно вкажи саме на невідповідність його конкретних слів темі Питання, без похвали, без викладання теорії і БЕЗ згадування балів (жодних 0/100). Тільки JSON: {\"reply\":\"...\",\"emotion\":\"skeptical|anger\"}.";
         }
         else
         {
@@ -1172,7 +1172,7 @@ public class OllamaAiService : IAiService
                   "Give a fresh, natural 1-2 sentence reaction ('you') referencing their actual words, steer back to the question, and ask them to try answering properly again. Do NOT tell them to open a reference answer or mention numeric scores.\n" +
                   $"{variationHint}Pick an emotion matching your tone (smirk|laugh|wink|surprise|skeptical|thinking|anger). Return ONLY JSON: {{\"reply\":\"...\",\"emotion\":\"...\"}}."
                 : "You are Vladyslav, a real IT interviewer. The candidate wrote off-topic nonsense instead of a technical answer.\n" +
-                  "Reply honestly in 1-2 short sentences ('you'), calling out their actual words relative to the question topic without praising, teaching, or mentioning numeric scores. Return ONLY JSON: {\"reply\":\"...\",\"emotion\":\"skeptical|anger\"}.";
+                  "The answer is already scored and there is no second try, so do NOT ask them to answer again. Reply honestly in 2-3 short sentences ('you'), calling out their actual words relative to the question topic without praising, teaching, or mentioning numeric scores. Return ONLY JSON: {\"reply\":\"...\",\"emotion\":\"skeptical|anger\"}.";
         }
 
         var userPrompt = isUk
@@ -1180,7 +1180,7 @@ public class OllamaAiService : IAiService
             : $"Question: {questionText}\nCandidate answer: {TruncateSnippet(userAnswer, 180)}";
 
         systemPrompt += InterviewHarness.StyleRules(isUk);
-        var (reply, json) = await GenerateReplyAsync(systemPrompt, userPrompt, isUk, cancellationToken, numPredict: 200, temperature: retryMode ? 0.7 : 0.45, maxSentences: 2);
+        var (reply, json) = await GenerateReplyAsync(systemPrompt, userPrompt, isUk, cancellationToken, numPredict: 200, temperature: retryMode ? 0.7 : 0.45, maxSentences: retryMode ? 2 : 3);
         var llmEmotion = ExtractJsonString(json, "emotion");
 
         if (!string.IsNullOrWhiteSpace(reply)
