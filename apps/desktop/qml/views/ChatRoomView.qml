@@ -247,8 +247,8 @@ AppPage {
         }
     }
 
-    title: qsTr("Interview")
-    subtitle: qsTr("Answers: %1  ·  Time: %2").arg(chatVM.candidateAnswersCount).arg(chatVM.elapsedText)
+    title: I18n.t("Співбесіда", "Interview")
+    subtitle: I18n.t("Відповідей: %1  ·  Час: %2", "Answers: %1  ·  Time: %2").arg(chatVM.candidateAnswersCount).arg(chatVM.elapsedText)
     badgeText: ""
     bodyPadding: 20
     bodySpacing: 12
@@ -279,7 +279,7 @@ AppPage {
                 id: finishButton
                 anchors.fill: parent
                 variant: "success"
-                text: chatVM.isCompleting ? qsTr("Generating...") : qsTr("Finish & report")
+                text: chatVM.isCompleting ? I18n.t("Формуємо звіт...", "Generating...") : I18n.t("Завершити і звіт", "Finish & report")
                 iconLeft: chatVM.isCompleting ? "" : "circle-check-big"
                 busy: chatVM.isCompleting
                 fontSize: Typography.xs
@@ -293,7 +293,7 @@ AppPage {
             AppToolTip {
                 delay: 300
                 visible: finishHover.hovered && chatVM.candidateAnswersCount === 0
-                text: qsTr("Answer at least one question first")
+                text: I18n.t("Спершу дайте відповідь хоча б на одне питання", "Answer at least one question first")
             }
         }
     ]
@@ -605,10 +605,10 @@ AppPage {
                         enabled: input.text.trim().length > 0 && !chatVM.isBusy && !chatVM.isCompleting && !chatVM.awaitingNextAction
                         opacity: enabled ? 1.0 : 0.35
                         onClicked: page.send()
-                        Accessible.name: qsTr("Send answer")
+                        Accessible.name: I18n.t("Надіслати відповідь", "Send answer")
                         AppToolTip {
                             visible: sendButton.hovered
-                            text: qsTr("Send (Enter)")
+                            text: I18n.t("Надіслати (Enter)", "Send (Enter)")
                         }
                     }
                 }
@@ -874,8 +874,8 @@ AppPage {
                                 AppText {
                                     Layout.alignment: Qt.AlignHCenter
                                     text: backendVM.isOffline
-                                        ? qsTr("Starting backend & 3D Studio...")
-                                        : (avatarHost.available ? qsTr("Loading 3D Avatar...") : qsTr("Connecting 3D Engine..."))
+                                        ? I18n.t("Запускаємо сервер і 3D-студію...", "Starting backend & 3D Studio...")
+                                        : (avatarHost.available ? I18n.t("Завантажуємо 3D-аватар...", "Loading 3D Avatar...") : I18n.t("Підключаємо 3D-рушій...", "Connecting 3D Engine..."))
                                     color: Theme.textMuted
                                     font.pixelSize: Typography.xs
                                 }
@@ -1116,7 +1116,7 @@ AppPage {
 
                     TactileButton {
                         variant: chatVM.avatarMuted ? "danger" : "secondary"
-                        text: chatVM.avatarMuted ? qsTr("Muted") : qsTr("Mute")
+                        text: chatVM.avatarMuted ? I18n.t("Без звуку", "Muted") : I18n.t("Вимкнути звук", "Mute")
                         fontSize: Typography.xs
                         leftPadding: 10
                         rightPadding: 10
@@ -1126,7 +1126,7 @@ AppPage {
 
                     TactileButton {
                         variant: "secondary"
-                        text: qsTr("Stop")
+                        text: I18n.t("Стоп", "Stop")
                         fontSize: Typography.xs
                         leftPadding: 10
                         rightPadding: 10
@@ -1135,7 +1135,7 @@ AppPage {
                     }
 
                     MonoText {
-                        text: qsTr("VOL")
+                        text: I18n.t("ГУЧН.", "VOL")
                         color: Theme.textMuted
                         font.pixelSize: Typography.micro
                     }
@@ -1217,7 +1217,7 @@ AppPage {
                         onClicked: chatVM.cycleAvatarSoundEffect()
                         AppToolTip {
                             visible: soundCycleBtn.hovered
-                            text: qsTr("Click to cycle sound effect")
+                            text: I18n.t("Натисніть, щоб змінити звук", "Click to cycle sound effect")
                         }
                     }
 
