@@ -1637,6 +1637,20 @@ TEST_F(ViewModelTest, ChatAppliesBackendAvatarEmotionAndUiCommands) {
     EXPECT_EQ(chat.avatarGender(), QString("Female"));
 }
 
+TEST_F(ViewModelTest, ChatSpeechLeavesCodeBlocksInTheChatOnly) {
+    const QString message = QStringLiteral(
+        "useEffect запускає код після рендеру.\n\n"
+        "```js\nuseEffect(() => {\n  return () => clearInterval(id);\n}, []);\n```\n\n"
+        "Часта помилка — **забути** `cleanup`.");
+
+    EXPECT_EQ(ChatViewModel::speechText(message),
+              QString("useEffect запускає код після рендеру. Часта помилка — забути cleanup."));
+    // A block cut off midway is not read out either.
+    EXPECT_EQ(ChatViewModel::speechText(QStringLiteral("Ось приклад.\n```js\nconst x = 1;")),
+              QString("Ось приклад."));
+    EXPECT_EQ(ChatViewModel::speechText(QStringLiteral("```\nlet a = 1;\n```")), QString());
+}
+
 TEST_F(ViewModelTest, BackendHardwareRecommenderSelectsAppropriateModelTier) {
     EXPECT_EQ(BackendStatusViewModel::recommendModelForSpecs(8, 0), QString("qwen2.5:1.5b"));
     EXPECT_EQ(BackendStatusViewModel::recommendModelForSpecs(6, 2), QString("qwen2.5:1.5b"));

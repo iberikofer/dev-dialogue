@@ -69,6 +69,9 @@ public:
     explicit ChatViewModel(std::shared_ptr<services::InterviewService> interviewService,
                            NavigationViewModel* navigation, QObject* parent = nullptr);
 
+    // Text for the avatar's voice: ``` code blocks stay in the chat only, markdown marks are dropped.
+    static QString speechText(const QString& message);
+
     QString interviewId() const { return m_interviewId; }
     QString currentDirection() const { return m_direction; }
     QString currentLevel() const { return m_level; }

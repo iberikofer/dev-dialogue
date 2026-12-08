@@ -2,6 +2,7 @@
 
 #include <QJsonObject>
 #include <QPointer>
+#include <QRegularExpression>
 #include <algorithm>
 #include <variant>
 
@@ -701,14 +702,22 @@ void ChatViewModel::applyAvatarResponse(const QString& textToSpeak, const QStrin
         uiArr.append(obj);
     }
 
-    QString cleanSpeech = textToSpeak;
-    cleanSpeech.remove(QLatin1Char('*'));
-    cleanSpeech = cleanSpeech.trimmed();
+    const QString cleanSpeech = speechText(textToSpeak);
     if (!cleanSpeech.isEmpty()) {
         emit avatarSpeakRequested(cleanSpeech, nextEmotion, seqList, uiArr);
     } else {
         emit avatarReactRequested(nextEmotion, seqList, uiArr);
     }
+}
+
+QString ChatViewModel::speechText(const QString& message) {
+    static const QRegularExpression codeBlock(QStringLiteral("```[\\s\\S]*?(```|$)"));
+    static const QRegularExpression spaces(QStringLiteral("\\s+"));
+    QString speech = message;
+    speech.remove(codeBlock);
+    speech.remove(QLatin1Char('`'));
+    speech.remove(QLatin1Char('*'));
+    return speech.replace(spaces, QStringLiteral(" ")).trimmed();
 }
 
 } // namespace devdialogue::viewmodels
