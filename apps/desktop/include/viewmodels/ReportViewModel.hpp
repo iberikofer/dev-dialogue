@@ -29,19 +29,6 @@ class ReportViewModel : public QObject, public support::BackendAware {
     Q_PROPERTY(int averageResponseSeconds READ averageResponseSeconds NOTIFY reportChanged)
     Q_PROPERTY(int totalDurationSeconds READ totalDurationSeconds NOTIFY reportChanged)
     Q_PROPERTY(QString timingAnalysis READ timingAnalysis NOTIFY reportChanged)
-    Q_PROPERTY(bool hasVisualAssessment READ hasVisualAssessment NOTIFY reportChanged)
-    Q_PROPERTY(int visualScore READ visualScore NOTIFY reportChanged)
-    Q_PROPERTY(int visualPresence READ visualPresence NOTIFY reportChanged)
-    Q_PROPERTY(int visualHands READ visualHands NOTIFY reportChanged)
-    Q_PROPERTY(int visualLighting READ visualLighting NOTIFY reportChanged)
-    Q_PROPERTY(int visualAppearance READ visualAppearance NOTIFY reportChanged)
-    Q_PROPERTY(int visualPosture READ visualPosture NOTIFY reportChanged)
-    Q_PROPERTY(int visualEmotionScore READ visualEmotionScore NOTIFY reportChanged)
-    Q_PROPERTY(QString visualDominantEmotion READ visualDominantEmotion NOTIFY reportChanged)
-    Q_PROPERTY(bool visualIncludedInScore READ visualIncludedInScore NOTIFY reportChanged)
-    Q_PROPERTY(QString visualSummary READ visualSummary NOTIFY reportChanged)
-    Q_PROPERTY(QString visualModel READ visualModel NOTIFY reportChanged)
-    Q_PROPERTY(int visualSamples READ visualSamples NOTIFY reportChanged)
     Q_PROPERTY(QString lastExportPath READ lastExportPath NOTIFY exportChanged)
     Q_PROPERTY(QString exportError READ exportError NOTIFY exportChanged)
     // Which interview the report is about: "frontend", "junior", "16.11.2026  10:49".
@@ -71,19 +58,6 @@ public:
     int averageResponseSeconds() const { return m_report.averageResponseSeconds; }
     int totalDurationSeconds() const { return m_report.totalDurationSeconds; }
     QString timingAnalysis() const { return QString::fromStdString(m_report.timingAnalysis); }
-    bool hasVisualAssessment() const { return m_report.visualAssessment.has_value(); }
-    int visualScore() const { return m_report.visualAssessment ? m_report.visualAssessment->overallScore : 0; }
-    int visualPresence() const { return m_report.visualAssessment ? m_report.visualAssessment->presenceScore : 0; }
-    int visualHands() const { return m_report.visualAssessment ? m_report.visualAssessment->handsScore : 0; }
-    int visualLighting() const { return m_report.visualAssessment ? m_report.visualAssessment->lightingScore : 0; }
-    int visualAppearance() const { return m_report.visualAssessment ? m_report.visualAssessment->appearanceScore : 0; }
-    int visualPosture() const { return m_report.visualAssessment ? m_report.visualAssessment->postureScore : 0; }
-    int visualEmotionScore() const { return m_report.visualAssessment ? m_report.visualAssessment->emotionScore : 0; }
-    QString visualDominantEmotion() const { return m_report.visualAssessment ? QString::fromStdString(m_report.visualAssessment->dominantEmotion) : QStringLiteral("neutral"); }
-    bool visualIncludedInScore() const { return m_report.visualAssessment ? m_report.visualAssessment->includedInScore : false; }
-    QString visualSummary() const { return m_report.visualAssessment ? QString::fromStdString(m_report.visualAssessment->summary) : QString(); }
-    QString visualModel() const { return m_report.visualAssessment ? QString::fromStdString(m_report.visualAssessment->model) : QString(); }
-    int visualSamples() const { return m_report.visualAssessment ? m_report.visualAssessment->samplesAnalyzed : 0; }
     QString lastExportPath() const { return m_lastExportPath; }
     QString exportError() const { return m_exportError; }
     QString direction() const { return m_direction; }

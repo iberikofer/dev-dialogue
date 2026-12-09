@@ -76,7 +76,6 @@ QVariantList ReportViewModel::questionScores() const {
         const int comp = getCrit("completeness");
         const int term = getCrit("terminology");
         const int clar = getCrit("clarity");
-        const int vis = getCrit("visual");
         const bool hasCriteria = acc >= 0 && comp >= 0 && term >= 0 && clar >= 0;
 
         result.append(QVariantMap{
@@ -90,8 +89,6 @@ QVariantList ReportViewModel::questionScores() const {
             {QStringLiteral("completeness"), comp},
             {QStringLiteral("terminology"), term},
             {QStringLiteral("clarity"), clar},
-            {QStringLiteral("hasVisual"), vis >= 0},
-            {QStringLiteral("visual"), vis},
         });
     }
     return result;

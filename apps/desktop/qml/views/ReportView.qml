@@ -43,21 +43,6 @@ AppPage {
         return r === 0 ? (m + "m") : (m + "m " + r + "s")
     }
 
-    function emotionLabel(code) {
-        switch ((code || "").toLowerCase()) {
-        case "smiling":
-        case "smile":
-        case "happy": return qsTr("Посмішка")
-        case "confident": return qsTr("Впевненість")
-        case "focused": return qsTr("Зосередженість")
-        case "tense":
-        case "nervous": return qsTr("Напруженість")
-        case "distracted": return qsTr("Відволікання")
-        case "absent": return qsTr("Відсутній у кадрі")
-        default: return qsTr("Спокій")
-        }
-    }
-
     readonly property string context: {
         const parts = [trackName(reportVM.direction),
                        reportVM.level.charAt(0).toUpperCase() + reportVM.level.slice(1),
@@ -336,146 +321,6 @@ AppPage {
             }
         }
 
-        // 2.5 Visual & Camera Presence Breakdown (30 FPS CV + lfm3-omni:2b)
-        DarkCard {
-            visible: reportVM.hasVisualAssessment
-            Layout.fillWidth: true
-            padding: 22
-
-            ColumnLayout {
-                anchors.left: parent.left
-                anchors.right: parent.right
-                spacing: 14
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 10
-
-                    Icon { name: "video"; size: 17; color: Theme.blue400 }
-
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 2
-                        AppText {
-                            text: qsTr("Оцінка візуалу по камері")
-                            font.pixelSize: Typography.base
-                            font.weight: Typography.bold
-                        }
-                        AppText {
-                            Layout.fillWidth: true
-                            text: qsTr("Локальний аналіз присутності, рухів рук, освітлення, вигляду, постави й емоцій (%1 · %2 знімків)")
-                                .arg(reportVM.visualModel.length > 0 ? reportVM.visualModel : "gemma4:e4b + 30 FPS CV")
-                                .arg(reportVM.visualSamples)
-                            color: Theme.zinc400
-                            font.pixelSize: Typography.xs
-                            wrapMode: Text.WordWrap
-                        }
-                    }
-
-                    Badge {
-                        visible: reportVM.visualIncludedInScore
-                        tone: "emerald"
-                        mono: true
-                        text: qsTr("Враховано в балі (15%)")
-                        fontSize: Typography.tiny
-                    }
-
-                    Badge {
-                        tone: reportVM.visualDominantEmotion === "absent" ? "rose" : "blue"
-                        mono: true
-                        text: page.emotionLabel(reportVM.visualDominantEmotion)
-                        fontSize: Typography.tiny
-                    }
-
-                    Badge {
-                        tone: reportVM.visualScore >= 75 ? "emerald" : (reportVM.visualScore >= 45 ? "amber" : "rose")
-                        mono: true
-                        text: reportVM.visualScore + "/100"
-                        fontSize: Typography.sm
-                    }
-                }
-
-                GridLayout {
-                    Layout.fillWidth: true
-                    columns: 3
-                    columnSpacing: 12
-                    rowSpacing: 8
-
-                    Repeater {
-                        model: [
-                            { label: qsTr("Наявність у кадрі"), score: reportVM.visualPresence },
-                            { label: qsTr("Руки та жести"), score: reportVM.visualHands },
-                            { label: qsTr("Освітлення"), score: reportVM.visualLighting },
-                            { label: qsTr("Зовнішній вигляд"), score: reportVM.visualAppearance },
-                            { label: qsTr("Постава і погляд"), score: reportVM.visualPosture },
-                            { label: qsTr("Емоції та міміка"), score: reportVM.visualEmotionScore }
-                        ]
-                        Rectangle {
-                            id: visMetric
-                            required property var modelData
-                            Layout.fillWidth: true
-                            implicitHeight: visMetricCol.implicitHeight + 16
-                            radius: Theme.radiusMd
-                            color: Theme.backgroundCard
-                            border.width: 1
-                            border.color: Theme.borderFaint
-
-                            ColumnLayout {
-                                id: visMetricCol
-                                anchors.left: parent.left
-                                anchors.right: parent.right
-                                anchors.verticalCenter: parent.verticalCenter
-                                anchors.margins: 10
-                                spacing: 6
-
-                                AppText {
-                                    Layout.fillWidth: true
-                                    text: visMetric.modelData.label
-                                    color: Theme.zinc300
-                                    font.pixelSize: Typography.xs
-                                    elide: Text.ElideRight
-                                }
-
-                                MonoText {
-                                    text: visMetric.modelData.score + "/100"
-                                    color: Theme.scoreColor(visMetric.modelData.score)
-                                    font.pixelSize: Typography.base
-                                    font.weight: Typography.bold
-                                }
-
-                                Rectangle {
-                                    Layout.fillWidth: true
-                                    Layout.preferredHeight: 4
-                                    radius: 2
-                                    color: Theme.zinc800
-                                    Rectangle {
-                                        width: parent.width * Math.max(0, Math.min(100, visMetric.modelData.score)) / 100
-                                        height: parent.height
-                                        radius: 2
-                                        color: Theme.scoreColor(visMetric.modelData.score)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                RowLayout {
-                    visible: reportVM.visualSummary.length > 0
-                    Layout.fillWidth: true
-                    spacing: 8
-                    Icon { name: "shield-check"; size: 14; color: Theme.emerald400 }
-                    AppText {
-                        Layout.fillWidth: true
-                        text: reportVM.visualSummary
-                        color: Theme.zinc300
-                        font.pixelSize: Typography.xs
-                        wrapMode: Text.WordWrap
-                    }
-                }
-            }
-        }
-
         // 3. Per-question Breakdown
         DarkCard {
             visible: reportVM.questionScores.length > 0
@@ -579,18 +424,11 @@ AppPage {
                             MonoText {
                                 visible: question.modelData.hasCriteria === true
                                 Layout.fillWidth: true
-                                text: question.modelData.hasVisual === true
-                                    ? qsTr("Accuracy %1  ·  Completeness %2  ·  Terminology %3  ·  Clarity %4  ·  Camera %5")
-                                        .arg(question.modelData.accuracy)
-                                        .arg(question.modelData.completeness)
-                                        .arg(question.modelData.terminology)
-                                        .arg(question.modelData.clarity)
-                                        .arg(question.modelData.visual)
-                                    : qsTr("Accuracy %1  ·  Completeness %2  ·  Terminology %3  ·  Clarity %4")
-                                        .arg(question.modelData.accuracy)
-                                        .arg(question.modelData.completeness)
-                                        .arg(question.modelData.terminology)
-                                        .arg(question.modelData.clarity)
+                                text: qsTr("Accuracy %1  ·  Completeness %2  ·  Terminology %3  ·  Clarity %4")
+                                    .arg(question.modelData.accuracy)
+                                    .arg(question.modelData.completeness)
+                                    .arg(question.modelData.terminology)
+                                    .arg(question.modelData.clarity)
                                 color: Theme.blue300
                                 font.pixelSize: Typography.tiny
                                 wrapMode: Text.WordWrap

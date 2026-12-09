@@ -865,6 +865,47 @@ TEST_F(ViewModelTest, ReportOfAServerInterviewThatFailsToLoadShowsAnError) {
     EXPECT_TRUE(report.errorMessage().contains("Database unavailable"));
 }
 
+TEST_F(ViewModelTest, ReportOfAnOldInterviewWithCameraData_ShowsNoCamera) {
+    serve([](const Request&) {
+        models::InterviewDetail detail;
+        detail.id = "interview-camera";
+        detail.direction = models::InterviewDirection::Frontend;
+        detail.level = models::InterviewLevel::Junior;
+        detail.createdAt = "2026-11-20T10:00:00Z";
+        models::InterviewFeedbackReport feedback;
+        feedback.summary = "Solid answers.";
+        feedback.score = 70;
+        models::QuestionScoreItem q1;
+        q1.question = "What does useEffect do?";
+        q1.score = 70;
+        q1.comment = "Missing the cleanup.";
+        q1.criteria = {{"accuracy", 75}, {"completeness", 60}, {"terminology", 70}, {"clarity", 72}};
+        feedback.questionScores = {q1};
+        detail.feedback = feedback;
+
+        // Saved before the camera was removed: a camera criterion and a camera summary in the JSON.
+        nlohmann::json body = detail;
+        body["feedback"]["question_scores"][0]["criteria"]["visual"] = 12;
+        body["feedback"]["visual_assessment"] = {
+            {"overall_score", 12}, {"presence_score", 0}, {"hands_score", 10}, {"lighting_score", 20},
+            {"appearance_score", 30}, {"posture_score", 10}, {"emotion_score", 15},
+            {"dominant_emotion", "absent"}, {"included_in_score", true}, {"samples_analyzed", 40}};
+        return jsonResponse(200, body);
+    });
+
+    ReportViewModel report(interviewService);
+    report.load("interview-camera");
+    ASSERT_TRUE(waitUntil([&]() { return !report.loading(); }));
+
+    ASSERT_TRUE(report.hasReport());
+    EXPECT_EQ(report.metaObject()->indexOfProperty("hasVisualAssessment"), -1);
+    ASSERT_EQ(report.questionScores().size(), 1);
+    const QVariantMap q = report.questionScores().first().toMap();
+    EXPECT_TRUE(q.value("hasCriteria").toBool());
+    EXPECT_FALSE(q.contains("hasVisual"));
+    EXPECT_FALSE(q.contains("visual"));
+}
+
 TEST_F(ViewModelTest, ReportShowsTimingMetricsAndExportsValidPdf) {
     serve([](const Request&) {
         models::InterviewDetail detail;
