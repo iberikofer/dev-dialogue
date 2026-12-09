@@ -24,6 +24,7 @@ public static class InterviewHarness
         public const string Reference = "reference";          // reference answer in plain words
         public const string Explanation = "explanation";      // why the answer got its score
         public const string Notice = "notice";                // a note that changes nothing, e.g. the model was too slow
+        public const string VoiceAnswer = "voice";            // candidate's answer dictated through the microphone
     }
 
     /// <summary>Shown when the model gave no reply in time; the button stays, so the candidate can ask again.</summary>

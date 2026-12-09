@@ -11,6 +11,10 @@
 
 User-промпт однаковий для обох мов.
 
+Якщо відповідь продиктована в мікрофон, у кінець system-промпту з нового рядка додається секція «voice»:
+розпізнавання мови спотворює терміни, тож оцінюють зміст. Тоді ж код не дає порівнянню слів з еталоном
+знизити бал моделі.
+
 ## uk system
 
 Ти — Владислав, вимогливий і справедливий український технічний інтерв'ювер.
@@ -62,6 +66,14 @@ MIDDLE bar: 'solid' when the mechanism is explained with a practical example or 
 ## en rubric senior
 
 SENIOR bar: 'solid' only with the mechanism, trade-offs, edge cases and production experience. A textbook answer is 'partial'.
+
+## uk voice
+
+Відповідь продиктована голосом і розпізнана автоматично, тому терміни можуть бути спотворені: «ракет» замість React, «юз-ефект» замість useEffect, «юз-стейт» замість useState. Оцінюй зміст. Якщо зрозуміло, який термін мався на увазі, вважай його названим правильно: не знижуй за таке ні terminology, ні accuracy, ні clarity.
+
+## en voice
+
+The answer was dictated and transcribed automatically, so terms may be garbled: "react" as "re act", "use effect" for useEffect, "jason" for JSON. Grade the content. If it is clear which term was meant, count it as named correctly: don't lower terminology, accuracy or clarity for it.
 
 ## user
 

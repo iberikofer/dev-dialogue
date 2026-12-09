@@ -142,7 +142,8 @@ public:
 
     // Posts the candidate's answer and appends the interviewer's reply. If
     // the backend is unreachable a scripted demo reply is used instead.
-    Q_INVOKABLE void sendAnswer(const QString& text);
+    // voice: the answer was dictated, so the API does not mark down terms garbled by speech recognition.
+    Q_INVOKABLE void sendAnswer(const QString& text, bool voice = false);
 
     // Executes one of the post-evaluation actions (explain_reference, explain_answer, next_question, finish).
     Q_INVOKABLE void triggerFollowUpAction(const QString& action);

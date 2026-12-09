@@ -32,7 +32,10 @@ public record SendMessageDto(
     [MaxLength(3000, ErrorMessage = "Відповідь перевищує ліміт у 3000 символів")]
     string Content,
 
-    [property: JsonPropertyName("action")] string? Action = null
+    [property: JsonPropertyName("action")] string? Action = null,
+
+    // The answer came from the microphone: speech recognition may have garbled terms («ракет» for React).
+    [property: JsonPropertyName("voice")] bool Voice = false
 );
 
 public record CriterionScoreDto(

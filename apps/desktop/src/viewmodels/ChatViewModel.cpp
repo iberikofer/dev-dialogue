@@ -133,7 +133,7 @@ void ChatViewModel::openSession(const QString& interviewId) {
         });
 }
 
-void ChatViewModel::sendAnswer(const QString& text) {
+void ChatViewModel::sendAnswer(const QString& text, bool voice) {
     const QString answer = text.trimmed();
     if (answer.isEmpty() || m_isBusy || m_isCompleting || m_awaitingNextAction || m_interviewId.isEmpty()) {
         return;
@@ -192,7 +192,8 @@ void ChatViewModel::sendAnswer(const QString& text) {
                 emit self->sessionChanged();
             }
             self->scheduleFallbackReply(answersBefore);
-        });
+        },
+        QString(), voice);
 }
 
 void ChatViewModel::triggerFollowUpAction(const QString& action) {
@@ -765,7 +766,7 @@ QString ChatViewModel::handleVoiceInput(const QString& text) {
         return heard;
     }
     if (!m_awaitingNextAction) {
-        sendAnswer(heard);
+        sendAnswer(heard, true);
         return {};
     }
     const QString action = voiceCommand(heard);

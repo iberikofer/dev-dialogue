@@ -162,6 +162,8 @@ struct CreateInterviewResponse {
 struct SendMessageRequest {
     std::string content;
     std::optional<std::string> action;
+    // Dictated through the microphone: the API grades the content, not terms speech recognition garbled.
+    bool voice{false};
 };
 
 struct CriterionScore {
@@ -745,11 +747,15 @@ inline void to_json(nlohmann::json& j, const SendMessageRequest& r) {
     if (r.action.has_value() && !r.action->empty()) {
         j["action"] = *r.action;
     }
+    if (r.voice) {
+        j["voice"] = true;
+    }
 }
 
 inline void from_json(const nlohmann::json& j, SendMessageRequest& r) {
     if (j.contains("content")) j.at("content").get_to(r.content);
     if (j.contains("action") && !j.at("action").is_null()) r.action = j.at("action").get<std::string>();
+    if (j.contains("voice") && j.at("voice").is_boolean()) j.at("voice").get_to(r.voice);
 }
 
 inline void to_json(nlohmann::json& j, const CriterionScore& c) {

@@ -377,6 +377,26 @@ TEST_F(ViewModelTest, ChatSendsTheAnswerAndAppendsTheInterviewersReply) {
     ASSERT_EQ(requests.size(), 1);
     EXPECT_EQ(requests.first().toStdString(), "POST /api/interviews/interview-42/message");
     EXPECT_EQ(sentBody.value("content", ""), "A function with its scope.");
+    EXPECT_FALSE(sentBody.contains("voice"));
+}
+
+TEST_F(ViewModelTest, DictatedAnswerIsSentWithTheVoiceMark) {
+    nlohmann::json sentBody;
+    serve([&sentBody](const Request& request) {
+        sentBody = nlohmann::json::parse(request.body.toStdString(), nullptr, false);
+        models::SendMessageResponse reply;
+        reply.message = "Thanks.";
+        return jsonResponse(200, reply);
+    });
+
+    NavigationViewModel navigation;
+    ChatViewModel chat(interviewService, &navigation);
+    chat.beginSession("interview-42", "frontend", "junior", "uk", "What is useEffect?", false);
+
+    EXPECT_TRUE(chat.handleVoiceInput(QString::fromUtf8("юз-ефект запускає код після рендеру в ракет")).isEmpty());
+    ASSERT_TRUE(waitUntil([&]() { return !chat.isBusy(); }));
+
+    EXPECT_EQ(sentBody.value("voice", false), true);
 }
 
 TEST_F(ViewModelTest, ChatIgnoresBlankAnswersAndAnswersWithoutASession) {

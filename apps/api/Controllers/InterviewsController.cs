@@ -282,7 +282,8 @@ public class InterviewsController : ControllerBase
 
         if (isCandidateAnswer)
         {
-            transcript.Add(new InterviewMessageDto("user", dto.Content, DateTime.UtcNow));
+            transcript.Add(new InterviewMessageDto("user", dto.Content, DateTime.UtcNow,
+                Kind: dto.Voice ? InterviewHarness.Kinds.VoiceAnswer : null));
         }
 
         // Get AI evaluation, explanation, or next question

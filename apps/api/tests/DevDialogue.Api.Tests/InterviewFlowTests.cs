@@ -199,6 +199,45 @@ public class InterviewFlowTests
         Assert.Equal("Пропущено, як прочитати значення uncontrolled поля через ref, а без цього форму не відправити.", reply.Message);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OnlyADictatedAnswer_TellsTheEvaluatorThatTermsMayBeGarbled(bool voice)
+    {
+        using var host = new InterviewTestHost();
+        var start = await host.Start();
+        await host.Answer(start.InterviewId, Intro);
+        const string answer = "Життєвий цикл у ракет: монтування, оновлення, розмонтування. Юз-ефект запускає код після рендеру.";
+
+        if (voice) await host.AnswerByVoice(start.InterviewId, answer);
+        else await host.Answer(start.InterviewId, answer);
+
+        Assert.Equal(voice, host.Ollama.Requests.Any(r => r.System.Contains("Відповідь продиктована голосом")));
+    }
+
+    [Fact]
+    public async Task DictatedAnswer_IsNotScoredBelowTheModelForWordsThatMissTheReference()
+    {
+        async Task<int> ScoreOf(bool voice)
+        {
+            using var host = new InterviewTestHost();
+            host.Ollama.EvaluationScore = 85;
+            host.Ollama.EvaluationVerdict = "solid";
+            var start = await host.Start();
+            var question = (await host.Answer(start.InterviewId, Intro)).Message.Split("\n\n").Last();
+            // Part of the reference as speech recognition hears it: every English term comes out as «ракет».
+            var reference = await host.ReferenceFor(question);
+            var answer = System.Text.RegularExpressions.Regex.Replace(reference[..(reference.Length / 2)], "[A-Za-z]+", "ракет");
+            var reply = voice ? await host.AnswerByVoice(start.InterviewId, answer) : await host.Answer(start.InterviewId, answer);
+            return reply.LastScore ?? 0;
+        }
+
+        var typed = await ScoreOf(voice: false);
+        var dictated = await ScoreOf(voice: true);
+
+        Assert.True(dictated > typed, $"dictated {dictated}, typed {typed}");
+    }
+
     [Fact]
     public async Task ReactionSayingNothingIsMissing_Below85_IsAskedToNameTheGap()
     {

@@ -245,6 +245,9 @@ public sealed class InterviewTestHost : IDisposable
     public Task<SendMessageResponseDto> Answer(Guid id, string text)
         => Call<SendMessageResponseDto>(c => c.SendMessage(id, new SendMessageDto(text)));
 
+    public Task<SendMessageResponseDto> AnswerByVoice(Guid id, string text)
+        => Call<SendMessageResponseDto>(c => c.SendMessage(id, new SendMessageDto(text, Voice: true)));
+
     public Task<SendMessageResponseDto> Act(Guid id, string action)
         => Call<SendMessageResponseDto>(c => c.SendMessage(id, new SendMessageDto(action, action)));
 

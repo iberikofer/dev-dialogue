@@ -42,7 +42,8 @@ public:
         const QString& id,
         const QString& content,
         network::ApiCallback<models::SendMessageResponse> callback,
-        const QString& action = QString()
+        const QString& action = QString(),
+        bool voice = false
     );
 
     void completeInterview(

@@ -197,7 +197,9 @@ public class OllamaAiService : IAiService
         int totalQuestions,
         CancellationToken cancellationToken)
     {
-        var lastUserAnswer = transcript.LastOrDefault(m => m.Role == "user")?.Content ?? string.Empty;
+        var lastUserMessage = transcript.LastOrDefault(m => m.Role == "user");
+        var lastUserAnswer = lastUserMessage?.Content ?? string.Empty;
+        var voiceAnswer = lastUserMessage?.Kind == InterviewHarness.Kinds.VoiceAnswer;
         var questionPromptMessage = FindQuestionMessageForLastUserAnswer(transcript);
         var isIntroTurn = !progress.IntroDone;
         var adaptive = interview.AdaptiveMode == true;
@@ -310,7 +312,8 @@ public class OllamaAiService : IAiService
                 interview.Level,
                 isUk,
                 adaptive,
-                cancellationToken);
+                cancellationToken,
+                voiceAnswer);
 
             var (evalReaction, evalSuggestedEmotion) = await GenerateEvaluationReactionStyledAsync(
                 questionText,
@@ -774,7 +777,8 @@ public class OllamaAiService : IAiService
         string level,
         bool isUk,
         bool adaptive,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool voiceAnswer = false)
     {
         var heuristic = ComputeKeywordFallbackCriteria(expectedAnswer, userAnswer);
         var levelNorm = (level ?? "junior").Trim().ToLowerInvariant();
@@ -787,6 +791,12 @@ public class OllamaAiService : IAiService
         if (adaptive)
         {
             systemPrompt += _userProfile?.BuildInterviewBackgroundPrompt(isUk) ?? string.Empty;
+        }
+
+        // A dictated answer: the model grades the content, not the terms speech recognition garbled.
+        if (voiceAnswer)
+        {
+            systemPrompt += "\n" + _prompts.Text("evaluation", $"{lang} voice");
         }
 
         var userPrompt = _prompts.Text("evaluation", "user",
@@ -813,13 +823,20 @@ public class OllamaAiService : IAiService
                 if (clar <= 15) clar = Math.Max(heuristic.clar, acc - 5);
             }
 
-            // Blend LLM judgment (65%) with deterministic semantic-stem & reasoning analysis (35%) for calibrated stability
+            // Blend LLM judgment (65%) with deterministic semantic-stem & reasoning analysis (35%) for calibrated stability.
+            // The stems are words of the reference: in a dictated answer «ракет» misses «React», so there the blend may only raise a score.
             if (heuristic.acc > 0)
             {
-                acc = (int)Math.Round(acc * 0.65 + heuristic.acc * 0.35);
-                comp = (int)Math.Round(comp * 0.62 + heuristic.comp * 0.38);
-                term = (int)Math.Round(term * 0.62 + heuristic.term * 0.38);
-                clar = (int)Math.Round(clar * 0.62 + heuristic.clar * 0.38);
+                acc = Blend(acc, heuristic.acc, 0.65);
+                comp = Blend(comp, heuristic.comp, 0.62);
+                term = Blend(term, heuristic.term, 0.62);
+                clar = Blend(clar, heuristic.clar, 0.62);
+            }
+
+            int Blend(int model, int stems, double modelWeight)
+            {
+                var blended = (int)Math.Round(model * modelWeight + stems * (1 - modelWeight));
+                return voiceAnswer ? Math.Max(model, blended) : blended;
             }
 
             var calibrated = InterviewHarness.Calibrate(verdict, new(acc, comp, term, clar), levelNorm, userAnswer);

@@ -44,9 +44,10 @@ void InterviewService::sendMessage(
     const QString& id,
     const QString& content,
     network::ApiCallback<models::SendMessageResponse> callback,
-    const QString& action
+    const QString& action,
+    bool voice
 ) {
-    models::SendMessageRequest req{content.toStdString(), std::nullopt};
+    models::SendMessageRequest req{content.toStdString(), std::nullopt, voice};
     if (!action.isEmpty()) {
         req.action = action.toStdString();
     }
