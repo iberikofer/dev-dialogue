@@ -312,6 +312,19 @@ public class InterviewHarnessTests
         => Assert.Contains(expected, InterviewHarness.FindPhrases(text, InterviewHarness.ReproachPhrases));
 
     [Theory]
+    [InlineData("Зрозуміло, що ви забули цю деталь.", "Я не знаю.", "забули")]
+    [InlineData("Ми не можемо поставити оцінку, бо відповіді немає.", "Я не знаю.", "не можемо поставити")]
+    [InlineData("I can't score this, since there's no answer.", "I don't know.", "can't score")]
+    public void FindRefusalFalseClaims_CatchesForgettingAndUnscorable(string reply, string answer, string expected)
+        => Assert.Contains(expected, InterviewHarness.FindRefusalFalseClaims(reply, answer));
+
+    [Theory]
+    [InlineData("Буває, що деталь вилітає з голови. Гляньте, яку відповідь я чекав.", "Я забув.")]
+    [InlineData("Ви сказали, що не знаєте. Гляньте, яку відповідь я чекав.", "Я не знаю.")]
+    public void FindRefusalFalseClaims_LeavesTrueReplies(string reply, string answer)
+        => Assert.Empty(InterviewHarness.FindRefusalFalseClaims(reply, answer));
+
+    [Theory]
     [InlineData("Про масив залежностей не сказано, а від нього залежить, коли спрацює ефект.")]
     [InlineData("Так. Cleanup прибирає підписки перед наступним запуском.")]
     [InlineData("Люди часто помиляються з масивом залежностей.")]

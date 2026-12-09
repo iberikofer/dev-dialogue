@@ -664,6 +664,28 @@ public class InterviewFlowTests
     }
 
     [Fact]
+    public async Task IDontKnow_IsNotCalledForgetting_AndItsZeroIsNotCalledUnscorable()
+    {
+        using var host = new InterviewTestHost();
+        var start = await host.Start();
+        await host.Answer(start.InterviewId, Intro);
+        host.Ollama.Reply = "Зрозуміло, що ви забули цю деталь про контрольовані компоненти.";
+
+        var reaction = await host.Answer(start.InterviewId, "Я не знаю.");
+        if (!reaction.AwaitingNextAction)
+        {
+            reaction = await host.Answer(start.InterviewId, "Я не знаю.");
+        }
+        host.Ollama.Reply = "Ми не можемо поставити оцінку, бо відповіді немає.";
+        var explanation = await host.Act(start.InterviewId, "explain_answer");
+
+        Assert.Equal(0, reaction.LastScore);
+        Assert.DoesNotContain("забули", reaction.Message);
+        Assert.DoesNotContain("не можемо поставити", explanation.Message);
+        Assert.False(string.IsNullOrWhiteSpace(explanation.Message));
+    }
+
+    [Fact]
     public async Task Gibberish_Twice_IsScoredZero_SoTheCandidateIsNotStuck()
     {
         using var host = new InterviewTestHost();

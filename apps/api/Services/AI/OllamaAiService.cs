@@ -1046,7 +1046,15 @@ public class OllamaAiService : IAiService
         var (reply, json) = await GenerateReplyAsync(systemPrompt, userPrompt, isUk, cancellationToken, numPredict: 180, temperature: temp, maxSentences: explainMode ? 3 : 2);
         var llmEmotion = ExtractJsonString(json, "emotion");
 
+        // «Я не знаю» is not «ви забули», and a 0 is a score: such a reply says what is not true, so a template goes instead.
+        var falseClaims = kind == AnswerPrecheckKind.Refusal ? InterviewHarness.FindRefusalFalseClaims(reply, userAnswer) : [];
+        if (falseClaims.Count > 0)
+        {
+            DebugTraceLog.Add("AI Refusal", $"says what is not true ({string.Join(", ", falseClaims)}) -> template");
+        }
+
         if (!string.IsNullOrWhiteSpace(reply)
+            && falseClaims.Count == 0
             && !ContainsFalsePraise(reply)
             && !IsTooSimilarToRecentReply(reply, recentAssistantReplies))
         {
@@ -2142,8 +2150,8 @@ public class OllamaAiService : IAiService
                 ? $"«{snippet}» — це набір символів, а не відповідь, тому зараховувати тут нічого."
                 : $"\"{snippet}\" is random characters, not an answer, so there's nothing to count.",
             AnswerPrecheckKind.Refusal => isUk
-                ? "Ви не відповіли на питання, тому тут і оцінювати нічого. Це нормально, краще чесно, ніж вигадувати."
-                : "You didn't answer the question, so there's nothing to rate. That's fine, honesty beats making things up.",
+                ? "Ви сказали, що не знаєте, тому балів за цю відповідь немає. Це нормально: краще чесно, ніж вигадувати."
+                : "You said you don't know, so this answer gets no points. That's fine: honesty beats making things up.",
             AnswerPrecheckKind.CasualOrJunk => isUk
                 ? $"«{snippet}» не стосується питання, тому я цю відповідь не зарахував."
                 : $"\"{snippet}\" isn't about the question, so I didn't count it.",

@@ -214,6 +214,27 @@ public static class InterviewHarness
         "серйозно?", "seriously", "really?"
     ];
 
+    /// <summary>
+    /// Untrue things said about an «I don't know» answer: that the candidate forgot (unless they said so)
+    /// and that the answer can't be scored (it is scored 0).
+    /// </summary>
+    public static List<string> FindRefusalFalseClaims(string? reply, string? answer)
+    {
+        var said = Regex.IsMatch(answer ?? string.Empty, @"забу|не пам|forg|don'?t remember", RegexOptions.IgnoreCase);
+        return FindPhrases(reply, said ? RefusalScoreClaims : [.. RefusalForgotClaims, .. RefusalScoreClaims]);
+    }
+
+    private static readonly IReadOnlyList<string> RefusalForgotClaims =
+        ["забули", "забувся", "забулася", "вилетіло з голови", "you forgot", "forgotten", "slipped your mind"];
+
+    private static readonly IReadOnlyList<string> RefusalScoreClaims =
+    [
+        "не можемо поставити", "не можу поставити", "неможливо поставити", "не можна поставити",
+        "не можемо оцінити", "не можу оцінити", "неможливо оцінити",
+        "can't score", "cannot score", "can't give a score", "cannot give a score", "can't grade", "cannot grade",
+        "can't rate", "cannot rate", "unable to score", "unable to rate"
+    ];
+
     /// <summary>Phrases that call an answer wrong; a reaction to a 60+ answer that is only incomplete must not use them.</summary>
     public static readonly IReadOnlyList<string> WrongClaimPhrases =
     [
