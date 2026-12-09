@@ -214,25 +214,6 @@ set(DEV_DIALOGUE_DEFAULT_SUPABASE_URL "" CACHE STRING "Optional default Supabase
 set(DEV_DIALOGUE_DEFAULT_SUPABASE_ANON_KEY "" CACHE STRING "Optional default Supabase anon key embedded at build time")
 
 set(DEVDIALOGUE_ONLINE_MODE "$<IF:$<CONFIG:Release>,1,0>")
-set(REPO_FEATURES_FILE "${CMAKE_CURRENT_SOURCE_DIR}/../../app-features.json")
-if(EXISTS "${REPO_FEATURES_FILE}")
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${REPO_FEATURES_FILE}")
-    file(READ "${REPO_FEATURES_FILE}" REPO_FEATURES_JSON)
-    string(JSON FEAT_ONLINE ERROR_VARIABLE FEAT_ONLINE_ERR GET "${REPO_FEATURES_JSON}" "onlineMode")
-    if(NOT FEAT_ONLINE_ERR AND FEAT_ONLINE STREQUAL "ON")
-        set(DEVDIALOGUE_ONLINE_MODE 1)
-    elseif(NOT FEAT_ONLINE_ERR AND FEAT_ONLINE STREQUAL "OFF")
-        # Keep Release builds online by default even when repo app-features.json disables onlineMode for local Debug.
-        set(DEVDIALOGUE_ONLINE_MODE "$<IF:$<CONFIG:Release>,1,0>")
-    elseif(FEAT_ONLINE_ERR)
-        string(JSON FEAT_AUTH ERROR_VARIABLE FEAT_AUTH_ERR GET "${REPO_FEATURES_JSON}" "authEnabled")
-        if(NOT FEAT_AUTH_ERR AND FEAT_AUTH STREQUAL "ON")
-            set(DEVDIALOGUE_ONLINE_MODE 1)
-        elseif(NOT FEAT_AUTH_ERR AND FEAT_AUTH STREQUAL "OFF")
-            set(DEVDIALOGUE_ONLINE_MODE "$<IF:$<CONFIG:Release>,1,0>")
-        endif()
-    endif()
-endif()
 
 execute_process(
     COMMAND git -C "${CMAKE_CURRENT_SOURCE_DIR}/../.." rev-parse --short HEAD

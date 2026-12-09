@@ -26,7 +26,9 @@ std::string buildDefaultApiUrl() {
     const std::string val(DEV_DIALOGUE_DEFAULT_API_URL);
     if (!val.empty()) return val;
 #endif
-    return "http://localhost:5238";
+    return defaultOnlineMode()
+        ? "https://dev-dialogue-api.onrender.com"
+        : "http://localhost:5238";
 }
 
 std::string buildDefaultSupabaseUrl() {
@@ -42,7 +44,7 @@ std::string buildDefaultSupabaseAnonKey() {
     const std::string val(DEV_DIALOGUE_DEFAULT_SUPABASE_ANON_KEY);
     if (!val.empty()) return val;
 #endif
-    return "";
+    return "sb_publishable_1CNAG349EAFZ9w3JlryXpw_WSP3JB4D";
 }
 
 void loadJsonConfigFile(
@@ -102,7 +104,6 @@ void loadLocalFeatureOverrides(
     if (appDir.isEmpty()) {
         return;
     }
-    loadJsonConfigFile(QDir(appDir).filePath(QStringLiteral("app-features.json")), apiBaseUrl, supabaseUrl, supabaseAnonKey, onlineMode);
     loadJsonConfigFile(QDir(appDir).filePath(QStringLiteral("config.json")), apiBaseUrl, supabaseUrl, supabaseAnonKey, onlineMode);
 }
 

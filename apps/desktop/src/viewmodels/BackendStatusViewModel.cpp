@@ -2082,37 +2082,7 @@ void BackendStatusViewModel::checkForUpdates(bool silent) {
 }
 
 void BackendStatusViewModel::refreshFeatureFlags() {
-    if (!m_apiClient) {
-        return;
-    }
-    QNetworkRequest req(QUrl(QStringLiteral(
-        "https://raw.githubusercontent.com/iberikofer/dev-dialogue/main/app-features.json")));
-    req.setRawHeader("User-Agent", "DevDialogue-Desktop");
-    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
-
-    QPointer<BackendStatusViewModel> self(this);
-    m_apiClient->executeRawRequest(
-        req, "GET", QByteArray(), 5000,
-        [self](int statusCode, const QByteArray& data, const QString& netErr) {
-            if (!self || !netErr.isEmpty() || statusCode < 200 || statusCode >= 300) {
-                return;
-            }
-            try {
-                const auto j = nlohmann::json::parse(data.constData(), data.constData() + data.size());
-                if (!j.is_object()) {
-                    return;
-                }
-                bool onlineMode = false;
-                if (j.contains("onlineMode") && j["onlineMode"].is_boolean()) {
-                    onlineMode = j["onlineMode"].get<bool>();
-                } else if (j.contains("authEnabled") && j["authEnabled"].is_boolean()) {
-                    onlineMode = j["authEnabled"].get<bool>();
-                }
-                emit self->onlineModeReceived(onlineMode);
-                emit self->featureFlagsReceived(onlineMode, onlineMode, onlineMode);
-            } catch (...) {
-            }
-        });
+    // Online/offline mode is controlled by build-time configuration, config.json, and environment variables.
 }
 
 void BackendStatusViewModel::installUpdate() {
