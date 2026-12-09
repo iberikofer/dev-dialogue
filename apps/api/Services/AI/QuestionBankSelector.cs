@@ -34,34 +34,6 @@ public static class QuestionBankSelector
 {
     private static readonly Dictionary<string, List<SelectedQuestion>> UkrainianFallback = new()
     {
-        ["frontend"] = new()
-        {
-            new(
-                "Поясніть різницю між controlled та uncontrolled компонентами у формах.",
-                "React Components & State",
-                "У controlled компонентах значення зберігається в React state і змінюється через onChange; у uncontrolled значенням керує сам DOM, а доступ отримують через ref."
-            ),
-            new(
-                "Розкажіть про життєвий цикл компонента в React і як хук useEffect співвідноситься з ним?",
-                "React Lifecycle & Hooks",
-                "Життєвий цикл охоплює монтування, оновлення та розмонтування; useEffect виконує побічні ефекти після рендеру, реагує на масив залежностей і повертає функцію очищення (cleanup) при оновленні або розмонтуванні."
-            ),
-            new(
-                "Як працює Virtual DOM і за рахунок чого React оптимізує оновлення інтерфейсу?",
-                "Virtual DOM & Reconciliation",
-                "Virtual DOM — легка копія реального DOM у пам'яті; при зміні стану React будує нове дерево, порівнює його з попереднім (diffing / reconciliation) і оновє в реальному DOM лише змінені вузли."
-            ),
-            new(
-                "Які підходи ви використовуєте для оптимізації рендерингу (useMemo, useCallback, React.memo)?",
-                "React Performance",
-                "React.memo запобігає повторному рендеру компонента при незмінних props; useMemo кешує результат дорогих обчислень; useCallback мемоїзує посилання на функцію для стабільних props або залежностей."
-            ),
-            new(
-                "Поясніть механізм CSS box model та різницю між display: flex та display: grid.",
-                "CSS Layout",
-                "Box model складається з content, padding, border та margin (box-sizing: border-box включає padding і border у width/height). Flexbox — одновимірна модель (рядок або стовпець), Grid — двовимірна (рядки і стовпці одночасно)."
-            )
-        },
         ["backend"] = new()
         {
             new(
@@ -178,34 +150,6 @@ public static class QuestionBankSelector
 
     private static readonly Dictionary<string, List<SelectedQuestion>> EnglishFallback = new()
     {
-        ["frontend"] = new()
-        {
-            new(
-                "Could you explain the difference between client-side rendering (CSR) and server-side rendering (SSR) in Next.js?",
-                "Rendering Strategies",
-                "CSR renders UI in the browser via JS after loading a minimal shell; SSR renders HTML per request on the server, improving initial load time (FCP/LCP) and SEO before hydrating on the client."
-            ),
-            new(
-                "How does the browser event loop work, specifically regarding the microtask and macrotask queues?",
-                "JavaScript Runtime",
-                "The call stack runs synchronous code first; then the event loop drains the entire microtask queue (Promises, queueMicrotask) before picking the next macrotask (setTimeout, I/O, UI events) and rendering."
-            ),
-            new(
-                "How do you approach global state management in modern React applications?",
-                "State Management",
-                "Separate server cache (React Query/SWR) from client UI state; keep state local when possible and use Context, Zustand, or Redux Toolkit only for shared cross-cutting state."
-            ),
-            new(
-                "What strategies do you employ to improve Core Web Vitals (LCP, INP, CLS)?",
-                "Web Performance",
-                "Optimize images/fonts and server response for LCP, break up long JS tasks and minimize re-renders for INP, and reserve explicit dimensions for media/ads to prevent layout shifts (CLS)."
-            ),
-            new(
-                "What is the difference between controlled and uncontrolled components in React forms?",
-                "React Components & State",
-                "Controlled components store value in React state updated via onChange; uncontrolled components keep value in the DOM accessed via ref."
-            )
-        },
         ["backend"] = new()
         {
             new(
@@ -323,6 +267,24 @@ public static class QuestionBankSelector
     public static IReadOnlyList<QuestionBank> BuildDefaultSeedQuestions()
     {
         var list = new List<QuestionBank>();
+
+        // The built-in bank: one row per language, so English interviews also come from the database.
+        foreach (var q in QuestionCatalog.Questions)
+        {
+            foreach (var isUk in new[] { true, false })
+            {
+                list.Add(new QuestionBank
+                {
+                    Direction = q.Direction,
+                    Level = q.Level,
+                    Stage = "hard_skills",
+                    Topic = q.Topic,
+                    QuestionText = q.Question(isUk),
+                    ExpectedAnswer = q.Answer(isUk),
+                    IsActive = true
+                });
+            }
+        }
         // Distribute seeded questions evenly across all supported DB levels: junior, middle, senior.
         string[] levels = ["junior", "junior", "middle", "middle", "senior"];
 
@@ -348,9 +310,6 @@ public static class QuestionBankSelector
         // Ensure every direction has dedicated Senior & Middle questions as well.
         var extraQuestions = new List<(string Direction, string Level, string Topic, string Question, string Expected)>
         {
-            ("frontend", "senior", "Frontend Architecture",
-             "Як ви проєктуєте архітектуру мікрофронтендів або великого SPA з фокусом на продуктивність, кешування та ізоляцію стану?",
-             "Чіткий поділ модулів/доменів, незалежні контракти API, стратегії кешування (stale-while-revalidate, HTTP cache), code-splitting, моніторинг Core Web Vitals та ізоляція збоїв (error boundaries)."),
             ("backend", "senior", "Distributed Systems",
              "Як реалізувати надійну узгодженість даних між кількома сервісами без розподілених транзакцій 2PC?",
              "Використовують Outbox pattern для атомарного запису бізнес-даних і подій в одній БД, ідемпотентні консьюмери, патерн Saga (хореографія або оркестрація) з компенсуючими діями та моніторинг DLQ."),
@@ -382,6 +341,13 @@ public static class QuestionBankSelector
         return list;
     }
 
+    /// <summary>A bank question as the picker sees it; an empty level fits any level.</summary>
+    private sealed record BankItem(string Text, string Topic, string Level, string? Expected);
+
+    /// <summary>
+    /// Picks the next question for an interview. Questions already asked in it never repeat;
+    /// the interview's level comes first while it has questions left.
+    /// </summary>
     public static async Task<SelectedQuestion> PickNextQuestionAsync(
         IServiceScopeFactory? scopeFactory,
         string direction,
@@ -413,40 +379,22 @@ public static class QuestionBankSelector
 
                     // The bank has no language column: tell the language by the script,
                     // so an English interview never gets a Ukrainian question.
-                    var unused = candidates
-                        .Where(q => !string.IsNullOrWhiteSpace(q.QuestionText)
-                            && IsInLanguage(q.QuestionText, isUk)
-                            && !askedAssistantTexts.Any(asked => asked.Contains(q.QuestionText, StringComparison.OrdinalIgnoreCase)))
+                    var pool = candidates
+                        .Where(q => !string.IsNullOrWhiteSpace(q.QuestionText) && IsInLanguage(q.QuestionText, isUk))
+                        .Select(q => new BankItem(q.QuestionText, q.Topic, q.Level, q.ExpectedAnswer))
                         .ToList();
 
-                    if (unused.Count > 0)
+                    var (picked, choices) = Choose(pool, levelKey, topicHint, askedAssistantTexts, preferredSkills, avoidedSkills);
+                    if (picked != null)
                     {
-                        var levelMatched = unused.Where(q => q.Level == levelKey).ToList();
-                        var poolToPickFrom = PreferBySkills(
-                            levelMatched.Count > 0 ? levelMatched : unused,
-                            q => q.Topic + " " + q.QuestionText,
-                            preferredSkills,
-                            avoidedSkills);
-
-                        QuestionBank picked;
-                        if (!string.IsNullOrWhiteSpace(topicHint))
-                        {
-                            picked = poolToPickFrom.FirstOrDefault(q => string.Equals(q.Topic, topicHint, StringComparison.OrdinalIgnoreCase))
-                                ?? poolToPickFrom[Random.Shared.Next(poolToPickFrom.Count)];
-                        }
-                        else
-                        {
-                            picked = poolToPickFrom[Random.Shared.Next(poolToPickFrom.Count)];
-                        }
-
-                        var expected = !string.IsNullOrWhiteSpace(picked.ExpectedAnswer)
-                            ? picked.ExpectedAnswer!
-                            : ResolveDefaultExpectedAnswer(picked.QuestionText, picked.Topic, isUk);
+                        var expected = !string.IsNullOrWhiteSpace(picked.Expected)
+                            ? picked.Expected!
+                            : ResolveDefaultExpectedAnswer(picked.Text, picked.Topic, isUk);
 
                         var provider = db.Database.ProviderName ?? "Unknown";
-                        DebugTraceLog.Add("DB Question Pick", $"[{provider}] {directionKey}/{levelKey}: picked '{picked.Topic}' ({poolToPickFrom.Count} unused of {candidates.Count} DB rows)");
+                        DebugTraceLog.Add("DB Question Pick", $"[{provider}] {directionKey}/{levelKey}: picked '{picked.Topic}' ({picked.Level}) from {choices} choices of {candidates.Count} DB rows");
 
-                        return new SelectedQuestion(picked.QuestionText, picked.Topic, expected);
+                        return new SelectedQuestion(picked.Text, picked.Topic, expected);
                     }
                 }
             }
@@ -456,19 +404,50 @@ public static class QuestionBankSelector
             }
         }
 
-        var pool = GetFallbackPool(directionKey, isUk);
-        var unusedPool = PreferBySkills(
-            pool.Where(q => !askedAssistantTexts.Any(asked => asked.Contains(q.QuestionText, StringComparison.OrdinalIgnoreCase))).ToList(),
-            q => q.Topic + " " + q.QuestionText,
-            preferredSkills,
-            avoidedSkills);
-
-        var chosen = unusedPool.Count > 0
-            ? unusedPool[Random.Shared.Next(unusedPool.Count)]
-            : pool[Math.Abs(fallbackIndex) % pool.Count];
+        var fallback = GetFallbackPool(directionKey, isUk);
+        var (chosen, _) = Choose(fallback, levelKey, topicHint, askedAssistantTexts, preferredSkills, avoidedSkills);
+        chosen ??= fallback[Math.Abs(fallbackIndex) % fallback.Count];
 
         DebugTraceLog.Add("Fallback Question Pick", $"{directionKey}/{levelKey}: picked '{chosen.Topic}' from fallback pool");
-        return chosen;
+        return new SelectedQuestion(chosen.Text, chosen.Topic, chosen.Expected ?? ResolveDefaultExpectedAnswer(chosen.Text, chosen.Topic, isUk));
+    }
+
+    /// <summary>
+    /// Narrows the pool step by step and keeps a step only when it leaves something to pick from:
+    /// not asked in this interview (always), then the level, then the candidate's skills.
+    /// Returns null when everything was asked.
+    /// </summary>
+    private static (BankItem? Picked, int Choices) Choose(
+        List<BankItem> pool,
+        string levelKey,
+        string? topicHint,
+        IReadOnlyCollection<string> askedInThisInterview,
+        IReadOnlyCollection<string>? preferredSkills,
+        IReadOnlyCollection<string>? avoidedSkills)
+    {
+        static bool AskedIn(IReadOnlyCollection<string>? texts, string question)
+            => texts != null && texts.Any(t => t.Contains(question, StringComparison.OrdinalIgnoreCase));
+
+        var unused = pool.Where(q => !AskedIn(askedInThisInterview, q.Text)).ToList();
+        if (unused.Count == 0)
+        {
+            return (null, 0);
+        }
+
+        static List<BankItem> Narrow(List<BankItem> items, Func<BankItem, bool> keep)
+        {
+            var narrowed = items.Where(keep).ToList();
+            return narrowed.Count > 0 ? narrowed : items;
+        }
+
+        var choices = Narrow(unused, q => q.Level.Length == 0 || string.Equals(q.Level, levelKey, StringComparison.OrdinalIgnoreCase));
+        choices = PreferBySkills(choices, q => q.Topic + " " + q.Text, preferredSkills, avoidedSkills);
+
+        var picked = (!string.IsNullOrWhiteSpace(topicHint)
+                ? choices.FirstOrDefault(q => string.Equals(q.Topic, topicHint, StringComparison.OrdinalIgnoreCase))
+                : null)
+            ?? choices[Random.Shared.Next(choices.Count)];
+        return (picked, choices.Count);
     }
 
     public static async Task<SelectedQuestion?> FindReferenceForAskedQuestionAsync(
@@ -518,9 +497,11 @@ public static class QuestionBankSelector
             }
         }
 
-        var pool = GetFallbackPool(directionKey, isUk);
-        return pool.FirstOrDefault(q =>
-            lastAssistantMessage.Contains(q.QuestionText, StringComparison.OrdinalIgnoreCase));
+        var match2 = GetFallbackPool(directionKey, isUk).FirstOrDefault(q =>
+            lastAssistantMessage.Contains(q.Text, StringComparison.OrdinalIgnoreCase));
+        return match2 == null
+            ? null
+            : new SelectedQuestion(match2.Text, match2.Topic, match2.Expected ?? ResolveDefaultExpectedAnswer(match2.Text, match2.Topic, isUk));
     }
 
     /// <summary>True when the text is written in the interview language (Cyrillic for "uk", Latin otherwise).</summary>
@@ -555,18 +536,32 @@ public static class QuestionBankSelector
         return preferred.Count > 0 ? preferred : result;
     }
 
-    private static List<SelectedQuestion> GetFallbackPool(string directionKey, bool isUk)
+    private static List<BankItem> GetFallbackPool(string directionKey, bool isUk)
     {
+        if (QuestionCatalog.Covers(directionKey))
+        {
+            return QuestionCatalog.Questions
+                .Where(q => string.Equals(q.Direction, directionKey, StringComparison.OrdinalIgnoreCase))
+                .Select(q => new BankItem(q.Question(isUk), q.Topic, q.Level, q.Answer(isUk)))
+                .ToList();
+        }
         var dict = isUk ? UkrainianFallback : EnglishFallback;
         if (!dict.TryGetValue(directionKey, out var list) || list.Count == 0)
         {
             list = dict["backend"];
         }
-        return list;
+        return list.Select(q => new BankItem(q.QuestionText, q.Topic, "", q.ExpectedAnswer)).ToList();
     }
 
     private static string ResolveDefaultExpectedAnswer(string questionText, string topic, bool isUk)
     {
+        var catalogMatch = QuestionCatalog.Questions.FirstOrDefault(q =>
+            string.Equals(q.Question(isUk), questionText, StringComparison.OrdinalIgnoreCase));
+        if (catalogMatch != null)
+        {
+            return catalogMatch.Answer(isUk);
+        }
+
         var all = (isUk ? UkrainianFallback : EnglishFallback).Values.SelectMany(v => v);
         var match = all.FirstOrDefault(q =>
             string.Equals(q.Topic, topic, StringComparison.OrdinalIgnoreCase)

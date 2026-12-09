@@ -909,7 +909,8 @@ public class InterviewFlowTests
                    + ",\"visual_context\":" + CameraContextJson + "}";
         var reply = await host.Call<SendMessageResponseDto>(c => c.SendMessage(start.InterviewId, FromJson<SendMessageDto>(body)));
         Assert.False(string.IsNullOrWhiteSpace(reply.Message));
-        await host.Answer(start.InterviewId, "Хук useEffect запускає ефект після рендеру, а очищення прибирає підписки.");
+        var question = reply.Message.Split("\n\n").Last();
+        await host.Answer(start.InterviewId, await host.ReferenceFor(question));
 
         var result = await host.Complete(start.InterviewId);
         Assert.NotEmpty(result.Feedback.QuestionScores);
