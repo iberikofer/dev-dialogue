@@ -223,6 +223,17 @@ AppPage {
             mono: true
             text: chatVM.currentLevel.charAt(0).toUpperCase() + chatVM.currentLevel.slice(1)
             fontSize: Typography.tiny
+        },
+        // Demo mode never runs silently: without a model the replies are templates, and the candidate should know.
+        Badge {
+            visible: backendVM.aiProvider === "Mock" || chatVM.isLocalSession
+            tone: "amber"
+            text: chatVM.sessionLanguage === "uk" ? "Демо-режим" : "Demo mode"
+            fontSize: Typography.tiny
+            fontWeight: Typography.semibold
+            Accessible.name: chatVM.sessionLanguage === "uk"
+                ? "Демо-режим: відповіді без моделі, за шаблонами"
+                : "Demo mode: replies without a model, from templates"
         }
     ]
 
