@@ -130,10 +130,12 @@ AppPage {
     }
 
     // -------------------------------------------------------------- Content
+    // At most 1080 px wide and centred, so a wide window has equal space on both sides.
     ColumnLayout {
         visible: page.ready
         Layout.fillWidth: true
         Layout.maximumWidth: 1080
+        Layout.alignment: Qt.AlignHCenter
         spacing: 18
 
         // 1. Minimalistic Hero Overview Card
