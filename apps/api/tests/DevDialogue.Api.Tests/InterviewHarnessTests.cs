@@ -679,4 +679,16 @@ public class InterviewHarnessTests
     [InlineData("Hi there, I'm Vladyslav.", "")]
     public void DropOwnGreeting_LeavesOnlyTheRequest(string reply, string expected)
         => Assert.Equal(expected, InterviewHarness.DropOwnGreeting(reply));
+
+    [Theory]
+    [InlineData("frontend", true, false, "фронтенд")]
+    [InlineData("frontend", true, true, "фронтенді")]
+    [InlineData("backend", true, true, "бекенді")]
+    [InlineData("qa", true, true, "QA")]
+    [InlineData("devops", true, false, "DevOps")]
+    [InlineData("pm", true, false, "PM")]
+    [InlineData("frontend", false, false, "frontend")]
+    [InlineData("qa", false, false, "QA")]
+    public void DirectionName_IsWhatPeopleSay(string direction, bool isUk, bool inside, string expected)
+        => Assert.Equal(expected, InterviewHarness.DirectionName(direction, isUk, inside));
 }

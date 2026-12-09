@@ -102,7 +102,7 @@ public class OllamaAiService : IAiService
 
         var systemPrompt = _prompts.Text("greeting", $"{lang} system", ("greeting", greeting));
         var userPrompt = _prompts.Text("greeting", $"{lang} user",
-            ("direction", dir.ToUpperInvariant()), ("level", level), ("stack", domainExamplesUk));
+            ("direction", InterviewHarness.DirectionName(dir, isUk)), ("level", level), ("stack", domainExamplesUk));
 
         var (reply, _) = await GenerateReplyAsync(systemPrompt, userPrompt, isUk, cancellationToken, numPredict: 180, temperature: 0.35);
         reply = InterviewHarness.DropOwnGreeting(reply);
@@ -115,8 +115,8 @@ public class OllamaAiService : IAiService
         }
 
         return greeting + " " + (isUk
-            ? $"Розкажіть коротко про себе: який у вас досвід, на яку посаду в {dir.ToUpperInvariant()} ви йдете і з якими технологіями працюєте?"
-            : $"Tell me briefly about yourself: your experience, the {dir.ToUpperInvariant()} role you're aiming for and the tech you work with?");
+            ? $"Розкажіть коротко про себе: який у вас досвід, на яку посаду у {InterviewHarness.DirectionName(dir, true, inside: true)} ви йдете і з якими технологіями працюєте?"
+            : $"Tell me briefly about yourself: your experience, the {InterviewHarness.DirectionName(dir, false)} role you're aiming for and the tech you work with?");
     }
 
     /// <summary>First messages of the latest interviews in this language, oldest first; empty when the database can't say.</summary>
@@ -2409,7 +2409,7 @@ public class OllamaAiService : IAiService
         }
 
         var userPrompt = _prompts.Text("report-summary", $"{lang} user",
-            ("direction", interview.Direction.ToUpperInvariant()), ("level", interview.Level),
+            ("direction", InterviewHarness.DirectionName(interview.Direction, isUk)), ("level", interview.Level),
             ("avg_score", avgScore), ("avg_seconds", avgResponseSec), ("pacing", timingAnalysis), ("turns", sb));
 
         var (reply, _) = await GenerateReplyAsync(systemPrompt, userPrompt, isUk, cancellationToken, numPredict: 220, temperature: 0.3, maxSentences: 4, field: "summary");
@@ -2426,14 +2426,14 @@ public class OllamaAiService : IAiService
         {
             return avgScore switch
             {
-                >= 80 => $"Сильна співбесіда за напрямком {interview.Direction.ToUpperInvariant()} ({interview.Level}) — середній бал {avgScore}/100 при середньому темпі {avgResponseSec}с на запитання. Ви впевнено володієте ключовою теорією та аргументацією.",
+                >= 80 => $"Сильна співбесіда у {InterviewHarness.DirectionName(interview.Direction, true, inside: true)} ({interview.Level}) — середній бал {avgScore}/100 при середньому темпі {avgResponseSec}с на запитання. Ви впевнено володієте ключовою теорією та аргументацією.",
                 >= 50 => $"Непоганий базовий результат ({avgScore}/100 за {scores.Count} запитань, середній час {avgResponseSec}с). Є розуміння основ, але частину важливих деталей варто доопрацювати.",
-                >= 20 => $"Результат нижче очікуваного для {interview.Direction.ToUpperInvariant()} ({interview.Level}) — {avgScore}/100 (середній час {avgResponseSec}с). Потрібно системно повторити прогалини за наведеними темами нижче.",
+                >= 20 => $"Результат нижче очікуваного у {InterviewHarness.DirectionName(interview.Direction, true, inside: true)} ({interview.Level}) — {avgScore}/100 (середній час {avgResponseSec}с). Потрібно системно повторити прогалини за наведеними темами нижче.",
                 _ => $"Ця сесія показала критичну прогалину в підготовці ({avgScore}/100 за {scores.Count} запитань, середній час {avgResponseSec}с) — більшість відповідей не містили технічної суті. Рекомендую почати з базових тем у списку нижче."
             };
         }
 
-        return $"Completed {scores.Count} questions in {interview.Direction.ToUpperInvariant()} ({interview.Level}) with an average score of {avgScore}/100 and {avgResponseSec}s average response time.";
+        return $"Completed {scores.Count} questions in {InterviewHarness.DirectionName(interview.Direction, false)} ({interview.Level}) with an average score of {avgScore}/100 and {avgResponseSec}s average response time.";
     }
 
     private static string BuildTimingAnalysis(List<QuestionScoreDto> scores, int avgSec, bool isUk)

@@ -4,7 +4,7 @@
 Правил стилю (style.md) тут нема.
 
 Змінні user-промпту:
-- {direction} — напрям великими літерами (BACKEND, FRONTEND…);
+- {direction} — напрям, як його кажуть люди (фронтенд, бекенд, QA, DevOps, PM; en: frontend, backend…);
 - {level} — junior, middle або senior;
 - {stack} — приклади технологій за напрямом (тільки uk; список у коді).
 

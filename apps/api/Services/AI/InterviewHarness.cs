@@ -615,6 +615,34 @@ public static class InterviewHarness
     /// The greeting for a new interview: one that none of <paramref name="earlierFirstMessages"/> (the latest interviews,
     /// oldest first) started with; once all are used, any but the last one used.
     /// </summary>
+    /// <summary>
+    /// The direction as people say it: «фронтенд», «QA»; with <paramref name="inside"/> the Ukrainian
+    /// form after «у» («у фронтенді»). The code keys (frontend, qa) are never shown in capitals.
+    /// </summary>
+    public static string DirectionName(string direction, bool isUk, bool inside = false)
+    {
+        var key = direction.Trim().ToLowerInvariant();
+        if (!isUk)
+        {
+            return key switch
+            {
+                "qa" => "QA",
+                "devops" => "DevOps",
+                "pm" => "PM",
+                _ => key
+            };
+        }
+        return key switch
+        {
+            "frontend" => inside ? "фронтенді" : "фронтенд",
+            "backend" => inside ? "бекенді" : "бекенд",
+            "qa" => "QA",
+            "devops" => "DevOps",
+            "pm" => "PM",
+            _ => key
+        };
+    }
+
     public static string PickGreeting(IReadOnlyList<string> greetings, IReadOnlyList<string> earlierFirstMessages, Random random)
     {
         var used = earlierFirstMessages.Select(m => GreetingOf(m, greetings)).OfType<string>().ToList();

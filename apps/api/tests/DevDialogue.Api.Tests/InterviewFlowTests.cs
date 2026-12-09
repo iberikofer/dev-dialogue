@@ -918,6 +918,22 @@ public class InterviewFlowTests
         Assert.DoesNotContain("камер", result.Feedback.Summary, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Theory]
+    [InlineData("frontend", "uk", "у фронтенді")]
+    [InlineData("qa", "uk", "у QA")]
+    [InlineData("backend", "en", "the backend role")]
+    public async Task Greeting_NamesTheDirectionInPlainWords(string direction, string language, string expected)
+    {
+        using var host = new InterviewTestHost(mock: true);
+        var start = await host.Start(direction, "junior", language);
+
+        Assert.Contains(expected, start.FirstQuestion);
+        if (direction != "qa")
+        {
+            Assert.DoesNotContain(direction.ToUpperInvariant(), start.FirstQuestion);
+        }
+    }
+
     [Fact]
     public async Task ClarityCriterion_HasOneNameInTheAnswerAndTheReport()
     {
