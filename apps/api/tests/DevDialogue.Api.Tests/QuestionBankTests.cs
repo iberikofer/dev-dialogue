@@ -41,6 +41,32 @@ public class QuestionBankTests
         }
     }
 
+    [Theory]
+    [InlineData("uk")]
+    [InlineData("en")]
+    public async Task ThreeInterviewsInARow_ForOneUser_DoNotRepeatQuestions(string language)
+    {
+        using var host = new InterviewTestHost(technicalQuestions: 5);
+        var asked = new List<string>();
+        for (var i = 0; i < 3; i++)
+        {
+            asked.AddRange(await RunInterview(host, "junior", language));
+        }
+
+        Assert.Equal(15, asked.Count);
+        Assert.Equal(asked.Count, asked.Distinct().Count());
+    }
+
+    [Fact]
+    public async Task OneInterview_CoversDifferentTopics()
+    {
+        using var host = new InterviewTestHost(technicalQuestions: 5);
+        var asked = await RunInterview(host, "middle", "uk");
+
+        var topics = asked.Select(q => QuestionCatalog.Questions.Single(c => c.UkQuestion == q).Topic).ToList();
+        Assert.Equal(topics.Count, topics.Distinct().Count());
+    }
+
     [Fact]
     public async Task JuniorAndSenior_GetQuestionsOfTheirOwnLevel()
     {
@@ -51,6 +77,21 @@ public class QuestionBankTests
         Assert.All(junior, q => Assert.Equal("junior", QuestionCatalog.Questions.Single(c => c.UkQuestion == q).Level));
         Assert.All(senior, q => Assert.Equal("senior", QuestionCatalog.Questions.Single(c => c.UkQuestion == q).Level));
         Assert.Empty(junior.Intersect(senior));
+    }
+
+    [Fact]
+    public async Task WhenTheLevelIsUsedUp_RecentQuestionsComeBackRatherThanNone()
+    {
+        // 4 interviews x 5 questions > 15 junior questions: the fourth still gets junior questions.
+        using var host = new InterviewTestHost(technicalQuestions: 5);
+        for (var i = 0; i < 3; i++)
+        {
+            await RunInterview(host, "junior", "uk");
+        }
+        var fourth = await RunInterview(host, "junior", "uk");
+
+        Assert.Equal(5, fourth.Count);
+        Assert.All(fourth, q => Assert.Equal("junior", QuestionCatalog.Questions.Single(c => c.UkQuestion == q).Level));
     }
 
     /// <summary>Runs one interview through all its questions and returns the questions asked.</summary>

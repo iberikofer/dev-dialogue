@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
+using System.Text.Json;
 using DevDialogue.Api.Data;
+using DevDialogue.Api.Models.Dtos;
 using DevDialogue.Api.Models.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -345,8 +347,9 @@ public static class QuestionBankSelector
     private sealed record BankItem(string Text, string Topic, string Level, string? Expected);
 
     /// <summary>
-    /// Picks the next question for an interview. Questions already asked in it never repeat;
-    /// the interview's level comes first while it has questions left.
+    /// Picks the next question for an interview. Questions already asked in it never repeat. Then, while
+    /// there is a choice: the interview's level first, questions this user did not get in recent interviews
+    /// (<paramref name="recentlyAsked"/>), and a topic not covered yet in this interview.
     /// </summary>
     public static async Task<SelectedQuestion> PickNextQuestionAsync(
         IServiceScopeFactory? scopeFactory,
@@ -358,7 +361,8 @@ public static class QuestionBankSelector
         int fallbackIndex,
         CancellationToken cancellationToken = default,
         IReadOnlyCollection<string>? preferredSkills = null,
-        IReadOnlyCollection<string>? avoidedSkills = null)
+        IReadOnlyCollection<string>? avoidedSkills = null,
+        IReadOnlyCollection<string>? recentlyAsked = null)
     {
         var directionKey = direction.ToLowerInvariant();
         var levelKey = level.ToLowerInvariant();
@@ -384,7 +388,7 @@ public static class QuestionBankSelector
                         .Select(q => new BankItem(q.QuestionText, q.Topic, q.Level, q.ExpectedAnswer))
                         .ToList();
 
-                    var (picked, choices) = Choose(pool, levelKey, topicHint, askedAssistantTexts, preferredSkills, avoidedSkills);
+                    var (picked, choices) = Choose(pool, levelKey, topicHint, askedAssistantTexts, recentlyAsked, preferredSkills, avoidedSkills);
                     if (picked != null)
                     {
                         var expected = !string.IsNullOrWhiteSpace(picked.Expected)
@@ -405,7 +409,7 @@ public static class QuestionBankSelector
         }
 
         var fallback = GetFallbackPool(directionKey, isUk);
-        var (chosen, _) = Choose(fallback, levelKey, topicHint, askedAssistantTexts, preferredSkills, avoidedSkills);
+        var (chosen, _) = Choose(fallback, levelKey, topicHint, askedAssistantTexts, recentlyAsked, preferredSkills, avoidedSkills);
         chosen ??= fallback[Math.Abs(fallbackIndex) % fallback.Count];
 
         DebugTraceLog.Add("Fallback Question Pick", $"{directionKey}/{levelKey}: picked '{chosen.Topic}' from fallback pool");
@@ -414,14 +418,15 @@ public static class QuestionBankSelector
 
     /// <summary>
     /// Narrows the pool step by step and keeps a step only when it leaves something to pick from:
-    /// not asked in this interview (always), then the level, then the candidate's skills.
-    /// Returns null when everything was asked.
+    /// not asked in this interview (always), then the level, then not asked in recent interviews,
+    /// then a new topic, then the candidate's skills. Returns null when everything was asked.
     /// </summary>
     private static (BankItem? Picked, int Choices) Choose(
         List<BankItem> pool,
         string levelKey,
         string? topicHint,
         IReadOnlyCollection<string> askedInThisInterview,
+        IReadOnlyCollection<string>? recentlyAsked,
         IReadOnlyCollection<string>? preferredSkills,
         IReadOnlyCollection<string>? avoidedSkills)
     {
@@ -434,6 +439,11 @@ public static class QuestionBankSelector
             return (null, 0);
         }
 
+        var askedTopics = pool
+            .Where(q => AskedIn(askedInThisInterview, q.Text))
+            .Select(q => q.Topic)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
         static List<BankItem> Narrow(List<BankItem> items, Func<BankItem, bool> keep)
         {
             var narrowed = items.Where(keep).ToList();
@@ -441,6 +451,8 @@ public static class QuestionBankSelector
         }
 
         var choices = Narrow(unused, q => q.Level.Length == 0 || string.Equals(q.Level, levelKey, StringComparison.OrdinalIgnoreCase));
+        choices = Narrow(choices, q => !AskedIn(recentlyAsked, q.Text));
+        choices = Narrow(choices, q => !askedTopics.Contains(q.Topic));
         choices = PreferBySkills(choices, q => q.Topic + " " + q.Text, preferredSkills, avoidedSkills);
 
         var picked = (!string.IsNullOrWhiteSpace(topicHint)
@@ -448,6 +460,49 @@ public static class QuestionBankSelector
                 : null)
             ?? choices[Random.Shared.Next(choices.Count)];
         return (picked, choices.Count);
+    }
+
+    /// <summary>
+    /// What the interviewer said in this user's last few interviews of the same direction,
+    /// so their questions are not repeated while the bank still has others.
+    /// </summary>
+    public static async Task<List<string>> RecentlyAskedAsync(
+        IServiceScopeFactory? scopeFactory,
+        Interview interview,
+        int interviews = 3,
+        CancellationToken cancellationToken = default)
+    {
+        if (scopeFactory == null)
+        {
+            return [];
+        }
+        try
+        {
+            using var scope = scopeFactory.CreateScope();
+            var db = scope.ServiceProvider.GetService<AppDbContext>();
+            if (db == null)
+            {
+                return [];
+            }
+            var transcripts = await db.Interviews
+                .AsNoTracking()
+                .Where(i => i.UserId == interview.UserId && i.Id != interview.Id && i.Direction == interview.Direction)
+                .OrderByDescending(i => i.CreatedAt)
+                .Take(interviews)
+                .Select(i => i.Transcript)
+                .ToListAsync(cancellationToken);
+
+            return transcripts
+                .SelectMany(t => JsonSerializer.Deserialize<List<InterviewMessageDto>>(t) ?? [])
+                .Where(m => m.Role == "assistant" && !string.IsNullOrWhiteSpace(m.Content))
+                .Select(m => m.Content)
+                .ToList();
+        }
+        catch (Exception ex)
+        {
+            DebugTraceLog.Add("DB Question Error", ex.Message);
+            return [];
+        }
     }
 
     public static async Task<SelectedQuestion?> FindReferenceForAskedQuestionAsync(

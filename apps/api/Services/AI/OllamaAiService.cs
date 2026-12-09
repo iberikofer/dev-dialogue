@@ -696,6 +696,7 @@ public class OllamaAiService : IAiService
             .Where(m => m.Role == "assistant")
             .Select(m => m.Content)
             .ToList();
+        var recentlyAsked = await QuestionBankSelector.RecentlyAskedAsync(_scopeFactory, interview, cancellationToken: cancellationToken);
 
         var picked = await QuestionBankSelector.PickNextQuestionAsync(
             _scopeFactory,
@@ -707,7 +708,8 @@ public class OllamaAiService : IAiService
             InterviewHarness.ReadProgress(transcript).QuestionsAsked,
             cancellationToken,
             preferredSkills,
-            avoidedSkills);
+            avoidedSkills,
+            recentlyAsked);
 
         DebugTraceLog.Add("Harness", $"Next question: level={level}, adaptive={adaptive}, topic='{picked.Topic}'");
         return picked;
