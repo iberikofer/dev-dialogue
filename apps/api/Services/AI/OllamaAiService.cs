@@ -138,7 +138,7 @@ public class OllamaAiService : IAiService
             InterviewHarness.Actions.NextQuestion when progress.AwaitingFollowUp && progress.QuestionsAnswered < totalQuestions
                 => await HandleNextQuestionAsync(interview, transcript, cancellationToken),
             "answer" when answerOpen
-                => await HandleEvaluateAnswerAsync(interview, transcript, isUk, progress, totalQuestions, visualContext, cancellationToken),
+                => await HandleEvaluateAnswerAsync(interview, transcript, isUk, progress, totalQuestions, cancellationToken),
             _ => NoReplyOutcome(progress, totalQuestions)
         };
     }
@@ -161,7 +161,6 @@ public class OllamaAiService : IAiService
         bool isUk,
         InterviewHarness.Progress progress,
         int totalQuestions,
-        VisualContextDto? visualContext,
         CancellationToken cancellationToken)
     {
         var lastUserAnswer = transcript.LastOrDefault(m => m.Role == "user")?.Content ?? string.Empty;
@@ -207,12 +206,6 @@ public class OllamaAiService : IAiService
                 retryAttempt: retryAttempt,
                 recentAssistantReplies: recentRetryReplies);
             reaction = precheckReply;
-            if (visualContext is { CameraActive: true, IncludeInScore: true } && !visualContext.PersonPresent)
-            {
-                reaction += isUk
-                    ? " І ще: камера увімкнена, але вас зараз не видно в кадрі."
-                    : " Also, your camera is on, but you are not visible in the frame.";
-            }
             reaction = EnsureRetryPromptSuffix(reaction, isUk);
             emotion = precheckEmotion;
             sequence = explicitActions.Count > 0 ? explicitActions : [ToClipName(emotion)];
@@ -240,7 +233,6 @@ public class OllamaAiService : IAiService
                 interview.Direction,
                 interview.Level,
                 lastUserAnswer,
-                visualContext,
                 isUk,
                 cancellationToken);
             var firstQuestion = await PickNextTechnicalQuestionAsync(interview, transcript, cancellationToken);
@@ -261,16 +253,10 @@ public class OllamaAiService : IAiService
 
         if (precheck != AnswerPrecheckKind.None)
         {
-            evaluation = BuildCriteriaResult(0, 0, 0, 0, isUk, precheck.ToString().ToLowerInvariant(), visualContext);
+            evaluation = BuildCriteriaResult(0, 0, 0, 0, isUk, precheck.ToString().ToLowerInvariant());
             reaction = isSpamOrGibberish
                 ? InterviewHarness.NotCountedReply(isUk)
                 : await GeneratePrecheckReactionAsync(precheck, questionText, lastUserAnswer, isUk, cancellationToken, scored: true);
-            if (visualContext is { CameraActive: true, IncludeInScore: true } && !visualContext.PersonPresent)
-            {
-                reaction += isUk
-                    ? " І ще: камера увімкнена, але вас зараз не видно в кадрі."
-                    : " Also, your camera is on, but you are not visible in the frame.";
-            }
             emotion = precheck switch
             {
                 AnswerPrecheckKind.Refusal => "sad",
@@ -290,7 +276,6 @@ public class OllamaAiService : IAiService
                 interview.Level,
                 isUk,
                 adaptive,
-                visualContext,
                 cancellationToken);
 
             var (evalReaction, evalSuggestedEmotion) = await GenerateEvaluationReactionStyledAsync(
@@ -298,7 +283,6 @@ public class OllamaAiService : IAiService
                 expectedAnswer,
                 lastUserAnswer,
                 evaluation,
-                visualContext,
                 isUk,
                 adaptive,
                 cancellationToken,
@@ -594,19 +578,13 @@ public class OllamaAiService : IAiService
             return null;
         }
 
-        var withCamera = criteria.ContainsKey("visual");
-        var list = new List<CriterionScoreDto>
+        return new List<CriterionScoreDto>
         {
-            new(isUk ? "Точність" : "Accuracy", criteria.GetValueOrDefault("accuracy"), withCamera ? 0.38 : WeightAccuracy),
-            new(isUk ? "Повнота" : "Completeness", criteria.GetValueOrDefault("completeness"), withCamera ? 0.22 : WeightCompleteness),
-            new(isUk ? "Термінологія" : "Terminology", criteria.GetValueOrDefault("terminology"), withCamera ? 0.13 : WeightTerminology),
-            new(isUk ? "Структура" : "Clarity", criteria.GetValueOrDefault("clarity"), withCamera ? 0.12 : WeightClarity)
+            new(isUk ? "Точність" : "Accuracy", criteria.GetValueOrDefault("accuracy"), WeightAccuracy),
+            new(isUk ? "Повнота" : "Completeness", criteria.GetValueOrDefault("completeness"), WeightCompleteness),
+            new(isUk ? "Термінологія" : "Terminology", criteria.GetValueOrDefault("terminology"), WeightTerminology),
+            new(isUk ? "Структура" : "Clarity", criteria.GetValueOrDefault("clarity"), WeightClarity)
         };
-        if (withCamera)
-        {
-            list.Add(new(isUk ? "Камера та невербаліка" : "Camera & Demeanor", criteria.GetValueOrDefault("visual"), 0.15));
-        }
-        return list;
     }
 
     private async Task<AiTurnOutcome> HandleNextQuestionAsync(
@@ -739,7 +717,6 @@ public class OllamaAiService : IAiService
         string level,
         bool isUk,
         bool adaptive,
-        VisualContextDto? visualContext,
         CancellationToken cancellationToken)
     {
         var heuristic = ComputeKeywordFallbackCriteria(expectedAnswer, userAnswer);
@@ -768,7 +745,7 @@ public class OllamaAiService : IAiService
             var verdict = ExtractJsonString(json, "verdict")?.ToLowerInvariant() ?? string.Empty;
             if (verdict is "nonsense" or "refusal")
             {
-                return BuildCriteriaResult(0, 0, 0, 0, isUk, verdict, visualContext);
+                return BuildCriteriaResult(0, 0, 0, 0, isUk, verdict);
             }
 
             // Guard against 2B model leaving secondary criteria at 0 when accuracy is positive
@@ -790,12 +767,12 @@ public class OllamaAiService : IAiService
 
             var calibrated = InterviewHarness.Calibrate(verdict, new(acc, comp, term, clar), levelNorm, userAnswer);
             return BuildCriteriaResult(calibrated.Accuracy, calibrated.Completeness, calibrated.Terminology, calibrated.Clarity,
-                isUk, string.IsNullOrWhiteSpace(verdict) ? "evaluated" : verdict, visualContext);
+                isUk, string.IsNullOrWhiteSpace(verdict) ? "evaluated" : verdict);
         }
 
         var fbVerdict = heuristic.acc == 0 && heuristic.comp == 0 ? "nonsense" : (heuristic.acc >= 75 ? "solid" : "partial");
         var fbScores = InterviewHarness.Calibrate(fbVerdict, new(heuristic.acc, heuristic.comp, heuristic.term, heuristic.clar), levelNorm, userAnswer);
-        return BuildCriteriaResult(fbScores.Accuracy, fbScores.Completeness, fbScores.Terminology, fbScores.Clarity, isUk, fbVerdict, visualContext);
+        return BuildCriteriaResult(fbScores.Accuracy, fbScores.Completeness, fbScores.Terminology, fbScores.Clarity, isUk, fbVerdict);
     }
 
     private async Task<(string Text, string? Emotion)> GenerateEvaluationReactionStyledAsync(
@@ -803,7 +780,6 @@ public class OllamaAiService : IAiService
         string expectedAnswer,
         string userAnswer,
         CriteriaEvaluationResult evaluation,
-        VisualContextDto? visualContext,
         bool isUk,
         bool adaptive,
         CancellationToken cancellationToken,
@@ -819,23 +795,16 @@ public class OllamaAiService : IAiService
                 var (refText, refEmo) = await GeneratePrecheckReactionStyledAsync(
                     AnswerPrecheckKind.Refusal, questionText, userAnswer, isUk, cancellationToken,
                     explainMode: false, retryAttempt: retryAttempt, recentAssistantReplies: recentAssistantReplies, scored: true);
-                return (AppendCameraFeedbackIfActive(refText, visualContext, isUk), refEmo);
+                return (refText, refEmo);
             }
 
             var (nonText, nonEmo) = await GenerateNonsenseExplainCommentStyledAsync(
                 questionText, userAnswer, evaluation.TotalScore, isUk, cancellationToken,
                 retryMode: evaluation.Verdict == "nonsense", retryAttempt: retryAttempt, recentAssistantReplies: recentAssistantReplies);
-            return (AppendCameraFeedbackIfActive(nonText, visualContext, isUk), nonEmo);
+            return (nonText, nonEmo);
         }
 
         var lang = Lang(isUk);
-        var camContextPrompt = string.Empty;
-        if (visualContext is { CameraActive: true, IncludeInScore: true })
-        {
-            camContextPrompt = "\n" + _prompts.Text("reaction", $"{lang} camera",
-                ("presence", visualContext.PersonPresent ? $"{visualContext.PresenceScore}%" : _prompts.Text("reaction", $"{lang} camera not in frame")),
-                ("lighting", visualContext.LightingScore), ("posture", visualContext.PostureScore), ("emotion", visualContext.Emotion));
-        }
 
         var confirmations = _prompts.Text("reaction", $"{lang} confirmations")
             .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
@@ -858,7 +827,7 @@ public class OllamaAiService : IAiService
 
         var userPrompt = _prompts.Text("reaction", $"{lang} user",
             ("question", questionText), ("reference", expectedAnswer), ("answer", userAnswer),
-            ("impression", DescribeScoreBand(evaluation.TotalScore, isUk)), ("camera", camContextPrompt));
+            ("impression", DescribeScoreBand(evaluation.TotalScore, isUk)));
 
         var (reply, _) = await GenerateReplyAsync(systemPrompt, userPrompt, isUk, cancellationToken, numPredict: 250, temperature: 0.3);
 
@@ -898,50 +867,19 @@ public class OllamaAiService : IAiService
 
         if (!string.IsNullOrWhiteSpace(reply) && !echoedUser)
         {
-            return (AppendCameraFeedbackIfActive(InterviewHarness.StripVerdicts(reply), visualContext, isUk), null);
+            return (InterviewHarness.StripVerdicts(reply), null);
         }
 
         DebugTraceLog.Add("AI Reaction", echoedUser ? $"echoes the answer -> template: \"{TruncateSnippet(reply, 80)}\"" : "empty reply -> template");
         // No words from the reference or the answer: glued together they read as nonsense.
         var neutral = InterviewHarness.NeutralReaction(isUk, earlierReactions ?? []);
-        return (AppendCameraFeedbackIfActive(neutral, visualContext, isUk), null);
-    }
-
-    private static string AppendCameraFeedbackIfActive(string text, VisualContextDto? vc, bool isUk)
-    {
-        if (vc is not { CameraActive: true, IncludeInScore: true })
-        {
-            return text;
-        }
-
-        var low = text.ToLowerInvariant();
-        if (low.Contains("камер") || low.Contains("кадр") || low.Contains("освітл") || low.Contains("camera") || low.Contains("frame"))
-        {
-            return text;
-        }
-
-        if (!vc.PersonPresent || vc.PresenceScore < 28)
-        {
-            return text + (isUk
-                ? " І ще: камера увімкнена, але вас зараз не видно в кадрі."
-                : " Also, your camera is on, but you aren't visible in the frame.");
-        }
-
-        if (vc.LightingScore < 45)
-        {
-            return text + (isUk
-                ? " І світла на обличчі замало, варто додати лампу спереду."
-                : " Also, there's too little light on your face; a lamp in front would help.");
-        }
-
-        return text;
+        return (neutral, null);
     }
 
     private async Task<string> GenerateIntroReactionAsync(
         string direction,
         string level,
         string userAnswer,
-        VisualContextDto? visualContext,
         bool isUk,
         CancellationToken cancellationToken)
     {
@@ -954,13 +892,13 @@ public class OllamaAiService : IAiService
             && !Regex.IsMatch(reply, @"[«»""“”]|(?:^|\s)'")
             && InterviewHarness.FindPhrases(reply, InterviewHarness.VerdictPhrases).Count == 0)
         {
-            return AppendCameraFeedbackIfActive(reply, visualContext, isUk);
+            return reply;
         }
 
         var fallback = isUk
             ? "Зрозумів, дякую. Тоді перейдемо до технічних питань."
             : "Got it, thanks. Let's move on to the technical questions.";
-        return AppendCameraFeedbackIfActive(fallback, visualContext, isUk);
+        return fallback;
     }
 
     private async Task<string> GeneratePrecheckReactionAsync(
@@ -1131,8 +1069,7 @@ public class OllamaAiService : IAiService
         int term,
         int clar,
         bool isUk,
-        string verdict = "evaluated",
-        VisualContextDto? visualContext = null)
+        string verdict = "evaluated")
     {
         acc = Math.Clamp(acc, 0, 100);
         comp = Math.Clamp(comp, 0, 100);
@@ -1150,17 +1087,14 @@ public class OllamaAiService : IAiService
             techWeighted = Math.Min(techWeighted, acc == 0 && comp == 0 && term == 0 ? 0 : 15);
         }
 
-        var useCamera = visualContext is { CameraActive: true, IncludeInScore: true };
-        int camScore = 0;
-        if (useCamera)
+        var total = Math.Clamp(techWeighted, 0, 100);
+        var breakdown = new List<CriterionScoreDto>
         {
-            camScore = (!visualContext!.PersonPresent || visualContext.PresenceScore < 28)
-                ? Math.Clamp(Math.Min(visualContext.VisualScore, 18), 0, 18)
-                : Math.Clamp(visualContext.VisualScore, 0, 100);
-        }
-
-        int total;
-        List<CriterionScoreDto> breakdown;
+            new(isUk ? "Точність" : "Accuracy", acc, WeightAccuracy),
+            new(isUk ? "Повнота" : "Completeness", comp, WeightCompleteness),
+            new(isUk ? "Термінологія" : "Terminology", term, WeightTerminology),
+            new(isUk ? "Структура" : "Clarity", clar, WeightClarity)
+        };
         var map = new Dictionary<string, int>
         {
             ["accuracy"] = acc,
@@ -1168,53 +1102,6 @@ public class OllamaAiService : IAiService
             ["terminology"] = term,
             ["clarity"] = clar
         };
-
-        if (useCamera)
-        {
-            const double wAcc = 0.38;
-            const double wComp = 0.22;
-            const double wTerm = 0.13;
-            const double wClar = 0.12;
-            const double wCam = 0.15;
-
-            var combined = (int)Math.Round(
-                acc * wAcc +
-                comp * wComp +
-                term * wTerm +
-                clar * wClar +
-                camScore * wCam);
-
-            if (acc < 20)
-            {
-                combined = Math.Min(combined, acc == 0 && comp == 0 && term == 0 ? (int)Math.Round(camScore * 0.10) : 18);
-            }
-
-            total = Math.Clamp(combined, 0, 100);
-            breakdown = new List<CriterionScoreDto>
-            {
-                new(isUk ? "Точність" : "Accuracy", acc, wAcc),
-                new(isUk ? "Повнота" : "Completeness", comp, wComp),
-                new(isUk ? "Термінологія" : "Terminology", term, wTerm),
-                new(isUk ? "Структура" : "Clarity", clar, wClar),
-                new(isUk ? "Камера та невербаліка" : "Camera & Demeanor", camScore, wCam)
-            };
-
-            map["visual"] = camScore;
-            map["presence"] = Math.Clamp(visualContext!.PresenceScore, 0, 100);
-            map["lighting"] = Math.Clamp(visualContext.LightingScore, 0, 100);
-            map["emotion_score"] = Math.Clamp(visualContext.EmotionScore, 0, 100);
-        }
-        else
-        {
-            total = Math.Clamp(techWeighted, 0, 100);
-            breakdown = new List<CriterionScoreDto>
-            {
-                new(isUk ? "Точність" : "Accuracy", acc, WeightAccuracy),
-                new(isUk ? "Повнота" : "Completeness", comp, WeightCompleteness),
-                new(isUk ? "Термінологія" : "Terminology", term, WeightTerminology),
-                new(isUk ? "Структура" : "Clarity", clar, WeightClarity)
-            };
-        }
 
         map["total"] = total;
         return new CriteriaEvaluationResult(total, breakdown, map, verdict);

@@ -396,12 +396,8 @@ public class InterviewsController : ControllerBase
         var transcript = JsonSerializer.Deserialize<List<InterviewMessageDto>>(interview.Transcript)
                          ?? new List<InterviewMessageDto>();
 
+        // The score comes from the answers only: the camera is not part of the interview.
         var feedback = await _aiService.GenerateFeedbackAsync(interview, transcript);
-        var resolvedVisual = request?.VisualAssessment ?? _visualAggregator.GetAggregate(interview.Id.ToString());
-        if (resolvedVisual is not null && resolvedVisual.SamplesAnalyzed > 0)
-        {
-            feedback = EnrichFeedbackWithVisual(feedback, resolvedVisual, interview.Language);
-        }
 
         // A session with no answered technical question has nothing to score:
         // it is kept as abandoned so it does not pull the statistics down.
@@ -415,82 +411,6 @@ public class InterviewsController : ControllerBase
         await _context.SaveChangesAsync();
 
         return Ok(new CompleteInterviewResponseDto(feedback.Score, feedback));
-    }
-
-    private static InterviewFeedbackDto EnrichFeedbackWithVisual(
-        InterviewFeedbackDto feedback,
-        VisualCriteriaDto visual,
-        string language)
-    {
-        var isUk = string.Equals(language, "uk", StringComparison.OrdinalIgnoreCase);
-        var strengths = new List<string>(feedback.Strengths);
-        var weaknesses = new List<string>(feedback.Weaknesses);
-
-        if (visual.PresenceScore < 45)
-        {
-            weaknesses.Add(isUk
-                ? $"Низька присутність у кадрі під час співбесіди ({visual.PresenceScore}/100) — кандидата часто не було видно перед камерою."
-                : $"Low camera presence during the interview ({visual.PresenceScore}/100) — frequently absent from the frame.");
-        }
-        else if (visual.PresenceScore >= 80 && visual.PostureScore >= 75)
-        {
-            strengths.Add(isUk
-                ? $"Стабільна присутність у кадрі ({visual.PresenceScore}/100), хороша постава та зоровий контакт ({visual.PostureScore}/100)."
-                : $"Consistent camera presence ({visual.PresenceScore}/100), good posture and eye contact ({visual.PostureScore}/100).");
-        }
-
-        if (visual.LightingScore < 50)
-        {
-            weaknesses.Add(isUk
-                ? $"Слабке або нерівномірне освітлення на камері ({visual.LightingScore}/100) — варто додати фронтальне світло."
-                : $"Weak or uneven camera lighting ({visual.LightingScore}/100) — consider adding front lighting.");
-        }
-        else if (visual.LightingScore >= 80 && visual.AppearanceScore >= 78)
-        {
-            strengths.Add(isUk
-                ? $"Якісне освітлення ({visual.LightingScore}/100) та охайний професійний вигляд у кадрі ({visual.AppearanceScore}/100)."
-                : $"Clear lighting ({visual.LightingScore}/100) and neat professional presentation ({visual.AppearanceScore}/100).");
-        }
-
-        if (visual.EmotionScore >= 78 && visual.PresenceScore >= 60)
-        {
-            strengths.Add(isUk
-                ? $"Впевнена міміка та спокійний емоційний стан упродовж розмови ({visual.EmotionScore}/100, стан: {visual.DominantEmotion})."
-                : $"Composed facial expression and steady demeanor throughout the session ({visual.EmotionScore}/100, state: {visual.DominantEmotion}).");
-        }
-        else if (visual.EmotionScore < 45 && visual.PresenceScore >= 45)
-        {
-            weaknesses.Add(isUk
-                ? $"Помітна скутість або відволікання погляду в кадрі ({visual.EmotionScore}/100)."
-                : $"Noticeable tension or gaze distraction on camera ({visual.EmotionScore}/100).");
-        }
-
-        // If camera scoring is enabled and individual questions didn't all have per-turn visual criteria yet,
-        // factor the session visual score (15%) into the final score.
-        var anyTurnHadVisual = feedback.QuestionScores.Any(q => q.Criteria != null && q.Criteria.ContainsKey("visual"));
-        var finalScore = feedback.Score;
-        if (visual.IncludedInScore && !anyTurnHadVisual && feedback.QuestionScores.Count > 0)
-        {
-            finalScore = Math.Clamp((int)Math.Round(feedback.Score * 0.85 + visual.OverallScore * 0.15), 0, 100);
-        }
-
-        var visualSummaryNote = isUk
-            ? $" Візуальна оцінка по камері: {visual.OverallScore}/100 (присутність {visual.PresenceScore}%, світло {visual.LightingScore}%, емоції {visual.EmotionScore}%, постава {visual.PostureScore}%)."
-            : $" Camera presentation score: {visual.OverallScore}/100 (presence {visual.PresenceScore}%, lighting {visual.LightingScore}%, emotion {visual.EmotionScore}%, posture {visual.PostureScore}%).";
-
-        var mergedSummary = feedback.Summary.Contains("Візуальна оцінка", StringComparison.OrdinalIgnoreCase)
-                            || feedback.Summary.Contains("Camera presentation", StringComparison.OrdinalIgnoreCase)
-            ? feedback.Summary
-            : feedback.Summary.TrimEnd() + visualSummaryNote;
-
-        return feedback with
-        {
-            Score = finalScore,
-            Summary = mergedSummary,
-            Strengths = strengths,
-            Weaknesses = weaknesses,
-            VisualAssessment = visual
-        };
     }
 
     [HttpGet("stats")]

@@ -1,4 +1,5 @@
 using DevDialogue.Api.Services.AI;
+using DevDialogue.Api.Models.Dtos;
 using DevDialogue.Api.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -518,6 +519,75 @@ public class InterviewFlowTests
         var detail = await host.Detail(id);
         Assert.Equal("completed", detail.Status);
         Assert.Equal(5, detail.Feedback!.QuestionScores.Count);
+    }
+
+    // What an older desktop client sends: a poor camera picture with every answer and at the end.
+    private const string CameraContextJson =
+        """{"camera_active":true,"include_in_score":true,"person_present":false,"visual_score":5,"presence_score":0,"hands_score":5,"lighting_score":10,"appearance_score":10,"posture_score":5,"emotion_score":5,"emotion":"absent"}""";
+    private const string CameraAssessmentJson =
+        """{"visual_assessment":{"overall_score":5,"presence_score":0,"hands_score":5,"lighting_score":10,"appearance_score":10,"posture_score":5,"emotion_score":5,"dominant_emotion":"absent","included_in_score":true,"samples_analyzed":40}}""";
+
+    private static readonly System.Text.Json.JsonSerializerOptions WebJson = new(System.Text.Json.JsonSerializerDefaults.Web);
+
+    /// <summary>Sends a request body the way ASP.NET reads it, so fields the API does not know are dropped.</summary>
+    private static T FromJson<T>(string json) => System.Text.Json.JsonSerializer.Deserialize<T>(json, WebJson)!;
+
+    private static async Task<(Guid Id, List<int?> Scores, List<List<CriterionScoreDto>?> Breakdowns)> RunSessionWithCamera(
+        InterviewTestHost host, bool sendCamera)
+    {
+        var start = await host.Start();
+        async Task<SendMessageResponseDto> Send(string content, string? action = null)
+        {
+            var body = System.Text.Json.JsonSerializer.Serialize(new { content, action });
+            if (sendCamera)
+            {
+                body = body.TrimEnd('}') + ",\"visual_context\":" + CameraContextJson + "}";
+            }
+            return await host.Call<SendMessageResponseDto>(c => c.SendMessage(start.InterviewId, FromJson<SendMessageDto>(body)));
+        }
+
+        var question = (await Send(Intro)).Message.Split("\n\n").Last();
+        var scores = new List<int?>();
+        var breakdowns = new List<List<CriterionScoreDto>?>();
+        for (var i = 0; i < 5; i++)
+        {
+            var evaluation = await Send(await host.ReferenceFor(question));
+            scores.Add(evaluation.LastScore);
+            breakdowns.Add(evaluation.CriteriaBreakdown);
+            if (i < 4)
+            {
+                question = (await Send("next_question", "next_question")).Message;
+            }
+        }
+        return (start.InterviewId, scores, breakdowns);
+    }
+
+    [Fact]
+    public async Task Score_ComesFromAnswersOnly_EvenWhenTheClientSendsCameraData()
+    {
+        using var plain = new InterviewTestHost();
+        plain.Ollama.EvaluationScore = 88;
+        var withoutCamera = await RunSessionWithCamera(plain, sendCamera: false);
+        var plainResult = await plain.Complete(withoutCamera.Id);
+
+        using var camera = new InterviewTestHost();
+        camera.Ollama.EvaluationScore = 88;
+        var withCamera = await RunSessionWithCamera(camera, sendCamera: true);
+        var cameraResult = await camera.Call<CompleteInterviewResponseDto>(
+            c => c.CompleteInterview(withCamera.Id, FromJson<CompleteInterviewRequestDto>(CameraAssessmentJson)));
+
+        Assert.Equal(withoutCamera.Scores, withCamera.Scores);
+        Assert.All(withCamera.Breakdowns, b => Assert.Equal(4, b!.Count));
+        Assert.Equal(plainResult.Score, cameraResult.Score);
+        Assert.Equal((int)Math.Round(cameraResult.Feedback.QuestionScores.Average(q => q.Score)), cameraResult.Score);
+        Assert.All(cameraResult.Feedback.QuestionScores, q => Assert.False(q.Criteria?.ContainsKey("visual") ?? false));
+        // Questions are picked at random, so the texts differ; none of them may talk about the camera.
+        var texts = string.Join(" ", new[] { cameraResult.Feedback.Summary }
+            .Concat(cameraResult.Feedback.Strengths)
+            .Concat(cameraResult.Feedback.Weaknesses)
+            .Concat(cameraResult.Feedback.QuestionScores.Select(q => q.Comment)));
+        Assert.DoesNotContain("камер", texts, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("кадр", texts, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
