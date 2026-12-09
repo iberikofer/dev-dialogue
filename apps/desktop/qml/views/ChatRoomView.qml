@@ -65,12 +65,24 @@ AppPage {
     }
 
     function syncAvatarViewport() {
-        if (!avatarAllowed || !active_ || deviceSettings.open || avatarSlot.width <= 10 || avatarSlot.height <= 10) {
+        if (!avatarAllowed || !active_ || deviceSettings.open || menuCoversAvatar()
+                || avatarSlot.width <= 10 || avatarSlot.height <= 10) {
             avatarHost.setViewport(0, 0, 0, 0, false)
             return
         }
         const pt = avatarSlot.mapToItem(null, 0, 0)
         avatarHost.setViewport(pt.x, pt.y, avatarSlot.width, avatarSlot.height, true)
+    }
+
+    // The avatar is a native window drawn above QML, so it would hide the «⋮» menu where they overlap.
+    function menuCoversAvatar() {
+        if (!moreMenu.visible) {
+            return false
+        }
+        const m = moreBtn.mapToItem(null, moreMenu.x, moreMenu.y)
+        const a = avatarSlot.mapToItem(null, 0, 0)
+        return m.x < a.x + avatarSlot.width && m.x + moreMenu.width > a.x
+            && m.y < a.y + avatarSlot.height && m.y + moreMenu.height > a.y
     }
 
     // The microphone service reports a status code; the text follows the interface language.
@@ -991,7 +1003,7 @@ AppPage {
                 }
             }
 
-            // Zoom Bottom Toolbar (Mute / Stop / VOL / Sound Mode + Sound Cycler / Devices / Open Chat)
+            // Zoom Bottom Toolbar (Mute / Stop / VOL / Sound Mode + Sound Cycler / voice status / Mic / Devices / ⋮ / Open Chat)
             Rectangle {
                 id: toolbar
                 Layout.fillWidth: true
@@ -1002,16 +1014,25 @@ AppPage {
                 border.width: 1
                 border.color: Theme.borderGlass
 
-                // When the labels do not fit (narrow window, chat open) the volume label and
-                // percent hide and Devices / Chat keep only their icons, so no button is cut off.
-                // labelsWidth is what those labels take; it tells when they fit again.
+                // A narrow window (or the chat open) first moves the rare controls (volume, sounds,
+                // the sound picker) into the «⋮» menu, then leaves Devices / Chat with only their icons,
+                // so no button is cut off. rareWidth and labelsWidth are what those take when shown;
+                // adding them back gives the full width, which tells when they fit again.
+                property bool rareInMenu: false
                 property bool compact: false
-                readonly property real labelsWidth: volumeLabel.implicitWidth + 32 + 2 * toolbarRow.spacing
-                    + devicesLabel.advanceWidth + chatLabel.advanceWidth + 2 * devicesBtn.spacing + 8
+                readonly property real statusRoom: 140
+                readonly property real rareWidth: volumeLabel.implicitWidth + volumeSlider.Layout.preferredWidth + 32
+                    + beepToggleBtn.implicitWidth + 4 * toolbarRow.spacing
+                    + (chatVM.avatarOutputMode === "sound" ? soundCycleBtn.implicitWidth + toolbarRow.spacing : 0)
+                readonly property real labelsWidth: devicesLabel.advanceWidth + chatLabel.advanceWidth + 2 * devicesBtn.spacing + 8
                 function fit() {
-                    compact = toolbarRow.implicitWidth + 24 + (compact ? labelsWidth : 0) > width
+                    const full = toolbarRow.implicitWidth + 24 + statusRoom
+                        + (rareInMenu ? rareWidth : 0) + (compact ? labelsWidth : 0)
+                    rareInMenu = full > width
+                    compact = full - rareWidth > width
                 }
                 onWidthChanged: fit()
+                onRareWidthChanged: fit()
                 onLabelsWidthChanged: fit()
 
                 TextMetrics {
@@ -1025,6 +1046,20 @@ AppPage {
                     id: chatLabel
                     font: devicesLabel.font
                     text: chatToggleBtn.label
+                }
+                // The mic button keeps the width of its longest label, so the panel does not
+                // jump (or push controls into «⋮») when the label changes while recording.
+                TextMetrics {
+                    id: micLabelIdle
+                    font: devicesLabel.font
+                    text: chatVM.sessionLanguage === "uk" ? "Утримуйте · Голос" : qsTr("Hold · Mic")
+                }
+                TextMetrics {
+                    id: micLabelRecording
+                    font: devicesLabel.font
+                    text: settingsVM.micMode === "toggle"
+                        ? (chatVM.sessionLanguage === "uk" ? "Стоп & Надіслати" : qsTr("Stop & Send"))
+                        : (chatVM.sessionLanguage === "uk" ? "Говоріть… (відпустіть)" : qsTr("Speaking… (Release)"))
                 }
 
                 RowLayout {
@@ -1057,7 +1092,7 @@ AppPage {
 
                     MonoText {
                         id: volumeLabel
-                        visible: !toolbar.compact
+                        visible: !toolbar.rareInMenu
                         text: I18n.t("ГУЧН.", "VOL")
                         color: Theme.textMuted
                         font.pixelSize: Typography.micro
@@ -1065,6 +1100,7 @@ AppPage {
 
                     Slider {
                         id: volumeSlider
+                        visible: !toolbar.rareInMenu
                         Layout.preferredWidth: 96
                         Layout.maximumWidth: 140
                         from: 0.0
@@ -1103,7 +1139,7 @@ AppPage {
                     }
 
                     MonoText {
-                        visible: !toolbar.compact
+                        visible: !toolbar.rareInMenu
                         Layout.preferredWidth: 32
                         text: Math.round(chatVM.avatarVolume * 100) + "%"
                         color: Theme.zinc300
@@ -1112,6 +1148,7 @@ AppPage {
 
                     TactileButton {
                         id: beepToggleBtn
+                        visible: !toolbar.rareInMenu
                         variant: chatVM.avatarOutputMode === "sound" ? "primary" : "secondary"
                         text: chatVM.avatarOutputMode === "sound"
                             ? (chatVM.sessionLanguage === "uk" ? "Звук ✓" : qsTr("Sounds ✓"))
@@ -1131,7 +1168,7 @@ AppPage {
 
                     TactileButton {
                         id: soundCycleBtn
-                        visible: chatVM.avatarOutputMode === "sound"
+                        visible: chatVM.avatarOutputMode === "sound" && !toolbar.rareInMenu
                         variant: "soft"
                         text: page.activeSoundShortName()
                         fontSize: Typography.micro
@@ -1223,6 +1260,8 @@ AppPage {
                         leftPadding: 12
                         rightPadding: 12
                         implicitHeight: 34
+                        Layout.preferredWidth: Math.ceil(Math.max(micLabelIdle.advanceWidth, micLabelRecording.advanceWidth))
+                            + iconSize + spacing + leftPadding + rightPadding + 4
                         down: toolbarMicHold.pressed
                         enabled: !chatVM.isBusy && !chatVM.isCompleting && !micService.transcribing
 
@@ -1279,6 +1318,132 @@ AppPage {
                             text: chatVM.sessionLanguage === "uk"
                                 ? "Вибір мікрофона та дозволи"
                                 : qsTr("Select microphone and permissions")
+                        }
+                    }
+
+                    // «⋮»: the mic mute, and the rare controls when the panel has no room for them.
+                    TactileButton {
+                        id: moreBtn
+                        variant: moreMenu.visible ? "soft" : "secondary"
+                        iconLeft: "ellipsis-vertical"
+                        iconSize: 16
+                        implicitWidth: 34
+                        implicitHeight: 34
+                        leftPadding: 0
+                        rightPadding: 0
+                        Accessible.name: chatVM.sessionLanguage === "uk" ? "Ще" : "More"
+                        onClicked: moreMenu.visible ? moreMenu.close() : moreMenu.open()
+                        AppToolTip {
+                            visible: moreBtn.hovered && !moreMenu.visible
+                            text: chatVM.sessionLanguage === "uk" ? "Мікрофон, гучність і звуки" : "Mic, volume and sounds"
+                        }
+
+                        Popup {
+                            id: moreMenu
+                            readonly property bool uk: chatVM.sessionLanguage === "uk"
+                            width: 250
+                            x: moreBtn.width - width
+                            y: -height - 8
+                            padding: 10
+                            onVisibleChanged: Qt.callLater(page.syncAvatarViewport)
+                            background: Rectangle {
+                                radius: Theme.radiusMd
+                                color: Theme.zinc900
+                                border.width: 1
+                                border.color: Theme.zinc700
+                            }
+
+                            contentItem: ColumnLayout {
+                                spacing: 6
+
+                                TactileButton {
+                                    Layout.fillWidth: true
+                                    variant: micService.muted ? "danger" : "ghost"
+                                    iconLeft: micService.muted ? "mic-off" : "mic"
+                                    iconSize: 15
+                                    text: micService.muted
+                                        ? (moreMenu.uk ? "Увімкнути мікрофон (%1)" : "Unmute mic (%1)").arg(settingsVM.micMuteShortcut)
+                                        : (moreMenu.uk ? "Вимкнути мікрофон (%1)" : "Mute mic (%1)").arg(settingsVM.micMuteShortcut)
+                                    fontSize: Typography.xs
+                                    implicitHeight: 34
+                                    onClicked: micService.toggleMuted()
+                                }
+
+                                RowLayout {
+                                    visible: toolbar.rareInMenu
+                                    Layout.fillWidth: true
+                                    Layout.leftMargin: 6
+                                    Layout.rightMargin: 6
+                                    spacing: 8
+                                    MonoText {
+                                        text: I18n.t("ГУЧН.", "VOL")
+                                        color: Theme.textMuted
+                                        font.pixelSize: Typography.micro
+                                    }
+                                    Slider {
+                                        id: menuVolume
+                                        Layout.fillWidth: true
+                                        from: 0.0
+                                        to: 1.0
+                                        stepSize: 0.05
+                                        value: chatVM.avatarVolume
+                                        opacity: chatVM.avatarMuted ? 0.45 : 1.0
+                                        onMoved: chatVM.setAvatarVolume(value)
+                                        background: Rectangle {
+                                            x: menuVolume.leftPadding
+                                            y: menuVolume.topPadding + menuVolume.availableHeight / 2 - height / 2
+                                            width: menuVolume.availableWidth
+                                            height: 5
+                                            radius: 3
+                                            color: Theme.zinc800
+                                            Rectangle {
+                                                width: menuVolume.visualPosition * parent.width
+                                                height: parent.height
+                                                radius: 3
+                                                color: chatVM.avatarMuted ? Theme.zinc500 : Theme.blue500
+                                            }
+                                        }
+                                        handle: Rectangle {
+                                            x: menuVolume.leftPadding + menuVolume.visualPosition * (menuVolume.availableWidth - width)
+                                            y: menuVolume.topPadding + menuVolume.availableHeight / 2 - height / 2
+                                            width: 14
+                                            height: 14
+                                            radius: 7
+                                            color: menuVolume.pressed ? Theme.blue400 : Theme.zinc100
+                                            border.width: 1
+                                            border.color: Theme.blue500
+                                        }
+                                    }
+                                    MonoText {
+                                        Layout.preferredWidth: 32
+                                        text: Math.round(chatVM.avatarVolume * 100) + "%"
+                                        color: Theme.zinc300
+                                        font.pixelSize: Typography.micro
+                                    }
+                                }
+
+                                TactileButton {
+                                    visible: toolbar.rareInMenu
+                                    Layout.fillWidth: true
+                                    variant: chatVM.avatarOutputMode === "sound" ? "primary" : "ghost"
+                                    text: chatVM.avatarOutputMode === "sound"
+                                        ? (moreMenu.uk ? "Звуки замість мови ✓" : "Sounds instead of speech ✓")
+                                        : (moreMenu.uk ? "Звуки замість мови" : "Sounds instead of speech")
+                                    fontSize: Typography.xs
+                                    implicitHeight: 34
+                                    onClicked: chatVM.toggleAvatarOutputMode()
+                                }
+
+                                TactileButton {
+                                    visible: toolbar.rareInMenu && chatVM.avatarOutputMode === "sound"
+                                    Layout.fillWidth: true
+                                    variant: "soft"
+                                    text: (moreMenu.uk ? "Звук: " : "Sound: ") + page.activeSoundShortName()
+                                    fontSize: Typography.xs
+                                    implicitHeight: 32
+                                    onClicked: chatVM.cycleAvatarSoundEffect()
+                                }
+                            }
                         }
                     }
 
