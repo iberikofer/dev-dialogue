@@ -48,6 +48,9 @@ class ChatViewModel : public QObject, public support::BackendAware {
     Q_PROPERTY(QVariantList lastCriteria READ lastCriteria NOTIFY progressChanged)
     // A hint about the last voice input: nothing heard, not recognised, not a command.
     Q_PROPERTY(QString voiceNotice READ voiceNotice NOTIFY voiceNoticeChanged)
+    // Subtitles under the avatar: the last line of the conversation, with code blocks replaced by a note.
+    Q_PROPERTY(QString subtitleText READ subtitleText NOTIFY messagesChanged)
+    Q_PROPERTY(bool subtitleFromCandidate READ subtitleFromCandidate NOTIFY messagesChanged)
 
     // 3D Avatar state & controls (interview room + Debug wardrobe/voice panel).
     Q_PROPERTY(QString avatarEmotion READ avatarEmotion NOTIFY avatarEmotionChanged)
@@ -82,6 +85,8 @@ public:
     // «завершити»), or empty when it is not a command.
     static QString voiceCommand(const QString& text);
     QString voiceNotice() const { return m_voiceNotice; }
+    QString subtitleText() const;
+    bool subtitleFromCandidate() const;
 
     QString interviewId() const { return m_interviewId; }
     QString currentDirection() const { return m_direction; }

@@ -182,11 +182,14 @@ AppPage {
         }
         function onTranscriptionReady(text) {
             chatVM.stopAvatarSpeech()
-            page.chatOpen = true
             // Fillers and noise are not sent; after a score only a command runs an action.
+            // A sent answer shows in the subtitles, so the chat opens only for text left in the input or a notice.
             const forInput = chatVM.handleVoiceInput(text)
             if (forInput.length > 0) {
+                page.chatOpen = true
                 input.text = forInput
+            } else if (chatVM.voiceNotice !== "") {
+                page.chatOpen = true
             }
         }
         function onNoSpeechDetected() {
@@ -847,6 +850,52 @@ AppPage {
                                         : (avatarHost.available ? I18n.t("Завантажуємо 3D-аватар...", "Loading 3D Avatar...") : I18n.t("Підключаємо 3D-рушій...", "Connecting 3D Engine..."))
                                     color: Theme.textMuted
                                     font.pixelSize: Typography.xs
+                                }
+                            }
+                        }
+
+                        // Subtitles: the interviewer's current line, or what speech recognition heard from the candidate.
+                        // The avatar is a native window over avatarSlot, so they sit right under it, never over the face.
+                        // Hidden while the chat is open: the same text is there.
+                        Rectangle {
+                            id: subtitles
+                            readonly property bool uk: chatVM.sessionLanguage === "uk"
+                            Layout.fillWidth: true
+                            visible: !page.chatOpen && chatVM.subtitleText !== ""
+                            implicitHeight: subtitleCol.implicitHeight + 16
+                            radius: Theme.radiusMd
+                            color: Theme.alpha("#000000", 0.6)
+                            border.width: 1
+                            border.color: Theme.borderFaint
+
+                            ColumnLayout {
+                                id: subtitleCol
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.verticalCenter: parent.verticalCenter
+                                anchors.leftMargin: 14
+                                anchors.rightMargin: 14
+                                spacing: 2
+
+                                AppText {
+                                    id: subtitleLine
+                                    Layout.fillWidth: true
+                                    text: (chatVM.subtitleFromCandidate ? (subtitles.uk ? "Ви: " : "You: ") : "") + chatVM.subtitleText
+                                    color: chatVM.subtitleFromCandidate ? Theme.blue200 : Theme.zinc100
+                                    font.pixelSize: Typography.sm
+                                    lineHeight: Typography.leadingRelaxed
+                                    horizontalAlignment: Text.AlignHCenter
+                                    wrapMode: Text.WordWrap
+                                    maximumLineCount: 3
+                                    elide: Text.ElideRight
+                                }
+                                AppText {
+                                    Layout.fillWidth: true
+                                    visible: subtitleLine.truncated
+                                    text: subtitles.uk ? "Повністю — у чаті" : "Full text in the chat"
+                                    color: Theme.zinc400
+                                    font.pixelSize: Typography.tiny
+                                    horizontalAlignment: Text.AlignHCenter
                                 }
                             }
                         }

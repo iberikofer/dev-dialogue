@@ -374,6 +374,29 @@ void ChatViewModel::resetSession(const QString& interviewId, const QString& dire
     m_clock.start();
 }
 
+QString ChatViewModel::subtitleText() const {
+    const int last = m_messages.rowCount() - 1;
+    if (last < 0) {
+        return {};
+    }
+    QString text = m_messages.data(m_messages.index(last), MessageListModel::ContentRole).toString();
+    // Code can't be read out loud or in one line: the subtitle points to the chat instead.
+    static const QRegularExpression codeBlock(QStringLiteral("```[\\s\\S]*?(?:```|$)"));
+    const QString codeNote = m_language == QLatin1String("uk")
+        ? QString::fromUtf8(" [приклад коду в чаті] ")
+        : QStringLiteral(" [code example in the chat] ");
+    text.replace(codeBlock, codeNote);
+    text.remove(QLatin1Char('*'));
+    static const QRegularExpression spaces(QStringLiteral("\\s+"));
+    return text.replace(spaces, QStringLiteral(" ")).trimmed();
+}
+
+bool ChatViewModel::subtitleFromCandidate() const {
+    const int last = m_messages.rowCount() - 1;
+    return last >= 0
+        && m_messages.data(m_messages.index(last), MessageListModel::RoleRole).toString() == RoleUser;
+}
+
 void ChatViewModel::appendMessage(const QString& role, const QString& content) {
     m_messages.append(role, content);
     emit messagesChanged();

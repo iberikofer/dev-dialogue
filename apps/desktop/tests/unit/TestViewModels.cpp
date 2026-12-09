@@ -380,6 +380,29 @@ TEST_F(ViewModelTest, ChatSendsTheAnswerAndAppendsTheInterviewersReply) {
     EXPECT_FALSE(sentBody.contains("voice"));
 }
 
+TEST_F(ViewModelTest, SubtitlesShowTheLastLineWithoutCode_AndMarkTheCandidatesOne) {
+    serve([](const Request&) {
+        models::SendMessageResponse reply;
+        reply.message = "Ось приклад:\n\n```js\nuseEffect(() => {}, []);\n```\n\nТут масив порожній.";
+        return jsonResponse(200, reply);
+    });
+
+    NavigationViewModel navigation;
+    ChatViewModel chat(interviewService, &navigation);
+    EXPECT_TRUE(chat.subtitleText().isEmpty());
+    chat.beginSession("interview-42", "frontend", "junior", "uk", "Що таке useEffect?", false);
+    EXPECT_EQ(chat.subtitleText().toStdString(), "Що таке useEffect?");
+    EXPECT_FALSE(chat.subtitleFromCandidate());
+
+    chat.sendAnswer(QString::fromUtf8("Ефект після рендеру."), true);
+    EXPECT_TRUE(chat.subtitleFromCandidate());
+    EXPECT_EQ(chat.subtitleText().toStdString(), "Ефект після рендеру.");
+    ASSERT_TRUE(waitUntil([&]() { return !chat.isBusy(); }));
+
+    EXPECT_FALSE(chat.subtitleFromCandidate());
+    EXPECT_EQ(chat.subtitleText().toStdString(), "Ось приклад: [приклад коду в чаті] Тут масив порожній.");
+}
+
 TEST_F(ViewModelTest, DictatedAnswerIsSentWithTheVoiceMark) {
     nlohmann::json sentBody;
     serve([&sentBody](const Request& request) {
