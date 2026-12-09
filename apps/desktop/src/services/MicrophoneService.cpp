@@ -1,4 +1,5 @@
 #include "services/MicrophoneService.hpp"
+#include "services/MicConsent.hpp"
 
 #include <QDesktopServices>
 #include <QJsonDocument>
@@ -30,18 +31,13 @@ namespace {
 
 bool readWindowsMicConsent() {
 #ifdef Q_OS_WIN
-    const QSettings hkcu(
-        QStringLiteral("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\microphone"),
-        QSettings::NativeFormat);
-    if (hkcu.value(QStringLiteral("Value"), QStringLiteral("Allow")).toString()
-            .compare(QStringLiteral("Deny"), Qt::CaseInsensitive) == 0) {
-        return false;
-    }
-    const QSettings hklm(
-        QStringLiteral("HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\microphone"),
-        QSettings::NativeFormat);
-    return hklm.value(QStringLiteral("Value"), QStringLiteral("Allow")).toString()
-               .compare(QStringLiteral("Deny"), Qt::CaseInsensitive) != 0;
+    const QString store = QStringLiteral("\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\microphone");
+    const auto value = [](const QString& key) {
+        return QSettings(key, QSettings::NativeFormat).value(QStringLiteral("Value")).toString();
+    };
+    return micConsentAllows(value(QStringLiteral("HKEY_CURRENT_USER\\Software") + store),
+                            value(QStringLiteral("HKEY_CURRENT_USER\\Software") + store + QStringLiteral("\\NonPackaged")),
+                            value(QStringLiteral("HKEY_LOCAL_MACHINE\\SOFTWARE") + store));
 #else
     return true;
 #endif

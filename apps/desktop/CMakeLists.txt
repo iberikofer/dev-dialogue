@@ -120,6 +120,7 @@ add_executable(DevDialogue
     include/services/AdminService.hpp
     include/services/AvatarWebViewHost.hpp
     include/services/MicrophoneService.hpp
+    include/services/MicConsent.hpp
     include/services/IPreparationService.hpp
     include/services/DemoPreparationService.hpp
     include/services/LocalStore.hpp

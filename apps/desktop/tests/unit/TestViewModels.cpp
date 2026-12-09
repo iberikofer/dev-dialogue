@@ -19,6 +19,7 @@
 #include "services/AuthService.hpp"
 #include "services/InMemorySecureStorage.hpp"
 #include "services/InterviewService.hpp"
+#include "services/MicConsent.hpp"
 #include "tests/helpers/MockHttpServer.hpp"
 #include "viewmodels/AdminViewModel.hpp"
 #include "viewmodels/BackendStatusViewModel.hpp"
@@ -1890,6 +1891,16 @@ TEST_F(ViewModelTest, VoiceNoiseAfterAnAnswer_DoesNotMoveToTheNextQuestion) {
     ASSERT_TRUE(waitUntil([&]() { return !chat.isBusy(); }));
     EXPECT_EQ(actionsSent, (QStringList{"answer", "next_question"}));
     EXPECT_FALSE(chat.awaitingNextAction());
+}
+
+TEST_F(ViewModelTest, MicIsBlockedWhenWindowsDeniesDesktopApps) {
+    using devdialogue::services::micConsentAllows;
+    EXPECT_TRUE(micConsentAllows("Allow", "Allow", "Allow"));
+    EXPECT_TRUE(micConsentAllows("", "", ""));
+    // "Let desktop apps access your microphone" off: this app cannot record.
+    EXPECT_FALSE(micConsentAllows("Allow", "Deny", "Allow"));
+    EXPECT_FALSE(micConsentAllows("Deny", "Allow", "Allow"));
+    EXPECT_FALSE(micConsentAllows("Allow", "", "deny"));
 }
 
 TEST_F(ViewModelTest, VoiceProblemsAreShownToTheCandidate) {
