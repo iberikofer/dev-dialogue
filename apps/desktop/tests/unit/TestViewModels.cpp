@@ -1755,6 +1755,92 @@ TEST_F(ViewModelTest, ReferenceAndScoreExplanationAreSpokenShort_TheChatKeepsThe
     EXPECT_TRUE(cell(chat.messagesModel(), rows - 3, MessageListModel::ContentRole).contains("inputRef.current.value"));
 }
 
+TEST_F(ViewModelTest, VoiceFillerAndNoiseAreNotSpeech) {
+    for (const char* noise : {"", "  ", "...", "Е.", "е-е", "Еее, мм…", "Ну, е.", "Гм", "uh", "Um, hmm.", "Мм-м"}) {
+        EXPECT_TRUE(ChatViewModel::isFillerSpeech(QString::fromUtf8(noise))) << noise;
+    }
+    for (const char* words : {"Не знаю", "Так", "далі", "useEffect", "Е-е, хук запускає ефект після рендеру"}) {
+        EXPECT_FALSE(ChatViewModel::isFillerSpeech(QString::fromUtf8(words))) << words;
+    }
+}
+
+TEST_F(ViewModelTest, VoiceCommandsAreMatchedOnlyByTheirWords) {
+    EXPECT_EQ(ChatViewModel::voiceCommand(QStringLiteral("Далі, будь ласка")), QString("next_question"));
+    EXPECT_EQ(ChatViewModel::voiceCommand(QStringLiteral("Наступне питання")), QString("next_question"));
+    EXPECT_EQ(ChatViewModel::voiceCommand(QStringLiteral("Next question")), QString("next_question"));
+    EXPECT_EQ(ChatViewModel::voiceCommand(QStringLiteral("Покажи еталон")), QString("explain_reference"));
+    EXPECT_EQ(ChatViewModel::voiceCommand(QStringLiteral("Поясни мій бал")), QString("explain_answer"));
+    EXPECT_EQ(ChatViewModel::voiceCommand(QStringLiteral("Завершити співбесіду")), QString("finish"));
+    // Anything else is not a command: no default action.
+    EXPECT_EQ(ChatViewModel::voiceCommand(QStringLiteral("е-е")), QString());
+    EXPECT_EQ(ChatViewModel::voiceCommand(QStringLiteral("Ну, я думаю, що це про стан")), QString());
+    EXPECT_EQ(ChatViewModel::voiceCommand(QStringLiteral("Не знаю")), QString());
+    // «далі» inside a spoken answer is not a command.
+    EXPECT_EQ(ChatViewModel::voiceCommand(QStringLiteral("Компонент рендериться, а далі запускається ефект і прибирання")),
+              QString());
+}
+
+TEST_F(ViewModelTest, VoiceNoiseAfterAnAnswer_DoesNotMoveToTheNextQuestion) {
+    QStringList actionsSent;
+    serve([&actionsSent](const Request& request) {
+        const nlohmann::json reqBody = nlohmann::json::parse(request.body.toStdString());
+        const std::string action = reqBody.contains("action") ? reqBody.at("action").get<std::string>() : "";
+        actionsSent.append(QString::fromStdString(action.empty() ? std::string("answer") : action));
+        models::SendMessageResponse resp;
+        resp.questionCount = 1;
+        if (action == "next_question") {
+            resp.message = "Second question.";
+            resp.awaitingNextAction = false;
+        } else {
+            resp.message = "Бракує прикладу.";
+            resp.awaitingNextAction = true;
+            resp.suggestedActions = {"explain_reference", "explain_answer", "next_question"};
+        }
+        return jsonResponse(200, resp);
+    });
+
+    NavigationViewModel navigation;
+    ChatViewModel chat(interviewService, &navigation);
+    chat.beginSession("interview-voice", "frontend", "junior", "uk", "First question", false);
+
+    // Noise instead of an answer is not sent at all.
+    EXPECT_EQ(chat.handleVoiceInput(QStringLiteral("Е-е.")), QString());
+    EXPECT_TRUE(actionsSent.isEmpty());
+    EXPECT_FALSE(chat.voiceNotice().isEmpty());
+
+    EXPECT_EQ(chat.handleVoiceInput(QStringLiteral("Хук запускає ефект після рендеру")), QString());
+    ASSERT_TRUE(waitUntil([&]() { return !chat.isBusy(); }));
+    ASSERT_TRUE(chat.awaitingNextAction());
+    EXPECT_TRUE(chat.voiceNotice().isEmpty());
+
+    // Noise or unrelated words while the buttons are shown change nothing.
+    chat.handleVoiceInput(QStringLiteral("мм"));
+    chat.handleVoiceInput(QStringLiteral("Ну, я думаю, що це про стан"));
+    QCoreApplication::processEvents();
+    EXPECT_EQ(actionsSent, QStringList{"answer"});
+    EXPECT_TRUE(chat.awaitingNextAction());
+    EXPECT_TRUE(chat.voiceNotice().contains(QString::fromUtf8("далі")));
+
+    // A real command still works.
+    chat.handleVoiceInput(QStringLiteral("Далі"));
+    ASSERT_TRUE(waitUntil([&]() { return !chat.isBusy(); }));
+    EXPECT_EQ(actionsSent, (QStringList{"answer", "next_question"}));
+    EXPECT_FALSE(chat.awaitingNextAction());
+}
+
+TEST_F(ViewModelTest, VoiceProblemsAreShownToTheCandidate) {
+    NavigationViewModel navigation;
+    ChatViewModel chat(interviewService, &navigation);
+    chat.beginSession("interview-voice-2", "frontend", "junior", "uk", "First question", false);
+
+    chat.showVoiceNotice(QStringLiteral("no_speech"));
+    EXPECT_FALSE(chat.voiceNotice().isEmpty());
+    const QString noSpeech = chat.voiceNotice();
+    chat.showVoiceNotice(QStringLiteral("error"));
+    EXPECT_NE(chat.voiceNotice(), noSpeech);
+    EXPECT_FALSE(chat.voiceNotice().isEmpty());
+}
+
 TEST_F(ViewModelTest, BackendHardwareRecommenderSelectsAppropriateModelTier) {
     EXPECT_EQ(BackendStatusViewModel::recommendModelForSpecs(8, 0), QString("qwen2.5:1.5b"));
     EXPECT_EQ(BackendStatusViewModel::recommendModelForSpecs(6, 2), QString("qwen2.5:1.5b"));

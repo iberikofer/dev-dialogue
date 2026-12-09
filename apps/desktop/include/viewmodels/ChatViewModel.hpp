@@ -46,6 +46,8 @@ class ChatViewModel : public QObject, public support::BackendAware {
     // Score of the last answer (-1 = none) and its criteria as [{name, score}].
     Q_PROPERTY(int lastScore READ lastScore NOTIFY progressChanged)
     Q_PROPERTY(QVariantList lastCriteria READ lastCriteria NOTIFY progressChanged)
+    // A hint about the last voice input: nothing heard, not recognised, not a command.
+    Q_PROPERTY(QString voiceNotice READ voiceNotice NOTIFY voiceNoticeChanged)
 
     // 3D Avatar state & controls (interview room + Debug wardrobe/voice panel).
     Q_PROPERTY(QString avatarEmotion READ avatarEmotion NOTIFY avatarEmotionChanged)
@@ -74,6 +76,12 @@ public:
     // What the avatar says for a long reply (reference, score explanation): its first sentence;
     // a very short opening («Бал 72.») takes the next sentence along.
     static QString firstSentence(const QString& text);
+    // True when recognised speech holds no words, only fillers and noise («е-е», «мм», «uh»).
+    static bool isFillerSpeech(const QString& text);
+    // The follow-up action a short spoken phrase asks for («далі», «еталон», «поясни бал»,
+    // «завершити»), or empty when it is not a command.
+    static QString voiceCommand(const QString& text);
+    QString voiceNotice() const { return m_voiceNotice; }
 
     QString interviewId() const { return m_interviewId; }
     QString currentDirection() const { return m_direction; }
@@ -140,6 +148,13 @@ public:
     Q_INVOKABLE void triggerFollowUpAction(const QString& action);
     Q_INVOKABLE bool hasSuggestedAction(const QString& action) const { return m_suggestedActions.contains(action); }
 
+    // Takes recognised speech: an answer is sent, a command after the score runs its action,
+    // fillers and anything else only show a hint. While the interviewer is busy the text is
+    // returned for the input box instead.
+    Q_INVOKABLE QString handleVoiceInput(const QString& text);
+    // Shows a hint for a voice problem: "no_speech", "error" or "mic_ready".
+    Q_INVOKABLE void showVoiceNotice(const QString& kind);
+
     // Finishes the interview and opens the report.
     Q_INVOKABLE void completeInterview();
 
@@ -168,6 +183,7 @@ signals:
     void elapsedChanged();
     void actionStateChanged();
     void progressChanged();
+    void voiceNoticeChanged();
     void interviewCompleted(const QString& interviewId);
     void interviewCompletedWithScore(const QString& interviewId, const QString& direction,
                                      const QString& level, int score);
@@ -209,6 +225,7 @@ private:
     void setBusy(bool busy);
     void setCompleting(bool completing);
     void setErrorMessage(const QString& message);
+    void setVoiceNotice(const QString& notice);
 
     std::shared_ptr<services::InterviewService> m_interviewService;
     NavigationViewModel* m_navigation;
@@ -222,6 +239,7 @@ private:
     QString m_level;
     QString m_language;
     QString m_errorMessage;
+    QString m_voiceNotice;
     std::string m_startedAt;
     // Incremented for every new session so late replies of an old one are ignored.
     int m_sessionToken{0};

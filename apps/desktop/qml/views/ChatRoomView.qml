@@ -167,33 +167,20 @@ AppPage {
         function onTranscriptionReady(text) {
             chatVM.stopAvatarSpeech()
             page.chatOpen = true
-            if (!chatVM.isBusy && !chatVM.isCompleting) {
-                if (!chatVM.awaitingNextAction) {
-                    chatVM.sendAnswer(text)
-                } else {
-                    const low = text.toLowerCase()
-                    if (chatVM.hasSuggestedAction("finish") && (low.indexOf("заверш") >= 0 ||
-                            low.indexOf("finish") >= 0 || low.indexOf("кінець") >= 0)) {
-                        chatVM.triggerFollowUpAction("finish")
-                    } else if (chatVM.hasSuggestedAction("next_question") && (low.indexOf("наступн") >= 0 ||
-                            low.indexOf("next") >= 0 || low.indexOf("далі") >= 0 || low.indexOf("продовж") >= 0)) {
-                        chatVM.triggerFollowUpAction("next_question")
-                    } else if (chatVM.hasSuggestedAction("explain_reference") && (low.indexOf("еталон") >= 0 || low.indexOf("reference") >= 0)) {
-                        chatVM.triggerFollowUpAction("explain_reference")
-                    } else if (chatVM.hasSuggestedAction("explain_answer") && (low.indexOf("бал") >= 0 || low.indexOf("відповід") >= 0 || low.indexOf("explain") >= 0)) {
-                        chatVM.triggerFollowUpAction("explain_answer")
-                    } else if (chatVM.hasSuggestedAction("next_question")) {
-                        // Also move to next question or let user inspect what was recognized
-                        chatVM.triggerFollowUpAction("next_question")
-                    }
-                    // After the last answer anything else waits for the Finish button.
-                }
-            } else {
-                input.text = text
+            // Fillers and noise are not sent; after a score only a command runs an action.
+            const forInput = chatVM.handleVoiceInput(text)
+            if (forInput.length > 0) {
+                input.text = forInput
             }
+        }
+        function onNoSpeechDetected() {
+            page.chatOpen = true
+            chatVM.showVoiceNotice("no_speech")
         }
         function onTranscriptionError(err) {
             console.warn("STT error:", err)
+            page.chatOpen = true
+            chatVM.showVoiceNotice("error")
         }
     }
 
@@ -444,6 +431,22 @@ AppPage {
                                 }
                             }
                         }
+                    }
+                }
+
+                // What happened to the last voice input (nothing heard, not a command, an error).
+                RowLayout {
+                    visible: chatVM.voiceNotice.length > 0
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    Icon { Layout.alignment: Qt.AlignTop; name: "mic"; size: 14; color: Theme.amber400 }
+                    Text {
+                        Layout.fillWidth: true
+                        text: chatVM.voiceNotice
+                        color: Theme.amber400
+                        font.pixelSize: Typography.xs
+                        wrapMode: Text.Wrap
                     }
                 }
 
@@ -1144,6 +1147,18 @@ AppPage {
     DeviceSettingsOverlay {
         id: deviceSettings
         isUk: chatVM.sessionLanguage === "uk"
+        // The press that opened this dialog is not lost: once the mic is allowed, toggle mode
+        // starts recording, hold mode asks to hold the button again (it was released meanwhile).
+        onApprovedAction: function(action) {
+            if (action !== "mic" || !micService.permissionGranted || !micService.osPermissionAllowed)
+                return
+            if (settingsVM.micMode === "toggle") {
+                page.handleMicPress()
+            } else {
+                page.chatOpen = true
+                chatVM.showVoiceNotice("mic_ready")
+            }
+        }
         onOpenChanged: {
             Qt.callLater(page.syncAvatarViewport)
             if (!open) {

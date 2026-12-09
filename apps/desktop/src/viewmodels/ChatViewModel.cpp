@@ -143,6 +143,7 @@ void ChatViewModel::sendAnswer(const QString& text) {
     ++m_answeredCount;
     appendMessage(RoleUser, answer);
     setErrorMessage(QString());
+    setVoiceNotice(QString());
     clearLastScore();
     setBusy(true);
 
@@ -217,6 +218,7 @@ void ChatViewModel::triggerFollowUpAction(const QString& action) {
 
     appendMessage(RoleUser, userPromptText);
     setErrorMessage(QString());
+    setVoiceNotice(QString());
     if (trimmed == QLatin1String("next_question")) {
         clearLastScore();
     }
@@ -349,6 +351,7 @@ void ChatViewModel::resetSession(const QString& interviewId, const QString& dire
     m_completed = false;
     m_startedAt = support::nowIso();
     emit sessionChanged();
+    setVoiceNotice(QString());
 
     m_messages.clear();
     m_answeredCount = 0;
@@ -700,6 +703,117 @@ void ChatViewModel::applyAvatarResponse(const QString& textToSpeak, const QStrin
         emit avatarSpeakRequested(cleanSpeech, nextEmotion, seqList, uiArr);
     } else {
         emit avatarReactRequested(nextEmotion, seqList, uiArr);
+    }
+}
+
+bool ChatViewModel::isFillerSpeech(const QString& text) {
+    static const QRegularExpression wordSplit(QStringLiteral("[^\\p{L}\\p{N}]+"),
+                                              QRegularExpression::UseUnicodePropertiesOption);
+    static const QRegularExpression filler(
+        QStringLiteral("^(е+|е+м+|а+|у+|о+|м+|г+м+|х+м+|ну|e+|eh+|uh+|um+|erm*|ah+|oh+|hm+|mm+)$"),
+        QRegularExpression::UseUnicodePropertiesOption);
+    const QStringList words = text.toLower().split(wordSplit, Qt::SkipEmptyParts);
+    for (const QString& word : words) {
+        if (!filler.match(word).hasMatch()) {
+            return false;
+        }
+    }
+    return true;
+}
+
+QString ChatViewModel::voiceCommand(const QString& text) {
+    // Only a short phrase is a command: «далі» inside a spoken answer must not switch the question.
+    constexpr int MaxCommandWords = 6;
+    static const QRegularExpression wordSplit(QStringLiteral("[^\\p{L}\\p{N}]+"),
+                                              QRegularExpression::UseUnicodePropertiesOption);
+    const QStringList words = text.toLower().split(wordSplit, Qt::SkipEmptyParts);
+    if (words.isEmpty() || words.size() > MaxCommandWords) {
+        return {};
+    }
+    auto has = [&words](std::initializer_list<const char*> stems) {
+        for (const QString& word : words) {
+            for (const char* stem : stems) {
+                if (word.startsWith(QString::fromUtf8(stem))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+    if (has({"заверш", "закінч", "finish"})) {
+        return QStringLiteral("finish");
+    }
+    if (has({"наступн", "далі", "продовж", "next", "continue"})) {
+        return QStringLiteral("next_question");
+    }
+    if (has({"еталон", "reference"})) {
+        return QStringLiteral("explain_reference");
+    }
+    if (has({"поясн", "бал", "оцінк", "explain", "score"})) {
+        return QStringLiteral("explain_answer");
+    }
+    return {};
+}
+
+QString ChatViewModel::handleVoiceInput(const QString& text) {
+    const QString heard = text.trimmed();
+    if (isFillerSpeech(heard)) {
+        showVoiceNotice(QStringLiteral("no_speech"));
+        return {};
+    }
+    if (m_isBusy || m_isCompleting) {
+        return heard;
+    }
+    if (!m_awaitingNextAction) {
+        sendAnswer(heard);
+        return {};
+    }
+    const QString action = voiceCommand(heard);
+    if (!action.isEmpty() && m_suggestedActions.contains(action)) {
+        triggerFollowUpAction(action);
+        return {};
+    }
+    // Not a command: say which words work instead of guessing an action.
+    const bool uk = m_language == QLatin1String("uk");
+    QStringList words;
+    if (m_suggestedActions.contains(QStringLiteral("next_question"))) {
+        words << (uk ? QString::fromUtf8("«далі»") : QStringLiteral("“next”"));
+    }
+    if (m_suggestedActions.contains(QStringLiteral("explain_reference"))) {
+        words << (uk ? QString::fromUtf8("«еталон»") : QStringLiteral("“reference”"));
+    }
+    if (m_suggestedActions.contains(QStringLiteral("explain_answer"))) {
+        words << (uk ? QString::fromUtf8("«поясни бал»") : QStringLiteral("“explain score”"));
+    }
+    if (m_suggestedActions.contains(QStringLiteral("finish"))) {
+        words << (uk ? QString::fromUtf8("«завершити»") : QStringLiteral("“finish”"));
+    }
+    setVoiceNotice(uk
+        ? QString::fromUtf8("Розпізнано: «%1». Це не команда: скажіть %2 або натисніть кнопку.")
+              .arg(heard, words.join(QStringLiteral(", ")))
+        : QStringLiteral("Heard: “%1”. That is not a command: say %2 or press a button.")
+              .arg(heard, words.join(QStringLiteral(", "))));
+    return {};
+}
+
+void ChatViewModel::showVoiceNotice(const QString& kind) {
+    const bool uk = m_language == QLatin1String("uk");
+    if (kind == QLatin1String("no_speech")) {
+        setVoiceNotice(uk ? QString::fromUtf8("Слів не чути. Говоріть ближче до мікрофона і спробуйте ще раз.")
+                          : QStringLiteral("No words heard. Speak closer to the microphone and try again."));
+    } else if (kind == QLatin1String("error")) {
+        setVoiceNotice(uk ? QString::fromUtf8("Не вдалося розпізнати мову. Спробуйте ще раз або напишіть відповідь.")
+                          : QStringLiteral("Speech recognition failed. Try again or type your answer."));
+    } else if (kind == QLatin1String("mic_ready")) {
+        setVoiceNotice(uk ? QString::fromUtf8("Мікрофон дозволено. Затисніть кнопку мікрофона і говоріть.")
+                          : QStringLiteral("Microphone allowed. Hold the mic button and speak."));
+    }
+}
+
+void ChatViewModel::setVoiceNotice(const QString& notice) {
+    if (m_voiceNotice != notice) {
+        m_voiceNotice = notice;
+        emit voiceNoticeChanged();
     }
 }
 
