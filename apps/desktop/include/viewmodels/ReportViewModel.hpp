@@ -26,6 +26,9 @@ class ReportViewModel : public QObject, public support::BackendAware {
     Q_PROPERTY(QVariantList recommendations READ recommendations NOTIFY reportChanged)
     // Each entry: { question, score, comment, responseSeconds, userAnswer, accuracy, completeness, terminology, clarity, hasCriteria }
     Q_PROPERTY(QVariantList questionScores READ questionScores NOTIFY reportChanged)
+    // Up to two criteria whose average over the scored answers is below 75, weakest first:
+    // [{key: "completeness", score: 55}]. Drives the "how to answer" tips.
+    Q_PROPERTY(QVariantList weakCriteria READ weakCriteria NOTIFY reportChanged)
     Q_PROPERTY(int averageResponseSeconds READ averageResponseSeconds NOTIFY reportChanged)
     Q_PROPERTY(int totalDurationSeconds READ totalDurationSeconds NOTIFY reportChanged)
     Q_PROPERTY(QString timingAnalysis READ timingAnalysis NOTIFY reportChanged)
@@ -55,6 +58,7 @@ public:
     QStringList weaknesses() const;
     QVariantList recommendations() const;
     QVariantList questionScores() const;
+    QVariantList weakCriteria() const;
     int averageResponseSeconds() const { return m_report.averageResponseSeconds; }
     int totalDurationSeconds() const { return m_report.totalDurationSeconds; }
     QString timingAnalysis() const { return QString::fromStdString(m_report.timingAnalysis); }

@@ -457,11 +457,101 @@ AppPage {
             }
         }
 
-        // 4. Recommended Study Resources
+        // 4. Tips: what to study, how to answer, behaviour and preparation.
         DarkCard {
-            visible: reportVM.recommendations.length > 0
+            id: tips
+            visible: reportVM.hasReport
             Layout.fillWidth: true
             padding: 20
+
+            readonly property var criterionTips: ({
+                accuracy: [I18n.t("Точність", "Accuracy"),
+                           I18n.t("Перевіряйте факти: краще сказати менше, але правильно. Не впевнені — так і скажіть.",
+                                  "Check your facts: say less, but say it right. If unsure, say so.")],
+                completeness: [I18n.t("Повнота", "Completeness"),
+                               I18n.t("Покрийте головне: що це, навіщо, як працює, приклад. Перед кінцем спитайте себе, чого бракує.",
+                                      "Cover the core: what it is, why, how it works, an example. Before you finish, ask yourself what's missing.")],
+                terminology: [I18n.t("Термінологія", "Terminology"),
+                              I18n.t("Називайте речі точними термінами вашої галузі, а не «ця штука».",
+                                     "Use the exact terms of your field, not \u201cthat thing\u201d.")],
+                clarity: [I18n.t("Ясність", "Clarity"),
+                          I18n.t("Почніть з відповіді в одне речення, потім деталі. Говоріть по пунктах, без повторів.",
+                                 "Start with a one-sentence answer, then details. Go point by point, no repeats.")]
+            })
+            readonly property var behaviourTips: [
+                I18n.t("Говоріть трохи повільніше, ніж зазвичай. Перед відповіддю зробіть паузу на 1–2 секунди: так ви не перебиватимете інтерв'юера.",
+                       "Speak a little slower than usual. Pause for 1–2 seconds before you answer so you don't talk over the interviewer."),
+                I18n.t("Перш ніж розв'язувати задачу, поставте уточнювальні запитання. Перекажіть умову своїми словами, уточніть вхідні дані й граничні випадки.",
+                       "Ask clarifying questions before you solve a task. Restate it in your own words; check inputs and edge cases."),
+                I18n.t("Міркуйте вголос: які варіанти розглядаєте і чому відкидаєте. Так інтерв'юер бачить хід думок і може підказати.",
+                       "Think out loud: say which options you weigh and why you drop them, so the interviewer can follow and give a hint."),
+                I18n.t("Не знаєте відповіді — скажіть чесно й поміркуйте: «Я з цим не працював, але припускаю, що…». Не видавайте здогадку за факт.",
+                       "If you don't know, say so and reason on: \u201cI haven't used it, but I'd guess…\u201d. Don't pass a guess off as fact."),
+                I18n.t("Застрягли — не мовчіть. Скажіть, де саме проблема, і попросіть підказку.",
+                       "Stuck? Don't go silent. Say where exactly you're stuck and ask for a hint."),
+                I18n.t("Спершу коротка відповідь, потім деталі. Про досвід розповідайте так: ситуація, завдання, ваші дії, результат.",
+                       "Short answer first, then details. For experience: situation, task, your actions, result."),
+                I18n.t("Помітили свою помилку — скажіть і виправте. Помилку, яку ви знайшли самі, оцінюють краще.",
+                       "Spotted your own mistake? Say so and fix it. A mistake you catch yourself counts in your favour."),
+                I18n.t("Коли говорите, дивіться в камеру, а не на обличчя на екрані.",
+                       "Look at the camera when you speak, not at the face on the screen.")
+            ]
+            readonly property var preparationTips: [
+                I18n.t("Охайний одяг у стилі smart casual, однотонний, спокійних кольорів. Без строкатих візерунків і дрібної смужки: на камері вони мерехтять.",
+                       "Neat smart-casual clothes in plain, calm colours. Avoid busy patterns and thin stripes: they flicker on camera."),
+                I18n.t("Камера на рівні очей, світло спереду, нейтральний фон.",
+                       "Camera at eye level, light in front of you, a plain background."),
+                I18n.t("Тихе місце й навушники з мікрофоном.",
+                       "A quiet place and a headset with a mic."),
+                I18n.t("Заздалегідь перевірте камеру, мікрофон, інтернет і застосунок для дзвінка. За день зробіть тестовий дзвінок.",
+                       "Check camera, mic, internet and the call app in advance. Do a test call the day before."),
+                I18n.t("Зарядіть ноутбук, вимкніть сповіщення, закрийте зайві програми.",
+                       "Charge the laptop, turn off notifications, close other apps."),
+                I18n.t("Під'єднайтеся за 5 хвилин до початку, в офіс приходьте за 10. Запізнюєтесь — попередьте рекрутера.",
+                       "Join 5 minutes early; come to an office 10 minutes early. Running late? Warn the recruiter."),
+                I18n.t("Дізнайтеся про компанію й вакансію, підготуйте кілька запитань.",
+                       "Read up on the company and the role; prepare a few questions."),
+                I18n.t("Тримайте поруч резюме, нотатки, ручку й воду, поза кадром.",
+                       "Keep your CV, notes, a pen and water nearby, out of frame.")
+            ]
+
+            component TipsHeading: AppText {
+                Layout.fillWidth: true
+                Layout.topMargin: 6
+                color: Theme.zinc400
+                font.pixelSize: Typography.xs
+                font.weight: Typography.semibold
+            }
+
+            component TipList: ColumnLayout {
+                id: tipList
+                property var items: []
+                Layout.fillWidth: true
+                spacing: 6
+                Repeater {
+                    model: tipList.items
+                    RowLayout {
+                        id: tipRow
+                        required property string modelData
+                        Layout.fillWidth: true
+                        spacing: 8
+                        AppText {
+                            Layout.alignment: Qt.AlignTop
+                            text: "•"
+                            color: Theme.zinc500
+                            font.pixelSize: Typography.xs
+                        }
+                        AppText {
+                            Layout.fillWidth: true
+                            text: tipRow.modelData
+                            color: Theme.zinc300
+                            font.pixelSize: Typography.xs
+                            lineHeight: Typography.leadingRelaxed
+                            wrapMode: Text.WordWrap
+                        }
+                    }
+                }
+            }
 
             ColumnLayout {
                 anchors.left: parent.left
@@ -469,16 +559,20 @@ AppPage {
                 spacing: 8
 
                 RowLayout {
-                    Layout.bottomMargin: 4
                     spacing: 8
                     Icon { name: "book-open"; size: 16; color: Theme.blue400 }
                     AppText {
-                        text: qsTr("What to study next")
+                        text: I18n.t("Поради", "Tips")
                         font.pixelSize: Typography.base
                         font.weight: Typography.bold
                     }
                 }
 
+                // 1. Topics to study
+                TipsHeading {
+                    visible: reportVM.recommendations.length > 0
+                    text: I18n.t("1 · Що підтягнути", "1 · What to study next")
+                }
                 Repeater {
                     model: reportVM.recommendations
                     ResourceLinkRow {
@@ -488,6 +582,80 @@ AppPage {
                         cardRadius: Theme.radiusMd
                         title: resource.modelData.topic
                         url: resource.modelData.resource
+                    }
+                }
+
+                // 2. How to answer: the weakest criteria
+                TipsHeading {
+                    visible: reportVM.weakCriteria.length > 0
+                    text: I18n.t("2 · Як відповідати", "2 · How to answer")
+                }
+                GridLayout {
+                    visible: reportVM.weakCriteria.length > 0
+                    Layout.fillWidth: true
+                    columns: tips.width > 620 ? 2 : 1
+                    columnSpacing: 10
+                    rowSpacing: 10
+                    Repeater {
+                        model: reportVM.weakCriteria
+                        Rectangle {
+                            id: weak
+                            required property var modelData
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: 1
+                            implicitHeight: weakColumn.implicitHeight + 20
+                            radius: Theme.radiusMd
+                            color: Theme.alpha(Theme.amber400, 0.08)
+                            border.width: 1
+                            border.color: Theme.alpha(Theme.amber400, 0.25)
+
+                            ColumnLayout {
+                                id: weakColumn
+                                x: 12
+                                y: 10
+                                width: parent.width - 24
+                                spacing: 4
+                                AppText {
+                                    text: tips.criterionTips[weak.modelData.key][0] + " · " + weak.modelData.score
+                                    color: Theme.amber400
+                                    font.pixelSize: Typography.xs
+                                    font.weight: Typography.semibold
+                                }
+                                AppText {
+                                    Layout.fillWidth: true
+                                    text: tips.criterionTips[weak.modelData.key][1]
+                                    color: Theme.zinc300
+                                    font.pixelSize: Typography.xs
+                                    lineHeight: Typography.leadingRelaxed
+                                    wrapMode: Text.WordWrap
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 3. Behaviour and 4. Preparation
+                GridLayout {
+                    Layout.fillWidth: true
+                    columns: tips.width > 620 ? 2 : 1
+                    columnSpacing: 20
+                    rowSpacing: 8
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 1
+                        Layout.alignment: Qt.AlignTop
+                        spacing: 6
+                        TipsHeading { text: I18n.t("3 · Поведінка на співбесіді", "3 · During the interview") }
+                        TipList { items: tips.behaviourTips }
+                    }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 1
+                        Layout.alignment: Qt.AlignTop
+                        spacing: 6
+                        TipsHeading { text: I18n.t("4 · Підготовка", "4 · Preparation") }
+                        TipList { items: tips.preparationTips }
                     }
                 }
             }

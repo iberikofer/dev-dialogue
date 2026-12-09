@@ -17,6 +17,7 @@
 #include <QUrl>
 #include <QVariantMap>
 #include <algorithm>
+#include <cmath>
 #include <variant>
 
 #include "viewmodels/DemoData.hpp"
@@ -90,6 +91,38 @@ QVariantList ReportViewModel::questionScores() const {
             {QStringLiteral("terminology"), term},
             {QStringLiteral("clarity"), clar},
         });
+    }
+    return result;
+}
+
+QVariantList ReportViewModel::weakCriteria() const {
+    constexpr int WeakBelow = 75;
+    constexpr int MaxTips = 2;
+    const std::vector<std::string> keys{"accuracy", "completeness", "terminology", "clarity"};
+    std::vector<std::pair<int, std::string>> averages;
+    for (const std::string& key : keys) {
+        int sum = 0;
+        int count = 0;
+        for (const models::QuestionScoreItem& item : m_report.questionScores) {
+            const auto it = item.criteria.find(key);
+            if (it != item.criteria.end() && it->second >= 0) {
+                sum += it->second;
+                ++count;
+            }
+        }
+        if (count > 0) {
+            const int average = static_cast<int>(std::lround(static_cast<double>(sum) / count));
+            if (average < WeakBelow) {
+                averages.emplace_back(average, key);
+            }
+        }
+    }
+    std::stable_sort(averages.begin(), averages.end(),
+                     [](const auto& a, const auto& b) { return a.first < b.first; });
+    QVariantList result;
+    for (std::size_t i = 0; i < averages.size() && i < MaxTips; ++i) {
+        result.append(QVariantMap{{QStringLiteral("key"), QString::fromStdString(averages[i].second)},
+                                  {QStringLiteral("score"), averages[i].first}});
     }
     return result;
 }

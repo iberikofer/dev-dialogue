@@ -906,6 +906,70 @@ TEST_F(ViewModelTest, ReportOfAnOldInterviewWithCameraData_ShowsNoCamera) {
     EXPECT_FALSE(q.contains("visual"));
 }
 
+TEST_F(ViewModelTest, ReportTipsPickTheTwoWeakestCriteriaBelow75) {
+    serve([](const Request&) {
+        models::InterviewDetail detail;
+        detail.id = "interview-tips";
+        detail.direction = models::InterviewDirection::Backend;
+        detail.level = models::InterviewLevel::Junior;
+        detail.createdAt = "2026-11-20T10:00:00Z";
+        models::InterviewFeedbackReport feedback;
+        feedback.summary = "Mixed answers.";
+        feedback.score = 68;
+        models::QuestionScoreItem q1;
+        q1.question = "Q1";
+        q1.score = 70;
+        q1.criteria = {{"accuracy", 90}, {"completeness", 50}, {"terminology", 70}, {"clarity", 60}};
+        models::QuestionScoreItem q2;
+        q2.question = "Q2";
+        q2.score = 66;
+        q2.criteria = {{"accuracy", 80}, {"completeness", 60}, {"terminology", 76}, {"clarity", 70}};
+        models::QuestionScoreItem noCriteria;
+        noCriteria.question = "Intro";
+        noCriteria.score = 80;
+        feedback.questionScores = {q1, q2, noCriteria};
+        detail.feedback = feedback;
+        return jsonResponse(200, detail);
+    });
+
+    ReportViewModel report(interviewService);
+    report.load("interview-tips");
+    ASSERT_TRUE(waitUntil([&]() { return !report.loading(); }));
+
+    // Averages: accuracy 85, completeness 55, terminology 73, clarity 65.
+    const QVariantList weak = report.weakCriteria();
+    ASSERT_EQ(weak.size(), 2);
+    EXPECT_EQ(weak.at(0).toMap().value("key").toString(), QString("completeness"));
+    EXPECT_EQ(weak.at(0).toMap().value("score").toInt(), 55);
+    EXPECT_EQ(weak.at(1).toMap().value("key").toString(), QString("clarity"));
+    EXPECT_EQ(weak.at(1).toMap().value("score").toInt(), 65);
+}
+
+TEST_F(ViewModelTest, ReportTipsHaveNoWeakCriteriaWhenAllAre75OrMore) {
+    serve([](const Request&) {
+        models::InterviewDetail detail;
+        detail.id = "interview-strong";
+        detail.direction = models::InterviewDirection::Qa;
+        detail.level = models::InterviewLevel::Middle;
+        detail.createdAt = "2026-11-20T10:00:00Z";
+        models::InterviewFeedbackReport feedback;
+        feedback.score = 85;
+        models::QuestionScoreItem q1;
+        q1.question = "Q1";
+        q1.score = 85;
+        q1.criteria = {{"accuracy", 90}, {"completeness", 75}, {"terminology", 80}, {"clarity", 88}};
+        feedback.questionScores = {q1};
+        detail.feedback = feedback;
+        return jsonResponse(200, detail);
+    });
+
+    ReportViewModel report(interviewService);
+    report.load("interview-strong");
+    ASSERT_TRUE(waitUntil([&]() { return !report.loading(); }));
+    ASSERT_TRUE(report.hasReport());
+    EXPECT_TRUE(report.weakCriteria().isEmpty());
+}
+
 TEST_F(ViewModelTest, ReportShowsTimingMetricsAndExportsValidPdf) {
     serve([](const Request&) {
         models::InterviewDetail detail;
