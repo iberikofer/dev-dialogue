@@ -271,7 +271,10 @@ AppPage {
         }
         function onNoSpeechDetected() {
             page.showVoiceResult(chatVM.sessionLanguage === "uk" ? "Слів не чути" : "No words heard", true)
-            page.chatOpen = true
+            // The panel status says it; the chat opens only when its field was the one dictating.
+            if (page.micTarget === "input") {
+                page.chatOpen = true
+            }
             chatVM.showVoiceNotice("no_speech")
         }
         function onStatusChanged() {
@@ -282,7 +285,9 @@ AppPage {
         function onTranscriptionError(err) {
             console.warn("STT error:", err)
             page.showVoiceResult(chatVM.sessionLanguage === "uk" ? "Не вдалося розпізнати мову" : "Speech recognition failed", true)
-            page.chatOpen = true
+            if (page.micTarget === "input") {
+                page.chatOpen = true
+            }
             chatVM.showVoiceNotice("error")
         }
     }
