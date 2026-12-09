@@ -428,7 +428,10 @@ public class OllamaAiService : IAiService
         var expected = askedReference?.ExpectedAnswer ?? string.Empty;
 
         var lang = Lang(isUk);
-        var systemPrompt = _prompts.Text("reference", $"{lang} system") + Style(isUk, longForm: true);
+        // Code belongs only to Frontend and Backend questions; QA, DevOps and PM references are explained in words.
+        var codeDirection = interview.Direction?.ToLowerInvariant() is "frontend" or "backend";
+        var codeRule = _prompts.Text("reference", $"{lang} {(codeDirection ? "code rule" : "no code rule")}");
+        var systemPrompt = _prompts.Text("reference", $"{lang} system", ("code", codeRule)) + Style(isUk, longForm: true);
         var userPrompt = _prompts.Text("reference", $"{lang} user", ("question", questionText), ("reference", expected));
 
         var (explanation, timedOut) = await GenerateLongReplyAsync(systemPrompt, userPrompt, isUk, cancellationToken,
@@ -438,10 +441,15 @@ public class OllamaAiService : IAiService
             return SlowModelOutcome(progress, totalQuestions, isUk);
         }
 
+        if (!codeDirection && explanation.Contains("```"))
+        {
+            DebugTraceLog.Add("AI Reference", $"code block in a {interview.Direction} reference -> removed");
+            explanation = InterviewHarness.WithoutCodeBlocks(explanation);
+        }
+
         // Half the technical references came without a code example. Asking for the whole reference again doubles
-        // the wait, so only a code block is asked for and added at the end. PM topics are processes: no code there.
-        if (!string.IsNullOrWhiteSpace(explanation) && !explanation.Contains("```")
-            && !string.Equals(interview.Direction, "pm", StringComparison.OrdinalIgnoreCase))
+        // the wait, so only a code block is asked for and added at the end; the model gives none if the question is not about code.
+        if (codeDirection && !string.IsNullOrWhiteSpace(explanation) && !explanation.Contains("```"))
         {
             var (codeJson, codeTimedOut) = await CallModelAsync(_prompts.Text("reference", $"{lang} code system"), userPrompt,
                 cancellationToken, numPredict: 250, temperature: 0.3, _replyLimit);

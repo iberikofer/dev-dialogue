@@ -218,7 +218,11 @@ public class LiveBatchRunner(ITestOutputHelper output)
         // The judge often says false for a reply without code, although it is told to say true: only replies with code count.
         var withCode = refs.Where(r => r.Text.Contains("```")).ToList();
         sb.AppendLine($"- code example off the question: {withCode.Count(r => !Is(r.Verdict, "code_on_topic"))} of {withCode.Count} with code");
-        sb.AppendLine($"- no code example (pm not counted): {refs.Count(r => !r.File.Contains("-pm-") && !r.Text.Contains("```"))} of {refs.Count(r => !r.File.Contains("-pm-"))}");
+        // Only Frontend and Backend references carry code; the others must have none.
+        var codeRefs = refs.Where(r => r.File.Contains("-frontend-") || r.File.Contains("-backend-")).ToList();
+        var wordRefs = refs.Except(codeRefs).ToList();
+        sb.AppendLine($"- no code example (frontend, backend): {codeRefs.Count(r => !r.Text.Contains("```"))} of {codeRefs.Count}");
+        sb.AppendLine($"- code in a qa, devops or pm reference: {wordRefs.Count(r => r.Text.Contains("```"))} of {wordRefs.Count}");
         sb.AppendLine($"\n## Score explanations: {exps.Count}\n");
         sb.AppendLine($"- matches the score: {exps.Count(r => Is(r.Verdict, "matches_score"))} of {exps.Count}");
         sb.AppendLine($"- names a gap the answer does not have: {exps.Count(r => Is(r.Verdict, "invented_gap"))}");

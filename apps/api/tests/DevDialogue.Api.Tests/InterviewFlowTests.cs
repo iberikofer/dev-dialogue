@@ -311,8 +311,11 @@ public class InterviewFlowTests
 
     [Theory]
     [InlineData("frontend", true)]
+    [InlineData("backend", true)]
+    [InlineData("qa", false)]
+    [InlineData("devops", false)]
     [InlineData("pm", false)]
-    public async Task ReferenceWithoutCode_GetsACodeBlockAskedForSeparately_ExceptInPm(string direction, bool expectCode)
+    public async Task ReferenceWithoutCode_GetsACodeBlockAskedForSeparately_OnlyInFrontendAndBackend(string direction, bool expectCode)
     {
         using var host = new InterviewTestHost();
         host.Ollama.CodeReply = "{\"reply\":\"```jsx\\nconst value = inputRef.current.value;\\n```\"}";
@@ -326,6 +329,24 @@ public class InterviewFlowTests
         Assert.StartsWith(ReferenceText, reference.Message);
         Assert.Equal(expectCode, reference.Message.EndsWith("\n\n```jsx\nconst value = inputRef.current.value;\n```"));
         Assert.Equal(expectCode, host.Ollama.Requests.Any(r => r.System.Contains("Дай тільки короткий приклад коду")));
+    }
+
+    [Theory]
+    [InlineData("qa")]
+    [InlineData("devops")]
+    [InlineData("pm")]
+    public async Task ReferenceOutsideFrontendAndBackend_HasNoCode_EvenWhenTheModelAddsIt(string direction)
+    {
+        using var host = new InterviewTestHost();
+        var start = await host.Start(direction);
+        await host.Answer(start.InterviewId, Intro);
+        await host.Answer(start.InterviewId, "Значення лежить у DOM, а читають його через ref, коли треба відправити форму.");
+        host.Ollama.Reply = ReferenceText + "\n\n```bash\ndocker run -d nginx\n```";
+
+        var reference = await host.Act(start.InterviewId, "explain_reference");
+
+        Assert.Equal(ReferenceText, reference.Message);
+        Assert.Contains(host.Ollama.Requests, r => r.System.Contains("Коду не додавай"));
     }
 
     [Theory]

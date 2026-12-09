@@ -803,6 +803,10 @@ public static class InterviewHarness
         return block.Success && lines.Length > 2 && lines[1..^1].Any(l => l.Trim().Length > 0) ? text : null;
     }
 
+    /// <summary>The text with its ``` blocks taken out, for a reference that must have no code.</summary>
+    public static string WithoutCodeBlocks(string text)
+        => Regex.Replace(Regex.Replace(text.Replace("\r\n", "\n"), @"```[\s\S]*?(?:```|$)", string.Empty), @"\n{3,}", "\n\n").Trim();
+
     /// <summary>True when the text has code outside ``` blocks, written into the sentences.</summary>
     public static bool HasLooseCode(string? text)
         => !string.IsNullOrEmpty(text) && LooseCode.IsMatch(CodeFence.Replace(text, " "));
