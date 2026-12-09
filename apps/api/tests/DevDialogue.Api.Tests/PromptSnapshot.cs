@@ -94,7 +94,7 @@ public class PromptSnapshot(ITestOutputHelper output)
         return await collect(host, $"{language} · adaptive={adaptive}");
     }
 
-    /// <summary>The branches the main script misses: the other levels, camera data, a high and a low score
+    /// <summary>The branches the main script misses: the other levels, a high and a low score
     /// explained, "I don't know" as a first reply and a long reply that comes back cut off.</summary>
     private static async Task<string> RunLevelScript(string language, string level, Func<InterviewTestHost, string, Task<string>> collect)
     {
@@ -106,8 +106,6 @@ public class PromptSnapshot(ITestOutputHelper output)
 
         await host.Answer(id, uk ? "не знаю" : "i don't know");
         await host.Act(id, "next_question");
-        var camera = new DevDialogue.Api.Models.Dtos.VisualContextDto(CameraActive: true, IncludeInScore: true,
-            PersonPresent: false, LightingScore: 30, PostureScore: 60, Emotion: "neutral");
         host.Ollama.EvaluationVerdict = "solid";
         host.Ollama.EvaluationScore = 90;
         await host.Answer(id, uk
@@ -126,11 +124,9 @@ public class PromptSnapshot(ITestOutputHelper output)
         var reply = host.Ollama.Reply;
         host.Ollama.Reply = uk ? "А що робить масив залежностей?" : "What does the dependency array do?";
         host.Ollama.ReplyWhenAskedNoQuestion = reply;
-        await host.Call<DevDialogue.Api.Models.Dtos.SendMessageResponseDto>(c => c.SendMessage(id,
-            new DevDialogue.Api.Models.Dtos.SendMessageDto(uk
-                ? "Ну, це щось про стан компонента, якось так воно працює."
-                : "Well, it's something about component state, it kind of works like that.",
-                null, camera)));
+        await host.Answer(id, uk
+            ? "Ну, це щось про стан компонента, якось так воно працює."
+            : "Well, it's something about component state, it kind of works like that.");
         host.Ollama.Reply = reply;
         await host.Act(id, "explain_answer");
         host.Ollama.BreakFirstLongReply = true;

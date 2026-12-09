@@ -521,11 +521,10 @@ public class InterviewFlowTests
         Assert.Equal(5, detail.Feedback!.QuestionScores.Count);
     }
 
-    // What an older desktop client sends: a poor camera picture with every answer and at the end.
+    // What an older desktop client sends with every answer: a poor camera picture.
+    // At the end it also sent a camera summary; the complete endpoint no longer reads a body at all.
     private const string CameraContextJson =
         """{"camera_active":true,"include_in_score":true,"person_present":false,"visual_score":5,"presence_score":0,"hands_score":5,"lighting_score":10,"appearance_score":10,"posture_score":5,"emotion_score":5,"emotion":"absent"}""";
-    private const string CameraAssessmentJson =
-        """{"visual_assessment":{"overall_score":5,"presence_score":0,"hands_score":5,"lighting_score":10,"appearance_score":10,"posture_score":5,"emotion_score":5,"dominant_emotion":"absent","included_in_score":true,"samples_analyzed":40}}""";
 
     private static readonly System.Text.Json.JsonSerializerOptions WebJson = new(System.Text.Json.JsonSerializerDefaults.Web);
 
@@ -573,8 +572,7 @@ public class InterviewFlowTests
         using var camera = new InterviewTestHost();
         camera.Ollama.EvaluationScore = 88;
         var withCamera = await RunSessionWithCamera(camera, sendCamera: true);
-        var cameraResult = await camera.Call<CompleteInterviewResponseDto>(
-            c => c.CompleteInterview(withCamera.Id, FromJson<CompleteInterviewRequestDto>(CameraAssessmentJson)));
+        var cameraResult = await camera.Complete(withCamera.Id);
 
         Assert.Equal(withoutCamera.Scores, withCamera.Scores);
         Assert.All(withCamera.Breakdowns, b => Assert.Equal(4, b!.Count));

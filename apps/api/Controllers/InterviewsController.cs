@@ -22,7 +22,6 @@ public class InterviewsController : ControllerBase
     // Optional so tests can run the interview flow without starting local model or 3D servers.
     private readonly LocalModelManager? _localModelManager;
     private readonly AvatarSpeechService? _avatarSpeech;
-    private readonly VisualSessionAggregator _visualAggregator;
     private readonly IConfiguration _config;
     private readonly ILogger<InterviewsController> _logger;
     private readonly UserProfileService? _userProfile;
@@ -32,7 +31,6 @@ public class InterviewsController : ControllerBase
         IAiService aiService,
         LocalModelManager? localModelManager,
         AvatarSpeechService? avatarSpeech,
-        VisualSessionAggregator visualAggregator,
         IConfiguration config,
         ILogger<InterviewsController> logger,
         UserProfileService? userProfile = null)
@@ -41,7 +39,6 @@ public class InterviewsController : ControllerBase
         _aiService = aiService;
         _localModelManager = localModelManager;
         _avatarSpeech = avatarSpeech;
-        _visualAggregator = visualAggregator;
         _config = config;
         _logger = logger;
         _userProfile = userProfile;
@@ -288,36 +285,12 @@ public class InterviewsController : ControllerBase
             transcript.Add(new InterviewMessageDto("user", dto.Content, DateTime.UtcNow));
         }
 
-        // Resolve live camera telemetry (only used if camera is active and include_in_score is enabled)
-        var visualContext = dto.VisualContext;
-        if (visualContext is { CameraActive: true } && visualContext.VisualScore == 0)
-        {
-            var latestSample = _visualAggregator.GetLatestSample(interview.Id.ToString());
-            if (latestSample is not null)
-            {
-                visualContext = visualContext with
-                {
-                    PersonPresent = latestSample.PersonPresent,
-                    VisualScore = latestSample.OverallScore,
-                    PresenceScore = latestSample.PresenceScore,
-                    HandsScore = latestSample.HandsScore,
-                    LightingScore = latestSample.LightingScore,
-                    AppearanceScore = latestSample.AppearanceScore,
-                    PostureScore = latestSample.PostureScore,
-                    EmotionScore = latestSample.EmotionScore,
-                    Emotion = latestSample.Emotion,
-                    Summary = latestSample.Summary
-                };
-            }
-        }
-
         // Get AI evaluation, explanation, or next question
         var outcome = await _aiService.HandleTurnActionAsync(
             interview,
             transcript,
             action,
-            HttpContext.RequestAborted,
-            visualContext);
+            HttpContext.RequestAborted);
 
         // Append AI response (preserving optional 4-criteria scores in transcript metadata)
         if (!string.IsNullOrWhiteSpace(outcome.Message))
@@ -370,10 +343,7 @@ public class InterviewsController : ControllerBase
     }
 
     [HttpPost("{id:guid}/complete")]
-    public async Task<ActionResult<CompleteInterviewResponseDto>> CompleteInterview(
-        Guid id,
-        [FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)]
-        CompleteInterviewRequestDto? request = null)
+    public async Task<ActionResult<CompleteInterviewResponseDto>> CompleteInterview(Guid id)
     {
         var userId = User.GetUserId();
 

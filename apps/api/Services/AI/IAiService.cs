@@ -31,8 +31,7 @@ public interface IAiService
         Interview interview,
         List<InterviewMessageDto> transcript,
         string? action,
-        CancellationToken cancellationToken = default,
-        VisualContextDto? visualContext = null)
+        CancellationToken cancellationToken = default)
     {
         var msg = await GenerateNextResponseAsync(interview, transcript, cancellationToken);
         return new AiTurnOutcome(msg);

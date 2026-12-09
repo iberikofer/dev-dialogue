@@ -90,8 +90,6 @@ builder.Services.AddSingleton<UserProfileService>();
 builder.Services.AddSingleton<LocalModelManager>();
 builder.Services.AddSingleton<AvatarSpeechService>();
 builder.Services.AddSingleton<ParakeetSpeechToTextService>();
-builder.Services.AddSingleton<VisualSessionAggregator>();
-builder.Services.AddHttpClient<LocalVisionService>();
 builder.Services.AddSingleton<MockAiService>();
 // Prompts for the model, read once from Prompts/*.md next to the API (see Prompts/README.md)
 builder.Services.AddSingleton(sp => PromptLibrary.Load(sp.GetRequiredService<ILogger<PromptLibrary>>()));

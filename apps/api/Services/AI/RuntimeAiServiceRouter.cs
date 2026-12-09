@@ -50,8 +50,7 @@ public sealed class RuntimeAiServiceRouter : IAiService
         Interview interview,
         List<InterviewMessageDto> transcript,
         string? action,
-        CancellationToken cancellationToken = default,
-        VisualContextDto? visualContext = null)
-        => ActiveService.HandleTurnActionAsync(interview, transcript, action, cancellationToken, visualContext);
+        CancellationToken cancellationToken = default)
+        => ActiveService.HandleTurnActionAsync(interview, transcript, action, cancellationToken);
 }
 

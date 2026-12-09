@@ -27,28 +27,12 @@ public record CreateInterviewResponseDto(
     [property: JsonPropertyName("totalQuestions")] int? TotalQuestions = null
 );
 
-public record VisualContextDto(
-    [property: JsonPropertyName("camera_active")] bool CameraActive = false,
-    [property: JsonPropertyName("include_in_score")] bool IncludeInScore = true,
-    [property: JsonPropertyName("person_present")] bool PersonPresent = false,
-    [property: JsonPropertyName("visual_score")] int VisualScore = 0,
-    [property: JsonPropertyName("presence_score")] int PresenceScore = 0,
-    [property: JsonPropertyName("hands_score")] int HandsScore = 0,
-    [property: JsonPropertyName("lighting_score")] int LightingScore = 0,
-    [property: JsonPropertyName("appearance_score")] int AppearanceScore = 0,
-    [property: JsonPropertyName("posture_score")] int PostureScore = 0,
-    [property: JsonPropertyName("emotion_score")] int EmotionScore = 0,
-    [property: JsonPropertyName("emotion")] string Emotion = "neutral",
-    [property: JsonPropertyName("summary")] string Summary = ""
-);
-
 public record SendMessageDto(
     [Required(ErrorMessage = "Повідомлення не може бути порожнім")]
     [MaxLength(3000, ErrorMessage = "Відповідь перевищує ліміт у 3000 символів")]
     string Content,
 
-    [property: JsonPropertyName("action")] string? Action = null,
-    [property: JsonPropertyName("visual_context")] VisualContextDto? VisualContext = null
+    [property: JsonPropertyName("action")] string? Action = null
 );
 
 public record CriterionScoreDto(
@@ -95,21 +79,6 @@ public record RecommendationDto(
     [property: JsonPropertyName("resource")] string Resource
 );
 
-public record VisualCriteriaDto(
-    [property: JsonPropertyName("overall_score")] int OverallScore,
-    [property: JsonPropertyName("presence_score")] int PresenceScore,
-    [property: JsonPropertyName("hands_score")] int HandsScore,
-    [property: JsonPropertyName("lighting_score")] int LightingScore,
-    [property: JsonPropertyName("appearance_score")] int AppearanceScore,
-    [property: JsonPropertyName("posture_score")] int PostureScore,
-    [property: JsonPropertyName("emotion_score")] int EmotionScore = 75,
-    [property: JsonPropertyName("dominant_emotion")] string DominantEmotion = "neutral",
-    [property: JsonPropertyName("included_in_score")] bool IncludedInScore = true,
-    [property: JsonPropertyName("summary")] string Summary = "",
-    [property: JsonPropertyName("model")] string Model = "gemma4:e4b + 30 FPS CV",
-    [property: JsonPropertyName("samples_analyzed")] int SamplesAnalyzed = 0
-);
-
 public record InterviewFeedbackDto(
     [property: JsonPropertyName("summary")] string Summary,
     [property: JsonPropertyName("score")] int Score,
@@ -119,12 +88,7 @@ public record InterviewFeedbackDto(
     [property: JsonPropertyName("question_scores")] List<QuestionScoreDto> QuestionScores,
     [property: JsonPropertyName("average_response_seconds")] int AverageResponseSeconds = 0,
     [property: JsonPropertyName("total_duration_seconds")] int TotalDurationSeconds = 0,
-    [property: JsonPropertyName("timing_analysis")] string TimingAnalysis = "",
-    [property: JsonPropertyName("visual_assessment")] VisualCriteriaDto? VisualAssessment = null
-);
-
-public record CompleteInterviewRequestDto(
-    [property: JsonPropertyName("visual_assessment")] VisualCriteriaDto? VisualAssessment = null
+    [property: JsonPropertyName("timing_analysis")] string TimingAnalysis = ""
 );
 
 public record CompleteInterviewResponseDto(

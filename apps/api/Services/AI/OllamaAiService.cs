@@ -118,8 +118,7 @@ public class OllamaAiService : IAiService
         Interview interview,
         List<InterviewMessageDto> transcript,
         string? action,
-        CancellationToken cancellationToken = default,
-        VisualContextDto? visualContext = null)
+        CancellationToken cancellationToken = default)
     {
         var normalizedAction = string.IsNullOrWhiteSpace(action) ? "answer" : action.Trim().ToLowerInvariant();
         var isUk = interview.Language.Equals("uk", StringComparison.OrdinalIgnoreCase);

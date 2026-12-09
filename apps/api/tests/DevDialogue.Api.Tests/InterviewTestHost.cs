@@ -192,7 +192,7 @@ public sealed class InterviewTestHost : IDisposable
         using var scope = Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var controller = new InterviewsController(
-            db, _ai, null, null, new VisualSessionAggregator(), _config,
+            db, _ai, null, null, _config,
             NullLogger<InterviewsController>.Instance, Profile)
         {
             ControllerContext = new ControllerContext
