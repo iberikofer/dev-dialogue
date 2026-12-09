@@ -382,6 +382,10 @@ public class InterviewHarnessTests
     [InlineData("You stated correctly that one uses state. I expected a ref.", "You stated that one uses state. I expected a ref.")]
     [InlineData("You stated where data is stored. That part was accurate. I expected a ref.", "You stated where data is stored. I expected a ref.")]
     [InlineData("The input works correctly only with a ref.", "The input works correctly only with a ref.")]
+    [InlineData("Ви назвали три фази. Це правильно відображає загальну ідею. Бракувало очищення.", "Ви назвали три фази. Бракувало очищення.")]
+    [InlineData("Це правильно відображає загальну ідею. Бракувало очищення.", "Бракувало очищення.")]
+    [InlineData("You named three phases. This accurately reflects the general idea. Cleanup was missing.", "You named three phases. Cleanup was missing.")]
+    [InlineData("Цей хук відображає зміни стану в DOM.", "Цей хук відображає зміни стану в DOM.")]
     public void StripVerdicts_KeepsTheFact_DropsTheGrade(string text, string expected)
         => Assert.Equal(expected, InterviewHarness.StripVerdicts(text));
 

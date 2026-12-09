@@ -275,11 +275,13 @@ public static class InterviewHarness
         (new Regex(@"\s+(?:correctly|rightly)(?=\s+(?:states?|stated|points?|pointed|notes?|noted|identifies|identified|describes?|described|explains?|explained|mentions?|mentioned|says?|said)\b)|(?<=\b(?:stated|noted|pointed out|identified|described|explained|mentioned|said))\s+(?:correctly|rightly)(?=\s+that\b)", RegexOptions.IgnoreCase), ""),
         // A whole sentence that only grades: «That part was accurate.»
         (new Regex(@"(?:(?<=[.!?])\s+|^)(?:that|this)(?:\s+part)?\s+(?:was|is)\s+(?:accurate|correct|right)\.(?=\s|$)", RegexOptions.IgnoreCase), ""),
+        // A whole sentence that grades how the answer matches: «Це правильно відображає загальну ідею.»
+        (new Regex(@"(?:(?<=[.!?])\s+|^)(?:це|ця\s+відповідь|this|that|it|your\s+answer)\s+(?:загалом\s+|в\s+цілому\s+|цілком\s+|generally\s+)?(?:правильно|вірно|добре|точно|correctly|accurately|well)\s+(?:відображає|передає|описує|розкриває|відповідає|reflects|captures|conveys|describes|covers)[^.!?]*[.!](?=\s|$)", RegexOptions.IgnoreCase), ""),
     ];
 
     /// <summary>Takes the grade out of a sentence that states a fact: «Ви правильно описали X» becomes «Ви описали X».</summary>
     public static string StripVerdicts(string text)
-        => CapitalizeFirst(VerdictFixes.Aggregate(text ?? string.Empty, (current, fix) => fix.Pattern.Replace(current, fix.Replacement)));
+        => CapitalizeFirst(VerdictFixes.Aggregate(text ?? string.Empty, (current, fix) => fix.Pattern.Replace(current, fix.Replacement)).TrimStart());
 
     // Latin letters that look like Cyrillic ones. H is not here: in «Hук» it stands for «Х», not «Н».
     private static readonly Dictionary<char, char> LatinLookalikes = new()
