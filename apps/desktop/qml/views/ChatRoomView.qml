@@ -840,6 +840,7 @@ AppPage {
 
             // Zoom Bottom Toolbar (Mute / Stop / VOL / Sound Mode + Sound Cycler / Devices / Open Chat)
             Rectangle {
+                id: toolbar
                 Layout.fillWidth: true
                 implicitHeight: 52
                 Layout.preferredHeight: 52
@@ -848,11 +849,38 @@ AppPage {
                 border.width: 1
                 border.color: Theme.borderGlass
 
+                // When the labels do not fit (narrow window, chat open) the volume label and
+                // percent hide and Devices / Chat keep only their icons, so no button is cut off.
+                // labelsWidth is what those labels take; it tells when they fit again.
+                property bool compact: false
+                readonly property real labelsWidth: volumeLabel.implicitWidth + 32 + 2 * toolbarRow.spacing
+                    + devicesLabel.advanceWidth + chatLabel.advanceWidth + 2 * devicesBtn.spacing + 8
+                function fit() {
+                    compact = toolbarRow.implicitWidth + 24 + (compact ? labelsWidth : 0) > width
+                }
+                onWidthChanged: fit()
+                onLabelsWidthChanged: fit()
+
+                TextMetrics {
+                    id: devicesLabel
+                    font.family: Theme.fontSans
+                    font.pixelSize: Typography.xs
+                    font.weight: Typography.semibold
+                    text: chatVM.sessionLanguage === "uk" ? "Пристрої" : qsTr("Devices")
+                }
+                TextMetrics {
+                    id: chatLabel
+                    font: devicesLabel.font
+                    text: chatToggleBtn.label
+                }
+
                 RowLayout {
+                    id: toolbarRow
                     anchors.fill: parent
                     anchors.leftMargin: 12
                     anchors.rightMargin: 12
                     spacing: 8
+                    onImplicitWidthChanged: toolbar.fit()
 
                     TactileButton {
                         variant: chatVM.avatarMuted ? "danger" : "secondary"
@@ -875,6 +903,8 @@ AppPage {
                     }
 
                     MonoText {
+                        id: volumeLabel
+                        visible: !toolbar.compact
                         text: I18n.t("ГУЧН.", "VOL")
                         color: Theme.textMuted
                         font.pixelSize: Typography.micro
@@ -920,6 +950,7 @@ AppPage {
                     }
 
                     MonoText {
+                        visible: !toolbar.compact
                         Layout.preferredWidth: 32
                         text: Math.round(chatVM.avatarVolume * 100) + "%"
                         color: Theme.zinc300
@@ -1043,7 +1074,8 @@ AppPage {
                             : "secondary"
                         iconLeft: "sliders-horizontal"
                         iconSize: 14
-                        text: chatVM.sessionLanguage === "uk" ? "Пристрої" : qsTr("Devices")
+                        text: toolbar.compact ? "" : (chatVM.sessionLanguage === "uk" ? "Пристрої" : qsTr("Devices"))
+                        Accessible.name: chatVM.sessionLanguage === "uk" ? "Пристрої" : qsTr("Devices")
                         fontSize: Typography.xs
                         leftPadding: 10
                         rightPadding: 10
@@ -1064,16 +1096,22 @@ AppPage {
                         id: chatToggleBtn
                         variant: page.chatOpen ? "secondary" : "primary"
                         glow: !page.chatOpen
-                        text: page.chatOpen
+                        readonly property string label: page.chatOpen
                             ? (chatVM.sessionLanguage === "uk" ? "Сховати чат" : qsTr("Hide chat"))
                             : (chatVM.sessionLanguage === "uk" ? "Чат / Відповісти" : qsTr("Chat / Answer"))
+                        text: toolbar.compact ? "" : label
+                        Accessible.name: label
                         iconLeft: "bot"
                         iconSize: 15
                         fontSize: Typography.xs
-                        leftPadding: 14
-                        rightPadding: 14
+                        leftPadding: toolbar.compact ? 10 : 14
+                        rightPadding: toolbar.compact ? 10 : 14
                         implicitHeight: 36
                         onClicked: page.chatOpen = !page.chatOpen
+                        AppToolTip {
+                            visible: toolbar.compact && chatToggleBtn.hovered
+                            text: chatToggleBtn.label
+                        }
                     }
                 }
             }
