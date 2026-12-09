@@ -526,6 +526,44 @@ public static class InterviewHarness
         return PickUnused(forms, used, random);
     }
 
+    /// <summary>The greeting a first message starts with, or null.</summary>
+    public static string? GreetingOf(string message, IReadOnlyList<string> greetings)
+        => greetings.OrderByDescending(g => g.Length)
+            .FirstOrDefault(g => message.TrimStart().StartsWith(g, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// The greeting for a new interview: one that none of <paramref name="earlierFirstMessages"/> (the latest interviews,
+    /// oldest first) started with; once all are used, any but the last one used.
+    /// </summary>
+    public static string PickGreeting(IReadOnlyList<string> greetings, IReadOnlyList<string> earlierFirstMessages, Random random)
+    {
+        var used = earlierFirstMessages.Select(m => GreetingOf(m, greetings)).OfType<string>().ToList();
+        return PickUnused(greetings, used, random);
+    }
+
+    private static readonly Regex GreetingWords = new(
+        @"^\s*(?:добрий\s+день|доброго\s+дня|вітаю|привіт|hi\s+there|hi|hello|hey|good\s+(?:morning|afternoon|evening))(?!\p{L})[\s,.!]*",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    private static readonly Regex OwnName = new(@"владислав|vladyslav", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+    /// <summary>
+    /// The model's reply to the greeting prompt without a greeting of its own: the code says the greeting,
+    /// so «Добрий день, я Владислав.» before the request goes. Empty when nothing but a greeting is left.
+    /// </summary>
+    public static string DropOwnGreeting(string? reply)
+    {
+        var text = GreetingWords.Replace(reply ?? string.Empty, string.Empty, 1).Trim();
+        var name = OwnName.Match(text);
+        var firstEnd = text.IndexOfAny(['.', '!', '?']);
+        if (name.Success && (firstEnd < 0 || name.Index < firstEnd))
+        {
+            // «я Владислав, …» runs to the first stop after the name; the request comes after it.
+            var end = text.IndexOfAny(['.', '!', '?', ';', ':'], name.Index);
+            text = end < 0 || text[end] == '?' ? string.Empty : text[(end + 1)..].Trim();
+        }
+        return CapitalizeFirst(text);
+    }
+
     private static readonly string[] NeutralReactionsUk = ["Зрозуміло.", "Добре, далі.", "Прийнято."];
     private static readonly string[] NeutralReactionsEn = ["Got it.", "Okay, moving on.", "Noted."];
 

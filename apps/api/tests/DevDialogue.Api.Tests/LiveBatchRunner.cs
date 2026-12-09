@@ -774,6 +774,16 @@ public class LiveBatchRunner(ITestOutputHelper output)
                 sb.AppendLine($"- {g.Key}: {g.Count()}");
             }
             sb.AppendLine($"- sentences repeated in 3+ interviews: {repeated.Count}");
+            // The greeting should not sound the same in every interview: its first sentence, counted per language.
+            foreach (var lang in runs.GroupBy(r => r.Scenario.Language).OrderBy(g => g.Key))
+            {
+                var firsts = lang.Select(r => r.Turns.FirstOrDefault(t => t.Label == "greeting")?.Text)
+                    .Where(t => !string.IsNullOrWhiteSpace(t))
+                    .Select(t => SplitSentences(t!)[0])
+                    .GroupBy(s => s).OrderByDescending(g => g.Count()).ToList();
+                sb.AppendLine($"- greetings ({lang.Key}): {firsts.Count} different first sentences in {firsts.Sum(g => g.Count())} interviews; " +
+                              string.Join(" | ", firsts.Select(g => $"[{g.Count()}] {g.Key}")));
+            }
             sb.AppendLine("\n## Repeated sentences\n");
             foreach (var kv in repeated) sb.AppendLine($"- [{kv.Value.Count}] {kv.Key}");
             sb.AppendLine("\n## Flagged replies\n");

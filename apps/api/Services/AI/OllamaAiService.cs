@@ -1,8 +1,10 @@
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using DevDialogue.Api.Data;
 using DevDialogue.Api.Models.Dtos;
 using DevDialogue.Api.Models.Entities;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace DevDialogue.Api.Services.AI;
@@ -85,22 +87,53 @@ public class OllamaAiService : IAiService
         };
 
         var lang = Lang(isUk);
-        var systemPrompt = _prompts.Text("greeting", $"{lang} system");
+        // The same «Hi there, I'm Vladyslav» in every interview sounds like a robot: the code says a greeting
+        // the latest interviews in this language did not start with, and the model only asks about the candidate.
+        var greetings = _prompts.Text("greeting", $"{lang} greetings")
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var earlier = await RecentFirstMessagesAsync(dto.Language.ToLowerInvariant(), greetings.Length, cancellationToken);
+        var greeting = InterviewHarness.PickGreeting(greetings, earlier, Random.Shared);
+
+        var systemPrompt = _prompts.Text("greeting", $"{lang} system", ("greeting", greeting));
         var userPrompt = _prompts.Text("greeting", $"{lang} user",
             ("direction", dir.ToUpperInvariant()), ("level", level), ("stack", domainExamplesUk));
 
         var (reply, _) = await GenerateReplyAsync(systemPrompt, userPrompt, isUk, cancellationToken, numPredict: 180, temperature: 0.35);
+        reply = InterviewHarness.DropOwnGreeting(reply);
 
         if (!string.IsNullOrWhiteSpace(reply) &&
             reply.Contains('?') &&
             !reply.StartsWith("текст привітання", StringComparison.OrdinalIgnoreCase))
         {
-            return reply;
+            return greeting + " " + reply;
         }
 
-        return isUk
-            ? $"Добрий день, я Владислав. Розкажіть коротко про себе: який у вас досвід, на яку посаду в {dir.ToUpperInvariant()} ви йдете і з якими технологіями працюєте?"
-            : $"Hi, I'm Vladyslav. Tell me briefly about yourself: your experience, the {dir.ToUpperInvariant()} role you're aiming for and the tech you work with?";
+        return greeting + " " + (isUk
+            ? $"Розкажіть коротко про себе: який у вас досвід, на яку посаду в {dir.ToUpperInvariant()} ви йдете і з якими технологіями працюєте?"
+            : $"Tell me briefly about yourself: your experience, the {dir.ToUpperInvariant()} role you're aiming for and the tech you work with?");
+    }
+
+    /// <summary>First messages of the latest interviews in this language, oldest first; empty when the database can't say.</summary>
+    private async Task<List<string>> RecentFirstMessagesAsync(string language, int count, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var scope = _scopeFactory.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var transcripts = await db.Interviews
+                .Where(i => i.Language == language).OrderByDescending(i => i.CreatedAt).Take(count).Select(i => i.Transcript)
+                .ToListAsync(cancellationToken);
+            return transcripts
+                .Select(t => JsonSerializer.Deserialize<List<InterviewMessageDto>>(t)?.FirstOrDefault(m => m.Role == "assistant")?.Content)
+                .OfType<string>()
+                .Reverse()
+                .ToList();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Could not read the latest greetings; any greeting will do");
+            return [];
+        }
     }
 
     public string? FirstMessageKind => InterviewHarness.Kinds.Intro;

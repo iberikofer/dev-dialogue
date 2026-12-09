@@ -66,9 +66,15 @@ public sealed class FakeOllamaHandler : HttpMessageHandler
         {
             content = JsonSerializer.Serialize(new { summary = "Загалом впевнено, але є прогалини в деталях." });
         }
-        else if (system.Contains("Привітайся", StringComparison.Ordinal) || system.Contains("Greet in one", StringComparison.Ordinal))
+        else if (IsGreeting(system))
         {
-            content = JsonSerializer.Serialize(new { reply = "Привіт, я Владислав. Розкажи коротко про себе і свій стек?" });
+            // The model greets on its own although the code says the greeting; the code drops it.
+            content = JsonSerializer.Serialize(new
+            {
+                reply = system.Contains("Це початок розмови", StringComparison.Ordinal)
+                    ? "Добрий день, я Владислав. Розкажіть коротко про себе і свій стек?"
+                    : "Hi there, I'm Vladyslav. Tell me briefly about yourself and your stack?"
+            });
         }
         else if (BreakFirstLongReply && (system.Contains("Абзаци розділяй", StringComparison.Ordinal)
                                          || system.Contains("Separate paragraphs", StringComparison.Ordinal)))
@@ -100,7 +106,7 @@ public sealed class FakeOllamaHandler : HttpMessageHandler
         {
             content = JsonSerializer.Serialize(new { reply = ReplyWhenAskedForVy, emotion = "thinking" });
         }
-        else if (FirstRawReply != null && !system.Contains("Привітайся", StringComparison.Ordinal))
+        else if (FirstRawReply != null && !IsGreeting(system))
         {
             content = FirstRawReply;
             FirstRawReply = null;
@@ -116,6 +122,10 @@ public sealed class FakeOllamaHandler : HttpMessageHandler
             Content = new StringContent(envelope, Encoding.UTF8, "application/json")
         };
     }
+
+    private static bool IsGreeting(string system)
+        => system.Contains("Це початок розмови", StringComparison.Ordinal)
+           || system.Contains("This is the start of the conversation", StringComparison.Ordinal);
 }
 
 /// <summary>Interview API with an in-memory database and a fake Ollama.</summary>

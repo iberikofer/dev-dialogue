@@ -52,6 +52,30 @@ public class InterviewFlowTests
         Assert.Equal(0, detail.QuestionCount);
     }
 
+    [Theory]
+    [InlineData("uk", "Владислав")]
+    [InlineData("en", "Vladyslav")]
+    public async Task Start_GreetsDifferently_InTheNextInterviews(string language, string name)
+    {
+        using var host = new InterviewTestHost();
+        var prompts = PromptLibrary.Load(Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+        var greetings = prompts.Text("greeting", $"{language} greetings").Split('\n');
+
+        var firsts = new List<string>();
+        for (var i = 0; i <= greetings.Length; i++)
+        {
+            firsts.Add((await host.Start(language: language)).FirstQuestion);
+        }
+
+        // The model's own greeting is gone: the name comes once, in the greeting the code picked.
+        Assert.All(firsts, f => Assert.Single(System.Text.RegularExpressions.Regex.Matches(f, name)));
+        var used = firsts.Select(f => InterviewHarness.GreetingOf(f, greetings)).ToList();
+        Assert.DoesNotContain(null, used);
+        Assert.Equal(greetings.Length, used.Take(greetings.Length).Distinct().Count());
+        Assert.NotEqual(used[^2], used[^1]);
+        Assert.All(firsts, f => Assert.EndsWith("?", f));
+    }
+
     [Fact]
     public async Task Intro_IsNotScored_AndLeadsStraightToTheFirstQuestion()
     {

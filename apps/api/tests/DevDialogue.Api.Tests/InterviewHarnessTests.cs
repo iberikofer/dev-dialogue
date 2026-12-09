@@ -564,4 +564,42 @@ public class InterviewHarnessTests
         Assert.DoesNotContain(null, picked);
         Assert.Equal(5, picked.Count);
     }
+
+    private static readonly string[] Greetings =
+        ["Добрий день, я Владислав.", "Вітаю, мене звати Владислав.", "Вітаю на співбесіді, я Владислав."];
+
+    [Theory]
+    [InlineData("Вітаю, мене звати Владислав. Розкажіть про себе?", "Вітаю, мене звати Владислав.")]
+    [InlineData("  Добрий день, я Владислав. Розкажіть про себе?", "Добрий день, я Владислав.")]
+    [InlineData("Добрий день, мене звати Владислав. Розкажіть про себе?", null)]
+    public void GreetingOf_FindsTheGreetingAFirstMessageStartsWith(string message, string? expected)
+        => Assert.Equal(expected, InterviewHarness.GreetingOf(message, Greetings));
+
+    [Fact]
+    public void PickGreeting_SkipsGreetingsOfTheLatestInterviews_ThenOnlyTheLastOne()
+    {
+        for (var seed = 0; seed < 50; seed++)
+        {
+            var random = new Random(seed);
+            var earlier = new List<string> { "Добрий день, мене звати Владислав. Старе привітання?" };
+            for (var i = 0; i < Greetings.Length; i++)
+            {
+                earlier.Add(InterviewHarness.PickGreeting(Greetings, earlier, random) + " Розкажіть про себе?");
+            }
+
+            Assert.Equal(Greetings.Length, earlier.Select(m => InterviewHarness.GreetingOf(m, Greetings)).OfType<string>().Distinct().Count());
+            Assert.NotEqual(InterviewHarness.GreetingOf(earlier[^1], Greetings), InterviewHarness.PickGreeting(Greetings, earlier, random));
+        }
+    }
+
+    [Theory]
+    [InlineData("Розкажіть коротко про себе: досвід і стек?", "Розкажіть коротко про себе: досвід і стек?")]
+    [InlineData("Добрий день, я Владислав. Розкажіть коротко про себе?", "Розкажіть коротко про себе?")]
+    [InlineData("Добрий день! Розкажіть коротко про себе?", "Розкажіть коротко про себе?")]
+    [InlineData("Добрий день. Мене звати Владислав, я проводжу співбесіду. Розкажіть про себе?", "Розкажіть про себе?")]
+    [InlineData("Hi there, I'm Vladyslav; could you briefly tell me about your background?", "Could you briefly tell me about your background?")]
+    [InlineData("Hello, my name is Vladyslav. Tell me about yourself?", "Tell me about yourself?")]
+    [InlineData("Hi there, I'm Vladyslav.", "")]
+    public void DropOwnGreeting_LeavesOnlyTheRequest(string reply, string expected)
+        => Assert.Equal(expected, InterviewHarness.DropOwnGreeting(reply));
 }
