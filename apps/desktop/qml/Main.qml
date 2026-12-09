@@ -271,6 +271,7 @@ ApplicationWindow {
     Binding { target: achievementsVM; property: "uiLanguage"; value: I18n.language }
     Binding { target: analyticsVM; property: "uiLanguage"; value: I18n.language }
     Binding { target: libraryVM; property: "uiLanguage"; value: I18n.language }
+    Binding { target: leaderboardVM; property: "uiLanguage"; value: I18n.language }
 
     function syncAvatarVoiceForModelLanguage(lang) {
         const isEn = (lang || "").toLowerCase().startsWith("en")
@@ -549,7 +550,7 @@ ApplicationWindow {
             id: shell
             anchors.fill: parent
             anchors.margins: Theme.windowGap
-            visible: true
+            visible: !authVM.requiresAuth
 
             Sidebar {
                 id: sidebar
@@ -605,7 +606,7 @@ ApplicationWindow {
 
         LoginView {
             anchors.fill: parent
-            visible: authVM.authEnabled && authVM.isLoginModalOpen
+            visible: authVM.requiresAuth || (authVM.authEnabled && authVM.isLoginModalOpen)
             onNotify: (message, tone) => toast.show(message, tone)
         }
     }

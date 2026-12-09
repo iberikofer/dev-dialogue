@@ -28,6 +28,7 @@ public class AppDbContext : DbContext
             entity.HasKey(u => u.Id);
             entity.Property(u => u.Email).IsRequired();
             entity.Property(u => u.Role).HasDefaultValue("user");
+            entity.Property(u => u.LeaderboardOptIn).HasDefaultValue(false);
             entity.Property(u => u.DailyInterviewsCount).HasDefaultValue(0);
         });
 
@@ -49,6 +50,8 @@ public class AppDbContext : DbContext
 
             entity.HasIndex(i => i.UserId).HasDatabaseName("idx_interviews_user_id");
             entity.HasIndex(i => i.CreatedAt).HasDatabaseName("idx_interviews_created_at");
+            entity.HasIndex(i => new { i.Status, i.Direction, i.Level, i.Score })
+                  .HasDatabaseName("idx_interviews_leaderboard");
         });
 
         // QuestionsBank mapping

@@ -24,7 +24,9 @@ public class HealthController : ControllerBase
 
     [HttpGet]
     [Route("/api/health/db")]
-    public async Task<IActionResult> CheckDatabase([FromServices] AppDbContext db)
+    public async Task<IActionResult> CheckDatabase(
+        [FromServices] AppDbContext db,
+        [FromServices] ILogger<HealthController> logger)
     {
         try
         {
@@ -40,7 +42,8 @@ public class HealthController : ControllerBase
         }
         catch (Exception ex)
         {
-            return StatusCode(500, new { status = "DB error", message = ex.Message });
+            logger.LogError(ex, "Database health check failed.");
+            return StatusCode(500, new { status = "DB error" });
         }
     }
 

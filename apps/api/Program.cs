@@ -202,7 +202,9 @@ builder.Services.AddCors(options =>
     });
 });
 
-// Controllers & Swagger
+// Controllers, MemoryCache & Swagger
+builder.Services.AddMemoryCache();
+builder.Services.AddSingleton<DevDialogue.Api.Controllers.LeaderboardCacheState>();
 builder.Services.AddControllers();
 
 // Custom validation error response format

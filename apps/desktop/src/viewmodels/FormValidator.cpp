@@ -7,6 +7,7 @@ namespace devdialogue::viewmodels {
 namespace {
 
 constexpr int MinNicknameLength = 3;
+constexpr int MaxNicknameLength = 20;
 constexpr int MinPasswordLength = 8;
 constexpr int MaxPasswordLength = 72;
 
@@ -15,8 +16,9 @@ constexpr int MaxPasswordLength = 72;
 FormValidator::FormValidator(QObject* parent) : QObject(parent) {}
 
 bool FormValidator::isValidNickname(const QString& text) {
-    static const QRegularExpression pattern(QStringLiteral("^[a-zA-Z0-9_]+$"));
-    return text.size() >= MinNicknameLength && pattern.match(text).hasMatch();
+    static const QRegularExpression pattern(QStringLiteral("^[a-zA-Z0-9_-]+$"));
+    return text.size() >= MinNicknameLength && text.size() <= MaxNicknameLength
+        && pattern.match(text).hasMatch();
 }
 
 bool FormValidator::isValidPassword(const QString& text) {

@@ -99,6 +99,9 @@ namespace DevDialogue.Api.Migrations
                     b.HasIndex("UserId")
                         .HasDatabaseName("idx_interviews_user_id");
 
+                    b.HasIndex("Status", "Direction", "Level", "Score")
+                        .HasDatabaseName("idx_interviews_leaderboard");
+
                     b.ToTable("interviews", "public");
                 });
 
@@ -191,6 +194,17 @@ namespace DevDialogue.Api.Migrations
                     b.Property<DateOnly?>("LastInterviewDate")
                         .HasColumnType("date")
                         .HasColumnName("last_interview_date");
+
+                    b.Property<bool>("LeaderboardOptIn")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("leaderboard_opt_in");
+
+                    b.Property<string>("Nickname")
+                        .HasMaxLength(20)
+                        .HasColumnType("text")
+                        .HasColumnName("nickname");
 
                     b.Property<string>("Role")
                         .IsRequired()

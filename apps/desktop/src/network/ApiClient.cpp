@@ -32,8 +32,13 @@ void ApiClient::setTokens(const std::string& accessToken, const std::string& ref
     m_refreshToken = refreshToken;
 
     if (m_storage) {
-        m_storage->writeCredential(core::constants::StorageKeyAccessToken, accessToken);
-        m_storage->writeCredential(core::constants::StorageKeyRefreshToken, refreshToken);
+        if (m_persistTokens) {
+            m_storage->writeCredential(core::constants::StorageKeyAccessToken, accessToken);
+            m_storage->writeCredential(core::constants::StorageKeyRefreshToken, refreshToken);
+        } else {
+            m_storage->deleteCredential(core::constants::StorageKeyAccessToken);
+            m_storage->deleteCredential(core::constants::StorageKeyRefreshToken);
+        }
     }
 }
 

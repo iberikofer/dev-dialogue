@@ -52,6 +52,8 @@ public:
 
     std::string accessToken() const { return m_accessToken; }
     std::string refreshToken() const { return m_refreshToken; }
+    bool persistTokens() const { return m_persistTokens; }
+    void setPersistTokens(bool persist) { m_persistTokens = persist; }
     void setTokens(const std::string& accessToken, const std::string& refreshToken);
     void clearTokens();
 
@@ -102,6 +104,7 @@ private:
 
     std::string m_accessToken;
     std::string m_refreshToken;
+    bool m_persistTokens{true};
 
     bool m_isOnline{true};
     bool m_isWakingUp{false};
