@@ -181,7 +181,7 @@ public class OllamaAiService : IAiService
         var questionText = askedReference?.QuestionText ?? questionPromptMessage;
         var expectedAnswer = askedReference?.ExpectedAnswer ?? string.Empty;
 
-        var precheck = AssessCandidateAnswerQuality(lastUserAnswer, expectedAnswer);
+        var precheck = isIntroTurn ? AssessIntroAnswer(lastUserAnswer) : AssessCandidateAnswerQuality(lastUserAnswer, expectedAnswer);
         var (explicitActions, explicitUiCommands) = ExtractExplicitAvatarCommands(lastUserAnswer);
         var (retryAttempt, recentRetryReplies) = ExtractRetryContext(transcript);
         CriteriaEvaluationResult evaluation;
@@ -459,11 +459,13 @@ public class OllamaAiService : IAiService
             cancellationToken);
 
         Dictionary<string, int>? criteria = null;
+        var reaction = string.Empty;
         for (int i = transcript.Count - 1; i > lastUserIdx; i--)
         {
             if (transcript[i].Kind == InterviewHarness.Kinds.Evaluation && transcript[i].Criteria is { Count: > 0 })
             {
                 criteria = transcript[i].Criteria;
+                reaction = transcript[i].Content;
                 break;
             }
         }
@@ -491,7 +493,7 @@ public class OllamaAiService : IAiService
             var systemPrompt = _prompts.Text("explanation", $"{lang} system", ("task", task)) + Style(isUk, longForm: true);
             var userPrompt = _prompts.Text("explanation", $"{lang} user",
                 ("question", questionText), ("reference", expected), ("answer", userAnswer),
-                ("score", total), ("criteria", DescribeCriteria(criteria, isUk)));
+                ("score", total), ("criteria", DescribeCriteria(criteria, isUk)), ("reaction", reaction));
 
             bool timedOut;
             (comment, timedOut) = await GenerateLongReplyAsync(systemPrompt, userPrompt, isUk, cancellationToken,
@@ -500,13 +502,14 @@ public class OllamaAiService : IAiService
             {
                 return SlowModelOutcome(progress, totalQuestions, isUk);
             }
+            comment = InterviewHarness.StripVerdicts(comment);
 
             if (string.IsNullOrWhiteSpace(comment))
             {
                 comment = total >= 80
                     ? (isUk
-                        ? "Відповідь сильна: головне ви пояснили правильно. До повного балу бракувало хіба що дрібних деталей чи прикладу."
-                        : "A strong answer: you got the main point right. Only small details or an example were missing for a full score.")
+                        ? "Головне у відповіді є. До повного бала бракувало хіба що дрібних деталей чи прикладу."
+                        : "The main point is in the answer. Only small details or an example were missing for a full score.")
                     : (isUk
                         ? "Суть ви схопили, але бракувало деталей і прикладів, які я чекав почути."
                         : "You got the gist, but the details and examples I was looking for were missing.");
@@ -882,7 +885,7 @@ public class OllamaAiService : IAiService
 
         if (!string.IsNullOrWhiteSpace(reply) && !echoedUser)
         {
-            return (AppendCameraFeedbackIfActive(reply, visualContext, isUk), null);
+            return (AppendCameraFeedbackIfActive(InterviewHarness.StripVerdicts(reply), visualContext, isUk), null);
         }
 
         // No words from the reference or the answer: glued together they read as nonsense.
@@ -932,7 +935,10 @@ public class OllamaAiService : IAiService
         var userPrompt = _prompts.Text("intro-reaction", "user", ("direction", direction), ("level", level), ("answer", userAnswer));
         var (reply, _) = await GenerateReplyAsync(systemPrompt, userPrompt, isUk, cancellationToken, numPredict: 160, temperature: 0.35, maxSentences: 2);
 
-        if (!string.IsNullOrWhiteSpace(reply) && !reply.Contains('?'))
+        // No question, no quoted words of the candidate and no grading («гарна база»): the introduction is not scored.
+        if (!string.IsNullOrWhiteSpace(reply) && !reply.Contains('?')
+            && !Regex.IsMatch(reply, @"[«»""“”]|(?:^|\s)'")
+            && InterviewHarness.FindPhrases(reply, InterviewHarness.VerdictPhrases).Count == 0)
         {
             return AppendCameraFeedbackIfActive(reply, visualContext, isUk);
         }
@@ -1328,6 +1334,27 @@ public class OllamaAiService : IAiService
             }
             reply = Clean(json);
         }
+
+        // The interviewer never reproaches the candidate («ви заплуталися»): ask once more, then the caller's template.
+        var reproach = InterviewHarness.FindPhrases(reply, InterviewHarness.ReproachPhrases);
+        if (reproach.Count > 0)
+        {
+            DebugTraceLog.Add("AI Reproach", $"({string.Join(", ", reproach)}) -> asking the model again");
+            (json, timedOut) = await CallModelAsync(
+                systemPrompt + "\n" + _prompts.Text("corrections", $"{Lang(isUk)} reproach", ("words", string.Join(", ", reproach))),
+                userPrompt, cancellationToken, numPredict, temperature, limit);
+            if (timedOut)
+            {
+                return (string.Empty, null, true);
+            }
+            reply = Clean(json);
+            if (InterviewHarness.FindPhrases(reply, InterviewHarness.ReproachPhrases).Count > 0)
+            {
+                DebugTraceLog.Add("AI Reproach", "again -> template");
+                return (string.Empty, json, false);
+            }
+        }
+
         if (!isUk || reply.Length == 0)
         {
             return (reply, json, false);
@@ -1752,6 +1779,21 @@ public class OllamaAiService : IAiService
         "пофіг", "байдуже", "шлак", "фігня", "дурниця", "маячня", "нічого",
         "бла бла", "бла-бла", "bla bla", "blah", "lol", "лол", "haha", "ахах", "хаха"
     };
+
+    /// <summary>
+    /// The introduction is not scored: a short honest story («досвіду немає», «я студент», typos included) is fine.
+    /// Only an empty answer, a keyboard smash or a bare «ок»/«привіт» is asked for again.
+    /// </summary>
+    private static AnswerPrecheckKind AssessIntroAnswer(string userAnswer)
+    {
+        var kind = AssessCandidateAnswerQuality(userAnswer, string.Empty);
+        if (kind is AnswerPrecheckKind.Gibberish or AnswerPrecheckKind.EmptyOrTooShort)
+        {
+            return kind;
+        }
+        var normalized = Regex.Replace((userAnswer ?? string.Empty).Trim().ToLowerInvariant(), @"\s+", " ").TrimEnd('.', '!', '?');
+        return CasualJunkPhrases.Contains(normalized) ? AnswerPrecheckKind.CasualOrJunk : AnswerPrecheckKind.None;
+    }
 
     private static AnswerPrecheckKind AssessCandidateAnswerQuality(string userAnswer, string expectedAnswer)
     {

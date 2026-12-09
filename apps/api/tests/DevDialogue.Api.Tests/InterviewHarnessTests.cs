@@ -216,9 +216,9 @@ public class InterviewHarnessTests
     {
         var raw = "Перше. Друге.\n\n```\nlet a = 1;\n```\n\nТретє. Четверте. П'яте.";
 
-        var text = InterviewHarness.HumanizeLong(raw, 3);
+        var text = InterviewHarness.HumanizeLong(raw, 4);
 
-        Assert.Equal("Перше. Друге.\n\n```\nlet a = 1;\n```\n\nТретє.", text);
+        Assert.Equal("Перше. Друге.\n\n```\nlet a = 1;\n```\n\nТретє. Четверте.", text);
     }
 
     [Fact]
@@ -292,6 +292,79 @@ public class InterviewHarnessTests
     [InlineData("Цикл for (let i = 0; i < n; i++) тут зайвий.", "Цикл for (let i = 0; i < n; i++) тут зайвий.")]
     public void Humanize_SplitsSemicolonsIntoSentences(string text, string expected)
         => Assert.Equal(expected, InterviewHarness.Humanize(text));
+
+    [Theory]
+    [InlineData("У controlled компонентах значення керується станом React, а це правильно.", "це правильно")]
+    [InlineData("Ви правильно визначили ключовий момент.", "ви правильно")]
+    [InlineData("Це гарна база для старту.", "гарна база")]
+    [InlineData("That's right, the state lives in React.", "that's right")]
+    public void FindPhrases_CatchesVerdicts(string text, string expected)
+        => Assert.Contains(expected, InterviewHarness.FindPhrases(text, InterviewHarness.VerdictPhrases));
+
+    [Theory]
+    [InlineData("Ви щось заплуталися, коли сказали «досвіду не має»?", "заплутал")]
+    [InlineData("Тут ви помилилися з масивом залежностей.", "помилил")]
+    [InlineData("I'm not sure what you meant by that.", "not sure what you meant")]
+    public void FindPhrases_CatchesReproaches(string text, string expected)
+        => Assert.Contains(expected, InterviewHarness.FindPhrases(text, InterviewHarness.ReproachPhrases));
+
+    [Theory]
+    [InlineData("Про масив залежностей не сказано, а від нього залежить, коли спрацює ефект.")]
+    [InlineData("Так. Cleanup прибирає підписки перед наступним запуском.")]
+    [InlineData("Люди часто помиляються з масивом залежностей.")]
+    public void FindPhrases_IgnoresPlainStatements(string text)
+    {
+        Assert.Empty(InterviewHarness.FindPhrases(text, InterviewHarness.VerdictPhrases));
+        Assert.Empty(InterviewHarness.FindPhrases(text, InterviewHarness.ReproachPhrases));
+    }
+
+    [Fact]
+    public void HumanizeLong_JoinsALastParagraphOfOneSentence_ToThePreviousOne()
+    {
+        var text = InterviewHarness.HumanizeLong(
+            "Перше речення. Друге речення.\n\nТретє речення. Четверте речення.\n\nП'яте речення.", 10);
+
+        Assert.Equal("Перше речення. Друге речення.\n\nТретє речення. Четверте речення. П'яте речення.", text);
+    }
+
+    [Fact]
+    public void HumanizeLong_MovesALastSentenceAfterCode_IntoTheTextBeforeTheCodeLeadIn()
+    {
+        var text = InterviewHarness.HumanizeLong(
+            "Перше речення. Друге речення.\n\nОсь приклад:\n\n```js\nuseEffect(f, []);\n```\n\nТипова помилка — забути залежність.", 10);
+
+        Assert.Equal("Перше речення. Друге речення. Типова помилка — забути залежність.\n\nОсь приклад:\n\n```js\nuseEffect(f, []);\n```", text);
+    }
+
+    [Theory]
+    [InlineData("Ви правильно описали механізм controlled компонентів.", "Ви описали механізм controlled компонентів.")]
+    [InlineData("У controlled компонентах значення керується станом React, а це правильно.", "У controlled компонентах значення керується станом React.")]
+    [InlineData("You correctly stated that the value lives in state.", "You stated that the value lives in state.")]
+    [InlineData("Ви згадали cleanup. Люди часто помиляються з масивом.", "Ви згадали cleanup. Люди часто помиляються з масивом.")]
+    public void StripVerdicts_KeepsTheFact_DropsTheGrade(string text, string expected)
+        => Assert.Equal(expected, InterviewHarness.StripVerdicts(text));
+
+    [Fact]
+    public void HumanizeLong_TurnsAParagraphOfQuotedCode_IntoACodeBlock()
+    {
+        var text = InterviewHarness.HumanizeLong(
+            "Uncontrolled значення бере ref. Так простіше для простих форм.\n\n'const inputRef = useRef(null);'. 'inputRef.current.focus();'.", 10);
+
+        Assert.Equal("Uncontrolled значення бере ref. Так простіше для простих форм.\n\n```\nconst inputRef = useRef(null);\ninputRef.current.focus();\n```", text);
+    }
+
+    [Fact]
+    public void Humanize_KeepsTheBracketsOfACallInASentence()
+        => Assert.Equal("Фокус ставить inputRef.current.focus() після монтування.",
+            InterviewHarness.Humanize("Фокус ставить inputRef.current.focus() після монтування."));
+
+    [Fact]
+    public void HumanizeLong_KeepsAOneSentenceParagraph_BeforeCode()
+    {
+        var text = InterviewHarness.HumanizeLong("Перше речення. Друге речення.\n\nОсь приклад:\n\n```js\nuseEffect(f, []);\n```", 10);
+
+        Assert.EndsWith("Ось приклад:\n\n```js\nuseEffect(f, []);\n```", text);
+    }
 
     [Theory]
     [InlineData("Поясніть різницю між TCP та UDP.")]

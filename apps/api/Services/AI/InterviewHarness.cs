@@ -188,6 +188,44 @@ public static class InterviewHarness
         return found;
     }
 
+    /// <summary>Words that grade an answer like a teacher would; the interviewer states facts instead.</summary>
+    public static readonly IReadOnlyList<string> VerdictPhrases =
+    [
+        "чітко опис", "чітко поясн", "добре опис", "добре поясн", "це достатньо", "цього достатньо",
+        "правильно зрозумі", "ви правильно", "це правильно", "чудово", "відмінно", "гарна база", "хороша база", "гарний старт", "це цікаво", "цікава думка",
+        "clearly described", "clearly explained", "well explained", "explained well", "described well",
+        "that's enough", "that is enough", "understood correctly", "understood it correctly", "you correctly", "you rightly",
+        "that's right", "that is right", "that's correct", "that is correct", "great", "excellent",
+        "good foundation", "solid foundation", "good base", "good start", "interesting"
+    ];
+
+    /// <summary>Reproaches: the interviewer never tells the candidate they got confused or made a mistake.</summary>
+    public static readonly IReadOnlyList<string> ReproachPhrases =
+    [
+        "заплутал", "помилил", "незрозуміло, що ви мали на увазі", "не зрозумів, що ви мали на увазі",
+        "не зовсім зрозуміло, що ви мали на увазі",
+        "you got confused", "you're confused", "you are confused", "you made a mistake", "you were wrong",
+        "unclear what you meant", "not sure what you meant", "not clear what you meant"
+    ];
+
+    private static readonly (Regex Pattern, string Replacement)[] VerdictFixes =
+    [
+        // «Ви правильно описали» -> «Ви описали»: the fact stays, the grade goes.
+        (new Regex(@"(?<!\p{L})(ви|you)\s+(правильно|вірно|чітко|добре|correctly|rightly|clearly)\s+(?=\p{L})", RegexOptions.IgnoreCase), "$1 "),
+        // «…, а це правильно.» -> «….»
+        (new Regex(@",?\s*(?:(?:а|і|й|and)\s+)?(?:це|that's|that\s+is)\s+(?:правильно|вірно|right|correct)(?=[.!;]|$)", RegexOptions.IgnoreCase), ""),
+    ];
+
+    /// <summary>Takes the grade out of a sentence that states a fact: «Ви правильно описали X» becomes «Ви описали X».</summary>
+    public static string StripVerdicts(string text)
+        => VerdictFixes.Aggregate(text ?? string.Empty, (current, fix) => fix.Pattern.Replace(current, fix.Replacement));
+
+    /// <summary>The <paramref name="phrases"/> found in a reply (each counts from the start of a word), case ignored.</summary>
+    public static List<string> FindPhrases(string? text, IReadOnlyList<string> phrases)
+        => string.IsNullOrWhiteSpace(text)
+            ? []
+            : phrases.Where(p => Regex.IsMatch(text, $@"(?<!\p{{L}}){Regex.Escape(p)}", RegexOptions.IgnoreCase)).ToList();
+
     /// <summary>How often reactions to a scored answer asked the candidate something: asked for again, then replaced by a template.</summary>
     public static class ReactionQuestionStats
     {
@@ -575,6 +613,23 @@ public static class InterviewHarness
                 output.Add(paragraph);
             }
         }
+        // A last paragraph of one sentence (often what the sentence limit left of it) reads as cut off:
+        // it joins the last text paragraph before it. After code it skips the line that leads into the code («Ось приклад:»).
+        if (output.Count >= 2 && !output[^1].StartsWith("```", StringComparison.Ordinal) && SplitSentences(output[^1]).Count == 1)
+        {
+            var target = output.Count - 2;
+            var afterCode = false;
+            while (target >= 0 && (output[target].StartsWith("```", StringComparison.Ordinal) || (afterCode && output[target].TrimEnd().EndsWith(':'))))
+            {
+                afterCode |= output[target].StartsWith("```", StringComparison.Ordinal);
+                target--;
+            }
+            if (target >= 0)
+            {
+                output[target] += " " + output[^1];
+                output.RemoveAt(output.Count - 1);
+            }
+        }
         // Code alone, without a word around it, is not an explanation.
         return output.Any(p => !p.StartsWith("```", StringComparison.Ordinal)) ? string.Join("\n\n", output) : string.Empty;
     }
@@ -583,7 +638,13 @@ public static class InterviewHarness
         => Regex.Split(text, @"\n\s*\n")
             .Select(p => p.Trim())
             .Where(p => p.Length > 0)
-            .Select(p => (false, p));
+            .Select(p => QuotedCode.IsMatch(p) && Regex.IsMatch(p, @"[;=(){}]")
+                // Code the model put in quotes instead of a ``` block: «'const r = useRef(null);'. 'r.current.focus();'».
+                ? (true, "```\n" + string.Join("\n", Regex.Matches(p, "'([^']+)'").Select(m => m.Groups[1].Value.Trim())) + "\n```")
+                : (false, p));
+
+    // A paragraph made only of 'quoted' fragments.
+    private static readonly Regex QuotedCode = new(@"^(?:'[^'\n]+'[.;,]?\s*)+$", RegexOptions.Compiled);
 
     private static string JoinSentences(IEnumerable<string> sentences)
     {
@@ -620,7 +681,8 @@ public static class InterviewHarness
         clean = Regex.Replace(clean, @"\s+", " ").Trim();
         clean = Regex.Replace(clean, @"\s+([.,!?;:])", "$1");
         clean = Regex.Replace(clean, @"!{2,}", "!");
-        clean = Regex.Replace(clean, @"\(\s*\)", string.Empty);
+        // Brackets a removed score left empty; «useRef()» in a sentence keeps its brackets.
+        clean = Regex.Replace(clean, @"(?<!\w)\(\s*\)", string.Empty);
 
         var sentences = SplitSentences(clean)
             .Where(s => !IsStockSentence(s))

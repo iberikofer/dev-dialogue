@@ -84,6 +84,91 @@ public class LiveOllamaTests(ITestOutputHelper output)
         }
     }
 
+    /// <summary>
+    /// Short honest introductions (no experience, a student, typos), then the interview from the user's report
+    /// (frontend junior, controlled vs uncontrolled components) in uk and en. Writes a markdown log to DD_LIVE_OUT.
+    /// Skipped unless DD_LIVE_INTROS=1.
+    /// </summary>
+    [Fact]
+    public async Task LiveIntros_AndTheReportedInterview()
+    {
+        var outPath = Environment.GetEnvironmentVariable("DD_LIVE_OUT");
+        if (Environment.GetEnvironmentVariable("DD_LIVE_INTROS") != "1" || string.IsNullOrWhiteSpace(outPath))
+        {
+            output.WriteLine("Skipped: set DD_LIVE_INTROS=1 and DD_LIVE_OUT to a markdown file.");
+            return;
+        }
+
+        var log = new System.Text.StringBuilder("# Introductions and the reported interview\n");
+        (string Lang, string Text)[] intros =
+        [
+            ("uk", "Доброго дня, досвіду не має, на веб дизайнера"),
+            ("uk", "Студент"),
+            ("uk", "я студент 3 курсу, вчу JS"),
+            ("uk", "досвиду немаэ поки, вчуся сам по ютубу"),
+            ("uk", "Привіт. Комерційного досвіду ще нема, робив пару лендингів для себе"),
+            ("en", "Hi, no experience yet, I want to be a web designer"),
+            ("en", "I'm a student"),
+            ("en", "learnig JS rn, no job yet"),
+        ];
+        log.AppendLine("\n## Introductions\n");
+        foreach (var (lang, text) in intros)
+        {
+            using var host = new InterviewTestHost(technicalQuestions: 1, liveOllamaUrl: "http://127.0.0.1:11434");
+            var start = await host.Start("frontend", "junior", lang);
+            var reply = await host.Answer(start.InterviewId, text);
+            var accepted = reply.QuestionNumber == 1;
+            log.AppendLine($"**{lang} · Кандидат:** {text}\n\n**Агент ({(accepted ? "прийняв" : "ПОВТОР")}):** {reply.Message.Split("\n\n")[0]}\n");
+        }
+
+        foreach (var lang in new[] { "uk", "en" })
+        {
+            var uk = lang == "uk";
+            using var host = new InterviewTestHost(technicalQuestions: 1, liveOllamaUrl: "http://127.0.0.1:11434");
+            await OnlyControlledComponentsQuestion(host);
+            log.AppendLine($"\n## The reported interview, {lang}\n");
+            var start = await host.Start("frontend", "junior", lang);
+            log.AppendLine($"**Агент:** {start.FirstQuestion}\n");
+            var intro = uk ? "Доброго дня, досвіду не має, на веб дизайнера" : "Hi, no experience yet, I want to be a web designer";
+            log.AppendLine($"**Кандидат:** {intro}\n");
+            var afterIntro = await host.Answer(start.InterviewId, intro);
+            log.AppendLine($"**Агент:** {afterIntro.Message}\n");
+            var answer = uk
+                ? "У controlled компонентах значення керується станом React і змінюється через onChange. У uncontrolled значення зберігається в самому DOM."
+                : "In controlled components the value is driven by React state and changes through onChange. In uncontrolled ones the value lives in the DOM itself.";
+            log.AppendLine($"**Кандидат:** {answer}\n");
+            var scored = await host.Answer(start.InterviewId, answer);
+            log.AppendLine($"**Агент [реакція, бал {scored.LastScore}]:** {scored.Message}\n");
+            log.AppendLine($"**Агент [еталон]:** {(await host.Act(start.InterviewId, "explain_reference")).Message}\n");
+            log.AppendLine($"**Агент [чому такий бал]:** {(await host.Act(start.InterviewId, "explain_answer")).Message}\n");
+        }
+
+        await File.WriteAllTextAsync(outPath, log.ToString(), System.Text.Encoding.UTF8);
+        output.WriteLine(log.ToString());
+    }
+
+    /// <summary>Leaves only the controlled vs uncontrolled components question among the frontend ones.</summary>
+    private static async Task OnlyControlledComponentsQuestion(InterviewTestHost host)
+    {
+        using var scope = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.CreateScope(host.Services);
+        var db = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions
+            .GetRequiredService<DevDialogue.Api.Data.AppDbContext>(scope.ServiceProvider);
+        foreach (var q in db.QuestionsBank.Where(q => q.Direction == "frontend").ToList())
+        {
+            q.IsActive = q.QuestionText.Contains("controlled", StringComparison.OrdinalIgnoreCase);
+        }
+        // The seeded bank has Ukrainian questions only; English ones come from a built-in list at random.
+        db.QuestionsBank.Add(new DevDialogue.Api.Models.Entities.QuestionBank
+        {
+            Direction = "frontend",
+            Level = "junior",
+            Topic = "React Components & State",
+            QuestionText = "What is the difference between controlled and uncontrolled components in React forms?",
+            ExpectedAnswer = "Controlled components store value in React state updated via onChange; uncontrolled components keep value in the DOM accessed via ref."
+        });
+        await db.SaveChangesAsync();
+    }
+
     private void Log(string label, string text, List<string> replies)
     {
         replies.Add(text);

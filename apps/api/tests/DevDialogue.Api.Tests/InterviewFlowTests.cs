@@ -66,6 +66,69 @@ public class InterviewFlowTests
         Assert.Contains("\n\n", reply.Message); // short reaction, then the question
     }
 
+    [Theory]
+    [InlineData("Доброго дня, досвіду не має, на веб дизайнера")]
+    [InlineData("Студент")]
+    [InlineData("я студент, вчу JS")]
+    [InlineData("досвиду немаэ поки, вчуся сам")]
+    [InlineData("Hi, no experience yet, I'm a student")]
+    public async Task Intro_AShortHonestAnswer_IsAccepted(string intro)
+    {
+        using var host = new InterviewTestHost();
+        var start = await host.Start();
+
+        var reply = await host.Answer(start.InterviewId, intro);
+
+        Assert.Equal(1, reply.QuestionNumber);
+        Assert.Contains("\n\n", reply.Message);
+    }
+
+    [Theory]
+    [InlineData("ок")]
+    [InlineData("привіт")]
+    [InlineData("йцукенгшщ")]
+    [InlineData("..")]
+    public async Task Intro_JunkOrNothing_IsAskedForAgain(string intro)
+    {
+        using var host = new InterviewTestHost();
+        var start = await host.Start();
+
+        var reply = await host.Answer(start.InterviewId, intro);
+
+        Assert.NotEqual(1, reply.QuestionNumber);
+        Assert.DoesNotContain("\n\n", reply.Message);
+    }
+
+    [Theory]
+    [InlineData("Ви згадали «HTML, CSS і JavaScript». Тоді перейдемо до технічних питань.")]
+    [InlineData("Це гарна база для старту. Тоді перейдемо до технічних питань.")]
+    public async Task IntroReaction_WithQuotesOrGrading_IsReplacedByATemplate(string modelReply)
+    {
+        using var host = new InterviewTestHost();
+        host.Ollama.Reply = modelReply;
+        var start = await host.Start();
+
+        var reply = await host.Answer(start.InterviewId, Intro);
+
+        Assert.StartsWith("Зрозумів, дякую. Тоді перейдемо до технічних питань.", reply.Message);
+    }
+
+    [Fact]
+    public async Task ReplyWithAReproach_IsAskedForAgainWithoutOne()
+    {
+        using var host = new InterviewTestHost();
+        host.Ollama.EvaluationScore = 74;
+        host.Ollama.Reply = "Ви заплуталися з масивом залежностей. Про cleanup не сказано, а він прибирає підписки.";
+        host.Ollama.ReplyWhenAskedNoReproach = "Про cleanup не сказано, а він прибирає підписки.";
+        var start = await host.Start();
+        await host.Answer(start.InterviewId, Intro);
+
+        var reply = await host.Answer(start.InterviewId,
+            "useEffect синхронізує компонент із зовнішніми системами, наприклад підписується на події.");
+
+        Assert.Equal("Про cleanup не сказано, а він прибирає підписки.", reply.Message);
+    }
+
     [Fact]
     public async Task Session_AsksExactlyTheConfiguredNumberOfQuestions_ThenOffersFinish()
     {
@@ -216,6 +279,8 @@ public class InterviewFlowTests
         var request = host.Ollama.Requests.Last();
         Assert.Contains($"Бал: {scored.LastScore} зі 100", request.User);
         Assert.Contains("Найнижче оцінено", request.User);
+        // The explanation names the same main gap as the reaction, so it gets the reaction.
+        Assert.Contains($"Твоя реакція на відповідь: {scored.Message}", request.User);
         Assert.Contains(scored.LastScore switch { >= 90 => "Бал дуже високий", >= 80 => "Бал високий", >= 50 => "Бал середній", _ => "Бал низький" }, request.System);
     }
 

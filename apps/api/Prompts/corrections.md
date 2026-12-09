@@ -6,6 +6,8 @@
 - «no question» — реакція на оцінену відповідь (reaction.md) поставила кандидатові питання або попросила щось
   уточнити, а відповісти на неї кандидат не може; {words} — знайдені слова через кому («?» — знак питання).
   Якщо й друга спроба з питанням, код бере свою нейтральну фразу.
+- «reproach» — репліка дорікнула кандидату («ви заплуталися», «you made a mistake»); {words} — знайдені слова.
+  Якщо й друга спроба з докором, код бере свій шаблон.
 - «quotes» — довга репліка (еталон, розбір бала) прийшла порожньою або обрізаною.
 
 На фразу «Напиши заново тільки на «ви»» спирається тестовий фейк Ollama (InterviewTestHost.cs).
@@ -21,6 +23,14 @@
 ## en no question
 
 In the previous attempt you asked the candidate something or asked them to clarify ({words}). They can't answer that: after the reaction they only move on. Write it again with no question and no request. State what was missing as a fact.
+
+## uk reproach
+
+У попередній спробі ти дорікнув кандидату ({words}). Так не можна: напиши заново без докорів, одруківок і розмовних слів не помічай, говори тільки про суть.
+
+## en reproach
+
+In the previous attempt you reproached the candidate ({words}). Don't: write it again without reproach, ignore typos and casual words, talk only about the substance.
 
 ## uk quotes
 

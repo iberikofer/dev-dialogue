@@ -189,7 +189,8 @@ public class LiveBatchRunner(ITestOutputHelper output)
                 {
                     "reference" => await Judge.Reference(http, question, t.Text),
                     "evaluation" => await Judge.Reaction(http, question, answer, t.Text),
-                    _ => await Judge.Explanation(http, question, answer, t.Score ?? 0, t.Text)
+                    _ => await Judge.Explanation(http, question, answer, t.Score ?? 0, t.Text,
+                        run.Turns.Take(i).LastOrDefault(x => x.Label == "evaluation")?.Text ?? "")
                 };
                 rows.Add((run.FileName, t.Label, t.Score, verdict, t.Text));
             }
@@ -211,6 +212,7 @@ public class LiveBatchRunner(ITestOutputHelper output)
         sb.AppendLine($"- matches the score: {exps.Count(r => Is(r.Verdict, "matches_score"))} of {exps.Count}");
         sb.AppendLine($"- names a gap the answer does not have: {exps.Count(r => Is(r.Verdict, "invented_gap"))}");
         sb.AppendLine($"- general advice: {exps.Count(r => Is(r.Verdict, "generic_advice"))}");
+        sb.AppendLine($"- names a different main gap than the reaction: {exps.Count(r => Is(r.Verdict, "other_gap"))}");
         sb.AppendLine($"\n## Reactions: {reactions.Count}\n");
         sb.AppendLine($"- names as missing what the answer has: {reactions.Count(r => Is(r.Verdict, "invented_gap"))}");
         sb.AppendLine("\n## Flagged\n");
@@ -221,6 +223,7 @@ public class LiveBatchRunner(ITestOutputHelper output)
                 "reference" => !Is(r.Verdict, "complete") || !Is(r.Verdict, "how"),
                 "evaluation" => Is(r.Verdict, "invented_gap"),
                 _ => !Is(r.Verdict, "matches_score") || Is(r.Verdict, "invented_gap") || Is(r.Verdict, "generic_advice")
+                     || Is(r.Verdict, "other_gap")
             };
             if (bad)
             {
@@ -241,14 +244,16 @@ public class LiveBatchRunner(ITestOutputHelper output)
             "mistake: it names a common mistake. complete: someone who reads it could answer the question well.",
             $"Question: {question}\nExplanation: {reply}");
 
-        public static Task<JsonElement> Explanation(HttpClient http, string question, string answer, int score, string reply) => Ask(http,
+        public static Task<JsonElement> Explanation(HttpClient http, string question, string answer, int score, string reply, string reaction) => Ask(http,
             "You check how an interviewer explained the score of a candidate's answer. " +
-            "Reply ONLY with JSON: {\"matches_score\":true|false,\"invented_gap\":true|false,\"generic_advice\":true|false,\"reason\":\"one short sentence\"}. " +
+            "Reply ONLY with JSON: {\"matches_score\":true|false,\"invented_gap\":true|false,\"generic_advice\":true|false,\"other_gap\":true|false,\"reason\":\"one short sentence\"}. " +
+            "other_gap: the earlier reaction named one main missing point, and the explanation names a different one as the main gap " +
+            "and leaves the reaction's point out (false if the reaction named nothing missing). " +
             "matches_score: the explanation fits the score (a high score: mostly what was good, plus small gaps; " +
             "a middle score: what was right and what was missing; a low score: what was missing or wrong). " +
             "invented_gap: it says something is missing that the candidate's answer actually contains. " +
             "generic_advice: it gives general advice that has nothing to do with this answer.",
-            $"Question: {question}\nCandidate answer: {answer}\nScore: {score} out of 100\nExplanation: {reply}");
+            $"Question: {question}\nCandidate answer: {answer}\nScore: {score} out of 100\nEarlier reaction: {reaction}\nExplanation: {reply}");
 
         public static Task<JsonElement> Reaction(HttpClient http, string question, string answer, string reply) => Ask(http,
             "You check an interviewer's short reaction to a candidate's answer. " +
@@ -605,13 +610,11 @@ public class LiveBatchRunner(ITestOutputHelper output)
             "good", "great", "excellent", "nice", "well done", "correct", "exactly", "spot on", "solid"
         ];
         // A reaction to an answer confirms or corrects it, it doesn't grade it in words like a teacher.
-        private static readonly string[] Verdicts =
-        [
-            "чітко опис", "чітко поясн", "добре опис", "добре поясн", "це достатньо", "цього достатньо",
-            "правильно зрозумі", "ви правильно", "чудово", "відмінно",
-            "clearly described", "clearly explained", "well explained", "explained well", "described well",
-            "that's enough", "that is enough", "understood correctly", "understood it correctly", "you correctly", "great", "excellent"
-        ];
+        private static readonly IReadOnlyList<string> Verdicts = InterviewHarness.VerdictPhrases;
+        // The reference is a model answer, not a review of the candidate's one.
+        private static readonly Regex TalksAboutTheAnswer = new(
+            @"(?<!\p{L})(ви згадали|ви сказали|ви написали|у вашій відповіді|ваша відповідь|you mentioned|you said|you wrote|your answer)(?!\p{L})",
+            RegexOptions.IgnoreCase);
         private static readonly string[] Farewells =
         [
             "до побачення", "дякую за співбесіду", "дякую за час", "успіхів", "бувай", "до зустрічі", "на цьому все",
@@ -681,7 +684,20 @@ public class LiveBatchRunner(ITestOutputHelper output)
                     }
                     if (t.Label == "evaluation" && DevDialogue.Api.Services.AI.InterviewHarness.FindQuestion(speech) is { Count: > 0 } asked)
                         Flag($"question in reaction ({string.Join(", ", asked.Distinct())})");
-                    if (t.Label == "evaluation" && Verdicts.Any(p => Regex.IsMatch(low, $@"(?<!\p{{L}}){Regex.Escape(p)}"))) Flag("verdict in reaction");
+                    if (t.Label is "evaluation" or "explanation" or "intro_reaction"
+                        && InterviewHarness.FindPhrases(speech, Verdicts) is { Count: > 0 } verdicts)
+                        Flag($"verdict in {(t.Label == "evaluation" ? "reaction" : t.Label)} ({string.Join(", ", verdicts)})");
+                    if (InterviewHarness.FindPhrases(speech, InterviewHarness.ReproachPhrases) is { Count: > 0 } reproach)
+                        Flag($"reproach ({string.Join(", ", reproach)})");
+                    if (t.Label == "intro_reaction" && Regex.IsMatch(speech, @"[«»""“”]|(?:^|\s)'")) Flag("quotes the candidate in intro reaction");
+                    if (t.Label is "evaluation" or "explanation" && Regex.IsMatch(speech, @"(?<!\p{L})(еталон\p{L}*|the reference)(?!\p{L})", RegexOptions.IgnoreCase))
+                        Flag("mentions the reference");
+                    if (t.Label == "reference" && TalksAboutTheAnswer.Match(speech) is { Success: true } about)
+                        Flag($"reference talks about the candidate's answer ({about.Value})");
+                    if (t.Label is "reference" or "explanation"
+                        && CodeBlock.Replace(t.Text, "```").Split("\n\n").Select(p => p.Trim()).Where(p => p.Length > 0).ToList() is { Count: >= 2 } paragraphs
+                        && !paragraphs[^1].StartsWith("```") && SplitSentences(paragraphs[^1]).Count == 1)
+                        Flag("one-sentence last paragraph");
                     if (Farewells.Any(low.Contains)) Flag("farewell");
                     if (Bureaucratese.Any(low.Contains)) Flag("bureaucratese");
                     if (Regex.IsMatch(speech, @"\*\*|__|`|^\s*[-•*]\s|^\s*\d+[.)]\s|^\s*#", RegexOptions.Multiline)) Flag("markdown/list");
