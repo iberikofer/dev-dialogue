@@ -199,6 +199,20 @@ public class InterviewFlowTests
         Assert.Equal("Пропущено, як прочитати значення uncontrolled поля через ref, а без цього форму не відправити.", reply.Message);
     }
 
+    [Fact]
+    public async Task ReactionSayingNothingIsMissing_Below85_IsAskedToNameTheGap()
+    {
+        using var host = new InterviewTestHost();
+        host.Ollama.EvaluationScore = 78;
+        host.Ollama.EvaluationVerdict = "partial";
+        host.Ollama.Reply = "Згоден. По суті тут додати нічого.";
+        host.Ollama.ReplyWhenAskedForGap = "Бракує функції очищення: без неї підписка лишиться після розмонтування.";
+        var reply = await AnswerTheFirstQuestionWithItsReference(host);
+
+        Assert.InRange(reply.LastScore ?? 0, 70, 84);
+        Assert.Equal("Бракує функції очищення: без неї підписка лишиться після розмонтування.", reply.Message);
+    }
+
     [Theory]
     [InlineData(72, "Бракує функції очищення: без неї підписка лишиться після розмонтування.")]
     [InlineData(90, "Згоден. По суті тут додати нічого.")]

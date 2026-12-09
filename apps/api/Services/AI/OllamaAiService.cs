@@ -22,6 +22,8 @@ public class OllamaAiService : IAiService
     private const double WeightCompleteness = 0.25;
     private const double WeightTerminology = 0.15;
     private const double WeightClarity = 0.15;
+    /// <summary>From this score a reaction may say nothing is missing; below it, it names what was.</summary>
+    private const int NothingMissingFrom = 85;
 
     private readonly HttpClient _httpClient;
     private readonly IConfiguration _config;
@@ -865,9 +867,9 @@ public class OllamaAiService : IAiService
         // A different way to say what was missing each time: the same form over and over sounds like a robot.
         var gapForms = InterviewHarness.ParseGapForms(_prompts.Text("reaction", $"{lang} gaps"));
         var gap = InterviewHarness.PickGapForm(gapForms, earlierReactions ?? [], Random.Shared);
-        // A 70+ answer may have all that matters: then the reaction says so instead of inventing a gap.
-        // Below 70 it is not complete, so that way out is not offered.
-        var nothing = evaluation.TotalScore >= 70
+        // An 85+ answer may have all that matters: then the reaction says so instead of inventing a gap.
+        // Below 85 it is not complete, so that way out is not offered.
+        var nothing = evaluation.TotalScore >= NothingMissingFrom
             ? InterviewHarness.ParseGapForms(_prompts.Text("reaction", $"{lang} nothing missing")).FirstOrDefault()
             : null;
         var complete = nothing == null ? string.Empty : _prompts.Text("reaction", $"{lang} complete", ("nothing", nothing.Text));
@@ -914,11 +916,12 @@ public class OllamaAiService : IAiService
         }
 
         // A reaction to a 70+ answer that only retells a fact («Значення керує React state…») tells the candidate nothing:
-        // it must say what was missing, or that nothing was. Asked once more; the second reply is kept only if it does.
-        if (nothing != null && !string.IsNullOrWhiteSpace(reply) && !InterviewHarness.NamesGap(reply, gapForms, nothing))
+        // it must say what was missing, or (from 85) that nothing was. Asked once more; the second reply is kept only if it does.
+        if (evaluation.TotalScore >= 70 && !string.IsNullOrWhiteSpace(reply) && !InterviewHarness.NamesGap(reply, gapForms, nothing))
         {
             DebugTraceLog.Add("AI Reaction", $"a {evaluation.TotalScore} answer, no gap named -> asking the model again");
-            var stricter = systemPrompt + "\n" + _prompts.Text("corrections", $"{lang} name gap", ("gap", gap.Text), ("nothing", nothing.Text));
+            var completeHint = nothing == null ? string.Empty : _prompts.Text("corrections", $"{lang} name gap complete", ("nothing", nothing.Text));
+            var stricter = systemPrompt + "\n" + _prompts.Text("corrections", $"{lang} name gap", ("gap", gap.Text), ("complete", completeHint));
             var (second, _) = await GenerateReplyAsync(stricter, userPrompt, isUk, cancellationToken, numPredict: 250, temperature: 0.3);
             if (!string.IsNullOrWhiteSpace(second) && InterviewHarness.FindQuestion(second).Count == 0
                 && InterviewHarness.NamesGap(second, gapForms, nothing))

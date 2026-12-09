@@ -11,7 +11,8 @@
 - «not wrong» — реакція на відповідь з балом 60+ назвала її хибною («це не так», «не зовсім так»), хоча
   твердження кандидата вірне, просто неповне; {words} — знайдені слова. Друга спроба лишається як є.
 - «name gap» — реакція на відповідь з балом 70+ тільки переказала факт: не сказала ні однією з форм «gaps»
-  з reaction.md, чого бракує, ні «nothing missing», що все є; {gap} і {nothing} — ці самі форма й фраза.
+  з reaction.md, чого бракує, ні (від 85 балів) «nothing missing», що все є; {gap} — ця сама форма,
+  {complete} — для балу 85+ секція «name gap complete» з фразою {nothing}, нижче 85 порожня.
   Друга спроба береться, тільки якщо в ній це є, інакше лишається перша.
 - «mixed script» — у слові змішано кирилицю й латиницю («Hук»), і код не зміг це виправити сам; {words} — ці слова.
   Якщо й друга спроба така, лишається перша.
@@ -51,11 +52,19 @@ In the previous attempt you called wrong what the candidate said correctly ({wor
 
 ## uk name gap
 
-У попередній спробі ти лише переказав факт, а не сказав, чого бракує у відповіді. Напиши заново і скажи, чого бракує: одну найважливішу думку, якої справді немає у відповіді, за формою «{gap}» Якщо у відповіді є все головне, скажи «{nothing}»
+У попередній спробі ти лише переказав факт, а не сказав, чого бракує у відповіді. Напиши заново і скажи, чого бракує: одну найважливішу думку, якої справді немає у відповіді, за формою «{gap}» {complete}
 
 ## en name gap
 
-In the previous attempt you only retold a fact and didn't say what the answer lacks. Write it again and say what is missing: the one most important point that really is not in the answer, in the form "{gap}" If the answer has everything important, say "{nothing}"
+In the previous attempt you only retold a fact and didn't say what the answer lacks. Write it again and say what is missing: the one most important point that really is not in the answer, in the form "{gap}" {complete}
+
+## uk name gap complete
+
+Якщо у відповіді є все головне, скажи «{nothing}»
+
+## en name gap complete
+
+If the answer has everything important, say "{nothing}"
 
 ## uk mixed script
 
