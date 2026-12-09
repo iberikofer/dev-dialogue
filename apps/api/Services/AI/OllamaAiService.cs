@@ -293,13 +293,8 @@ public class OllamaAiService : IAiService
             reaction = isSpamOrGibberish
                 ? InterviewHarness.NotCountedReply(isUk)
                 : await GeneratePrecheckReactionAsync(precheck, questionText, lastUserAnswer, isUk, cancellationToken, scored: true);
-            emotion = precheck switch
-            {
-                AnswerPrecheckKind.Refusal => "sad",
-                AnswerPrecheckKind.Gibberish => "anger",
-                AnswerPrecheckKind.CasualOrJunk => "smirk",
-                _ => "skeptical"
-            };
+            // A calm face for junk too: no anger or smirk at a candidate.
+            emotion = precheck == AnswerPrecheckKind.Refusal ? "sad" : "thinking";
             sequence = [ToClipName(emotion)];
             DebugTraceLog.Add("AI Precheck", $"{precheck} -> {evaluation.TotalScore}/100 for \"{TruncateSnippet(lastUserAnswer, 32)}\"");
         }
@@ -337,7 +332,6 @@ public class OllamaAiService : IAiService
                 ? CalmEmotion(evalSuggestedEmotion)
                 : evaluation.TotalScore >= 75 ? "smile"
                 : evaluation.TotalScore >= 40 ? "thinking"
-                : evaluation.TotalScore <= 15 ? "anger"
                 : "skeptical";
 
             sequence = evaluation.TotalScore >= 92
@@ -1066,9 +1060,10 @@ public class OllamaAiService : IAiService
 
         if (explainMode || scored)
         {
-            return (BuildPrecheckExplainComment(kind, userAnswer, isUk), kind == AnswerPrecheckKind.Refusal ? "sad" : "skeptical");
+            return (BuildPrecheckExplainComment(kind, userAnswer, isUk), kind == AnswerPrecheckKind.Refusal ? "sad" : "thinking");
         }
-        return BuildPrecheckReactionStyled(kind, userAnswer, isUk, retryAttempt, recentAssistantReplies, styleIdx);
+        var (templateText, templateEmotion) = BuildPrecheckReactionStyled(kind, userAnswer, isUk, retryAttempt, recentAssistantReplies, styleIdx);
+        return (templateText, CalmEmotion(templateEmotion));
     }
 
     private async Task<string> GenerateNonsenseExplainCommentAsync(

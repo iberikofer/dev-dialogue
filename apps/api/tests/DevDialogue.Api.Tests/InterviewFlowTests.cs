@@ -663,6 +663,22 @@ public class InterviewFlowTests
         Assert.DoesNotContain("Серйозно", retry.Message);
     }
 
+    [Theory]
+    [InlineData("jjjjjjj")]
+    [InlineData("фвфвфвфвфв")]
+    public async Task JunkAnswer_GetsACalmFace_OnTheRetryAndWhenScored(string junk)
+    {
+        using var host = new InterviewTestHost();
+        var start = await host.Start();
+        await host.Answer(start.InterviewId, Intro);
+
+        var retry = await host.Answer(start.InterviewId, junk);
+        var scored = await host.Answer(start.InterviewId, junk);
+
+        Assert.Equal(0, scored.LastScore);
+        Assert.All(new[] { retry.Emotion, scored.Emotion }, e => Assert.DoesNotContain(e, new[] { "anger", "smirk", "skeptical" }));
+    }
+
     [Fact]
     public async Task IDontKnow_IsNotCalledForgetting_AndItsZeroIsNotCalledUnscorable()
     {
