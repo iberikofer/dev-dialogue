@@ -56,7 +56,7 @@ const EN_INTENTS: Record<StudioIntentId, LocalizedIntentPatch> = {
     primaryActionLabel: 'Download for Windows',
     secondaryActionLabel: 'GitHub Repository',
   },
-  interview: {
+  features: {
     label: 'Features',
     hoverLabel: 'Features',
     title: 'Every app module in one workspace',
@@ -124,12 +124,19 @@ const EN_INTENTS: Record<StudioIntentId, LocalizedIntentPatch> = {
     description:
       'A lightweight native C++20 and Qt 6 installer sets up the app with the 3D avatar in seconds. Pick and download a local AI model (Lite / Balanced / Pro) in 1 click inside the app with automatic hardware matching.',
   },
-  authors: {
-    label: 'Team & Contact',
-    hoverLabel: 'Team & Contact',
-    title: 'About the team & feedback',
+  team: {
+    label: 'Authors',
+    hoverLabel: 'Authors',
+    title: 'Development Team',
     description:
-      'Dev Dialogue is built by students of Vinnytsia National Technical University (IPZ FITKI). Found a bug or have an idea? Reach out to us on GitHub.',
+      'Dev Dialogue is built by students of Vinnytsia National Technical University (IPZ FITKI).',
+  },
+  authors: {
+    label: 'Contact',
+    hoverLabel: 'Contact',
+    title: 'Feedback & Support',
+    description:
+      'Found a bug, have an idea, or want to contribute? Reach out to us on GitHub.',
     team: [
       {
         name: 'Development Team',

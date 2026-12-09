@@ -61,8 +61,29 @@ export const StudioSceneCanvas: React.FC = () => {
     if (scrollTimerRef.current) window.clearTimeout(scrollTimerRef.current);
     scrollTimerRef.current = window.setTimeout(() => {
       programmaticScrollRef.current = false;
-    }, 140);
+    }, 360);
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
   }, []);
+
+  const syncUrlSection = useCallback((intentId: StudioIntentId) => {
+    try {
+      const url = new URL(window.location.href);
+      if (intentId === 'overview') {
+        url.searchParams.delete('section');
+      } else {
+        url.searchParams.set('section', intentId);
+      }
+      window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+    } catch {
+      // Ignore history errors in restricted contexts
+    }
+  }, []);
+
+  useEffect(() => {
+    syncUrlSection(activeIntent);
+  }, [activeIntent, syncUrlSection]);
 
   const handleSelectIntent = useCallback(
     (intentId: StudioIntentId) => {
@@ -94,6 +115,7 @@ export const StudioSceneCanvas: React.FC = () => {
   const handleSelectLocale = useCallback((nextLocale: StudioLocale) => {
     localeRef.current = nextLocale;
     setLocale(nextLocale);
+    controllerRef.current?.setLocale(nextLocale);
     try {
       window.localStorage.setItem('dd_studio_locale', nextLocale);
     } catch {
@@ -144,122 +166,11 @@ export const StudioSceneCanvas: React.FC = () => {
 
     let revealTimer: number | null = null;
     let unmountTimer: number | null = null;
-
-    const controller = mountApartmentStudio(canvas, {
-      onIntentChange: (intentId) => {
-        activeIntentRef.current = intentId;
-        setActiveIntent(intentId);
-      },
-      onHoverIntentChange: (intentId) => {
-        hoveredIntentRef.current = intentId;
-        // Direct DOM mutation -> 0 React re-renders on 3D object hover!
-        const pill = hoverPillRef.current;
-        const lbl = hoverPillLabelRef.current;
-        const rawMeta =
-          intentId && intentId !== activeIntentRef.current
-            ? STUDIO_INTENTS.find((i) => i.id === intentId) ?? null
-            : null;
-        const meta = rawMeta ? getLocalizedIntent(rawMeta, localeRef.current) : null;
-        if (pill) {
-          pill.style.opacity = meta ? '1' : '0';
-        }
-        if (lbl && meta) {
-          lbl.textContent = meta.hoverLabel;
-        }
-      },
-      onHoverPosition: (x, y) => {
-        const el = hoverPillRef.current;
-        if (el) {
-          el.style.transform = `translate3d(${x + 14}px, ${y - 16}px, 0)`;
-        }
-      },
-      onAnchorsProject: (anchors: StudioAnchorProjection[]) => {
-        const cur = cursorPosRef.current;
-        const hovered = hoveredIntentRef.current;
-        const activeId = activeIntentRef.current;
-        const showRing = hovered !== null && hovered !== activeId;
-        const showLines = cur.active && !navHoveredRef.current && !showRing;
-
-        const linesGroup = guideLinesGroupRef.current;
-        if (linesGroup) {
-          linesGroup.style.opacity = showLines ? '1' : '0';
-        }
-
-        let ringAnchor: StudioAnchorProjection | null = null;
-        for (let i = 0; i < anchors.length; i++) {
-          const a = anchors[i];
-          if (showRing && a.id === hovered && a.visible) {
-            ringAnchor = a;
-          }
-          const lineEl = guideLineRefs.current[i];
-          const dotEl = guideDotRefs.current[i];
-          const showTarget = showLines && a.visible && a.id !== activeId;
-          if (lineEl) {
-            if (showTarget) {
-              lineEl.setAttribute('x1', String(cur.x));
-              lineEl.setAttribute('y1', String(cur.y));
-              lineEl.setAttribute('x2', String(a.x));
-              lineEl.setAttribute('y2', String(a.y));
-              lineEl.style.opacity = '1';
-            } else {
-              lineEl.style.opacity = '0';
-            }
-          }
-          if (dotEl) {
-            if (showTarget) {
-              dotEl.setAttribute('cx', String(a.x));
-              dotEl.setAttribute('cy', String(a.y));
-              dotEl.style.opacity = '1';
-            } else {
-              dotEl.style.opacity = '0';
-            }
-          }
-        }
-
-        const ringGroup = beaconRingGroupRef.current;
-        if (ringGroup) {
-          if (ringAnchor) {
-            ringGroup.setAttribute('transform', `translate(${ringAnchor.x}, ${ringAnchor.y})`);
-            ringGroup.style.opacity = '1';
-          } else {
-            ringGroup.style.opacity = '0';
-          }
-        }
-      },
-      onLoadProgress: (pct) => {
-        setLoadProgress((prev) => Math.max(prev, pct));
-      },
-      onReady: () => {
-        setLoadProgress(100);
-        revealTimer = window.setTimeout(() => {
-          setSceneReady(true);
-          unmountTimer = window.setTimeout(() => setPreloaderGone(true), 650);
-        }, 220);
-      },
-    });
-    controllerRef.current = controller;
-
-    const fallbackTimer = window.setTimeout(() => {
-      setLoadProgress(100);
-      setSceneReady(true);
-      unmountTimer = window.setTimeout(() => setPreloaderGone(true), 650);
-    }, 6000);
-
-    const syncInitialScrollPose = () => {
-      if (window.scrollY <= 20) return;
-      const maxScroll = Math.max(document.documentElement.scrollHeight - window.innerHeight, 1);
-      const progress = Math.min(1, Math.max(0, window.scrollY / maxScroll));
-      const segCount = STUDIO_INTENTS.length - 1;
-      const nearestIdx = Math.min(segCount, Math.max(0, Math.round(progress * segCount)));
-      const targetId = STUDIO_INTENTS[nearestIdx].id;
-      activeIntentRef.current = targetId;
-      setActiveIntent(targetId);
-      syncScrollToIntent(targetId);
-      controller.focusIntent(targetId);
-    };
-
-    syncInitialScrollPose();
-    const restoreTimer = window.setTimeout(syncInitialScrollPose, 60);
+    let raf1 = 0;
+    let raf2 = 0;
+    let disposed = false;
+    let controller: StudioSceneController | null = null;
+    let restoreTimer: number | null = null;
 
     const handlePointerMove = (e: PointerEvent) => {
       cursorPosRef.current = { x: e.clientX, y: e.clientY, active: true };
@@ -269,7 +180,7 @@ export const StudioSceneCanvas: React.FC = () => {
     };
 
     const handleScroll = () => {
-      if (programmaticScrollRef.current) return;
+      if (programmaticScrollRef.current || !controller) return;
       const maxScroll = Math.max(document.documentElement.scrollHeight - window.innerHeight, 1);
       const progress = window.scrollY / maxScroll;
       controller.setScrollProgress(progress);
@@ -278,11 +189,14 @@ export const StudioSceneCanvas: React.FC = () => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && activeIntentRef.current !== 'overview') {
         e.preventDefault();
+        if (document.activeElement instanceof HTMLElement) {
+          document.activeElement.blur();
+        }
         activeIntentRef.current = 'overview';
         setActiveIntent('overview');
         if (hoverPillRef.current) hoverPillRef.current.style.opacity = '0';
         syncScrollToIntent('overview');
-        controller.focusIntent('overview');
+        controller?.focusIntent('overview');
         return;
       }
       if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
@@ -295,7 +209,7 @@ export const StudioSceneCanvas: React.FC = () => {
         const nextId = STUDIO_INTENTS[nextIdx].id;
         activeIntentRef.current = nextId;
         syncScrollToIntent(nextId);
-        controller.focusIntent(nextId);
+        controller?.focusIntent(nextId);
         return nextId;
       });
     };
@@ -305,7 +219,154 @@ export const StudioSceneCanvas: React.FC = () => {
     window.addEventListener('scroll', handleScroll, { passive: true });
     window.addEventListener('keydown', handleKeyDown);
 
+    const fallbackTimer = window.setTimeout(() => {
+      setLoadProgress(100);
+      setSceneReady(true);
+      unmountTimer = window.setTimeout(() => setPreloaderGone(true), 650);
+    }, 6000);
+
+    // Defer heavy synchronous 3D scene construction by 2 frames so the preloader paints & animates smoothly first.
+    raf1 = window.requestAnimationFrame(() => {
+      raf2 = window.requestAnimationFrame(() => {
+        if (disposed) return;
+        const mounted = mountApartmentStudio(canvas, {
+          onIntentChange: (intentId) => {
+            activeIntentRef.current = intentId;
+            setActiveIntent(intentId);
+          },
+          onHoverIntentChange: (intentId) => {
+            hoveredIntentRef.current = intentId;
+            const pill = hoverPillRef.current;
+            const lbl = hoverPillLabelRef.current;
+            const rawMeta =
+              intentId && intentId !== activeIntentRef.current
+                ? STUDIO_INTENTS.find((i) => i.id === intentId) ?? null
+                : null;
+            const meta = rawMeta ? getLocalizedIntent(rawMeta, localeRef.current) : null;
+            if (pill) {
+              pill.style.opacity = meta ? '1' : '0';
+            }
+            if (lbl && meta) {
+              lbl.textContent = meta.hoverLabel;
+            }
+          },
+          onHoverPosition: (x, y) => {
+            const el = hoverPillRef.current;
+            if (el) {
+              el.style.transform = `translate3d(${x + 14}px, ${y - 16}px, 0)`;
+            }
+          },
+          onSwitchHoverChange: (hovered, lightsOn) => {
+            const pill = hoverPillRef.current;
+            const lbl = hoverPillLabelRef.current;
+            if (pill) {
+              pill.style.opacity = hovered ? '1' : '0';
+            }
+            if (lbl && hovered) {
+              lbl.textContent =
+                localeRef.current === 'uk'
+                  ? `Світло в кімнаті: ${lightsOn ? 'УВІМК' : 'ВИМК'} (вимкніть, якщо низький FPS)`
+                  : `Room Lights: ${lightsOn ? 'ON' : 'OFF'} (turn off if FPS drops)`;
+            }
+          },
+          onAnchorsProject: (anchors: StudioAnchorProjection[]) => {
+            const cur = cursorPosRef.current;
+            const hovered = hoveredIntentRef.current;
+            const activeId = activeIntentRef.current;
+            const showRing = hovered !== null && hovered !== activeId;
+            const showLines = cur.active && !navHoveredRef.current && !showRing && activeId !== 'team';
+
+            const linesGroup = guideLinesGroupRef.current;
+            if (linesGroup) {
+              linesGroup.style.opacity = showLines ? '1' : '0';
+            }
+
+            let ringAnchor: StudioAnchorProjection | null = null;
+            for (let i = 0; i < anchors.length; i++) {
+              const a = anchors[i];
+              if (showRing && a.id === hovered && a.visible) {
+                ringAnchor = a;
+              }
+              const lineEl = guideLineRefs.current[i];
+              const dotEl = guideDotRefs.current[i];
+              const showTarget = showLines && a.visible && a.id !== activeId;
+              if (lineEl) {
+                if (showTarget) {
+                  lineEl.setAttribute('x1', String(cur.x));
+                  lineEl.setAttribute('y1', String(cur.y));
+                  lineEl.setAttribute('x2', String(a.x));
+                  lineEl.setAttribute('y2', String(a.y));
+                  lineEl.style.opacity = '1';
+                } else {
+                  lineEl.style.opacity = '0';
+                }
+              }
+              if (dotEl) {
+                if (showTarget) {
+                  dotEl.setAttribute('cx', String(a.x));
+                  dotEl.setAttribute('cy', String(a.y));
+                  dotEl.style.opacity = '1';
+                } else {
+                  dotEl.style.opacity = '0';
+                }
+              }
+            }
+
+            const ringGroup = beaconRingGroupRef.current;
+            if (ringGroup) {
+              if (ringAnchor) {
+                ringGroup.setAttribute('transform', `translate(${ringAnchor.x}, ${ringAnchor.y})`);
+                ringGroup.style.opacity = '1';
+              } else {
+                ringGroup.style.opacity = '0';
+              }
+            }
+          },
+          onLoadProgress: (pct) => {
+            setLoadProgress((prev) => Math.max(prev, pct));
+          },
+          onReady: () => {
+            setLoadProgress(100);
+            revealTimer = window.setTimeout(() => {
+              setSceneReady(true);
+              unmountTimer = window.setTimeout(() => setPreloaderGone(true), 650);
+            }, 220);
+          },
+        });
+        controller = mounted;
+        controllerRef.current = mounted;
+        mounted.setLocale(localeRef.current);
+
+        const syncInitialScrollPose = () => {
+          const urlSection = new URLSearchParams(window.location.search).get('section') as StudioIntentId | null;
+          if (urlSection && STUDIO_INTENTS.some((i) => i.id === urlSection)) {
+            activeIntentRef.current = urlSection;
+            setActiveIntent(urlSection);
+            syncScrollToIntent(urlSection);
+            mounted.focusIntent(urlSection);
+            return;
+          }
+          if (window.scrollY <= 20) return;
+          const maxScroll = Math.max(document.documentElement.scrollHeight - window.innerHeight, 1);
+          const progress = Math.min(1, Math.max(0, window.scrollY / maxScroll));
+          const segCount = STUDIO_INTENTS.length - 1;
+          const nearestIdx = Math.min(segCount, Math.max(0, Math.round(progress * segCount)));
+          const targetId = STUDIO_INTENTS[nearestIdx].id;
+          activeIntentRef.current = targetId;
+          setActiveIntent(targetId);
+          syncScrollToIntent(targetId);
+          mounted.focusIntent(targetId);
+        };
+
+        syncInitialScrollPose();
+        restoreTimer = window.setTimeout(syncInitialScrollPose, 60);
+      });
+    });
+
     return () => {
+      disposed = true;
+      window.cancelAnimationFrame(raf1);
+      window.cancelAnimationFrame(raf2);
       window.removeEventListener('pointermove', handlePointerMove);
       document.removeEventListener('pointerleave', handlePointerLeave);
       window.removeEventListener('scroll', handleScroll);
@@ -313,9 +374,9 @@ export const StudioSceneCanvas: React.FC = () => {
       if (scrollTimerRef.current) window.clearTimeout(scrollTimerRef.current);
       if (revealTimer) window.clearTimeout(revealTimer);
       if (unmountTimer) window.clearTimeout(unmountTimer);
-      window.clearTimeout(restoreTimer);
+      if (restoreTimer) window.clearTimeout(restoreTimer);
       window.clearTimeout(fallbackTimer);
-      controller.dispose();
+      controller?.dispose();
       controllerRef.current = null;
     };
   }, [syncScrollToIntent]);
@@ -334,6 +395,7 @@ export const StudioSceneCanvas: React.FC = () => {
 
   const isOverview = activeIntent === 'overview';
   const isInstall = activeIntent === 'install';
+  const isTeam = activeIntent === 'team';
 
   const triggerAssetDownload = (asset: ReleaseAssetItem) => {
     setDownloadedAsset(asset.name);
@@ -359,9 +421,60 @@ export const StudioSceneCanvas: React.FC = () => {
           />
 
           <div className="relative flex flex-col items-center gap-5">
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-amber-400/35 bg-amber-400/10 font-mono text-sm font-bold text-amber-300 shadow-[0_0_24px_rgba(242,180,88,0.22)]">
-                &gt;_
+            <style>{`
+              @keyframes ddBlueLayerFade {
+                0%, 100% { opacity: 0; }
+                50% { opacity: 1; }
+              }
+              @keyframes ddBadgePulse {
+                0%, 100% { transform: scale(1); }
+                50% { transform: scale(1.06); }
+              }
+              @keyframes ddBorderSpin {
+                from { transform: rotate(0deg); }
+                to { transform: rotate(360deg); }
+              }
+            `}</style>
+            <div className="flex items-center gap-3.5">
+              <div
+                className="relative flex h-11 w-11 items-center justify-center rounded-xl p-[1.5px]"
+                style={{ animation: 'ddBadgePulse 2.8s ease-in-out infinite', willChange: 'transform' }}
+              >
+                {/* GPU-composited yellow -> blue ambient glow */}
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -inset-1 rounded-2xl bg-amber-400/20 blur-sm"
+                />
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -inset-1 rounded-2xl bg-sky-400/25 blur-sm"
+                  style={{ animation: 'ddBlueLayerFade 2.8s ease-in-out infinite', willChange: 'opacity' }}
+                />
+
+                {/* Animated rotating yellow/blue border */}
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 overflow-hidden rounded-xl"
+                >
+                  <span
+                    className="absolute -inset-4 bg-[conic-gradient(from_0deg,rgba(251,191,36,0.9),rgba(56,189,248,0.95),rgba(253,224,71,0.85),rgba(59,130,246,0.95),rgba(251,191,36,0.9))]"
+                    style={{ animation: 'ddBorderSpin 3.6s linear infinite', willChange: 'transform' }}
+                  />
+                </span>
+
+                {/* Inner badge surface with smooth yellow -> blue wash */}
+                <div className="relative flex h-full w-full items-center justify-center overflow-hidden rounded-[10.5px] bg-[#0b101a] font-mono text-sm font-bold">
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 bg-gradient-to-br from-amber-400/30 via-amber-500/15 to-amber-300/25"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 bg-gradient-to-br from-sky-400/35 via-cyan-400/20 to-blue-500/35"
+                    style={{ animation: 'ddBlueLayerFade 2.8s ease-in-out infinite', willChange: 'opacity' }}
+                  />
+                  <span className="relative z-10 text-amber-200">&gt;_</span>
+                </div>
               </div>
               <span className="text-xl font-semibold tracking-tight text-zinc-100">
                 Dev Dialogue
@@ -413,11 +526,12 @@ export const StudioSceneCanvas: React.FC = () => {
         aria-label={ui.canvasAria}
       />
 
-      {/* Responsive Scrim: Left-to-Right on Desktop/Laptop, Bottom-to-Top on Mobile */}
+      {/* Responsive Scrim: Left-to-Right on Desktop/Laptop, Bottom-to-Top on Mobile (disabled on Authors) */}
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed inset-0 z-10 hidden md:block"
+        className="pointer-events-none fixed inset-0 z-10 hidden md:block transition-opacity duration-300"
         style={{
+          opacity: isTeam ? 0 : 1,
           background: isOverview
             ? 'linear-gradient(90deg, rgba(7,10,16,0.88) 0%, rgba(7,10,16,0.6) 34%, rgba(7,10,16,0.1) 58%, transparent 100%)'
             : 'linear-gradient(90deg, rgba(7,10,16,0.88) 0%, rgba(7,10,16,0.58) 30%, rgba(7,10,16,0.06) 54%, transparent 100%)',
@@ -444,7 +558,7 @@ export const StudioSceneCanvas: React.FC = () => {
           ref={guideLinesGroupRef}
           style={{ opacity: 0, transition: 'opacity 150ms ease-out' }}
         >
-          {[0, 1, 2, 3].map((idx) => (
+          {[0, 1, 2, 3, 4].map((idx) => (
             <React.Fragment key={idx}>
               <line
                 ref={(el) => {
@@ -486,10 +600,18 @@ export const StudioSceneCanvas: React.FC = () => {
         </g>
       </svg>
 
-      {/* Foreground Editorial Layer: Bottom on Mobile, Left ~42-52% on Laptop/Desktop */}
+      {/* Foreground Editorial Layer: Bottom on Mobile, Left ~42-52% on Laptop/Desktop (top-aligned on Authors) */}
+      <style>{`
+        @keyframes ddHeroTextIn {
+          from { opacity: 0; transform: translate3d(0, 14px, 0); }
+          to { opacity: 1; transform: translate3d(0, 0, 0); }
+        }
+      `}</style>
       <section
         aria-live="polite"
-        className={`pointer-events-none fixed inset-0 z-20 flex items-end md:items-center px-5 pb-7 pt-6 sm:px-8 md:px-10 lg:px-14 transition-all duration-500 ${
+        className={`pointer-events-none fixed inset-0 z-20 flex items-end ${
+          isTeam ? 'md:items-start md:pt-24' : 'md:items-center'
+        } px-5 pb-7 pt-6 sm:px-8 md:px-10 lg:px-14 transition-all duration-500 ${
           !sceneReady
             ? 'opacity-0 translate-y-3 md:translate-y-0 md:-translate-x-4'
             : 'opacity-100 translate-y-0 md:translate-x-0'
@@ -497,7 +619,8 @@ export const StudioSceneCanvas: React.FC = () => {
       >
         <div
           key={activeIntent}
-          className={`pointer-events-auto max-h-[56vh] md:max-h-[calc(100vh-48px)] overflow-y-auto pr-1 animate-fade-in-up ${
+          style={{ animation: 'ddHeroTextIn 380ms cubic-bezier(0.22, 1, 0.36, 1) both' }}
+          className={`pointer-events-auto max-h-[56vh] md:max-h-[calc(100vh-48px)] overflow-y-auto pr-1 ${
             isOverview
               ? 'w-full md:w-[54%] lg:w-[50%] max-w-[620px]'
               : 'w-full md:w-[46%] lg:w-[43%] max-w-[540px]'
