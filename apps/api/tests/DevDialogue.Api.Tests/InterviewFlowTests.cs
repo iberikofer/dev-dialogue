@@ -218,24 +218,21 @@ public class InterviewFlowTests
     [Fact]
     public async Task DictatedAnswer_IsNotScoredBelowTheModelForWordsThatMissTheReference()
     {
-        async Task<int> ScoreOf(bool voice)
-        {
-            using var host = new InterviewTestHost();
-            host.Ollama.EvaluationScore = 85;
-            host.Ollama.EvaluationVerdict = "solid";
-            var start = await host.Start();
-            var question = (await host.Answer(start.InterviewId, Intro)).Message.Split("\n\n").Last();
-            // Part of the reference as speech recognition hears it: every English term comes out as «ракет».
-            var reference = await host.ReferenceFor(question);
-            var answer = System.Text.RegularExpressions.Regex.Replace(reference[..(reference.Length / 2)], "[A-Za-z]+", "ракет");
-            var reply = voice ? await host.AnswerByVoice(start.InterviewId, answer) : await host.Answer(start.InterviewId, answer);
-            return reply.LastScore ?? 0;
-        }
+        using var host = new InterviewTestHost();
+        host.Ollama.EvaluationScore = 85;
+        host.Ollama.EvaluationVerdict = "solid";
+        var start = await host.Start();
+        var question = (await host.Answer(start.InterviewId, Intro)).Message.Split("\n\n").Last();
+        // A few words of the reference, then the rest in the candidate's own words with garbled terms:
+        // little overlap with the reference, as in a dictated answer.
+        var opening = string.Join(' ', (await host.ReferenceFor(question)).Split(' ').Take(4));
+        var answer = opening + " Спочатку в ракет створюється стан, потім при зміні даних інтерфейс оновлюється сам, "
+            + "а коли елемент зникає, юз-ефект прибирає підписки. Тому що так простіше підтримувати код, наприклад у великому застосунку.";
 
-        var typed = await ScoreOf(voice: false);
-        var dictated = await ScoreOf(voice: true);
+        var reply = await host.AnswerByVoice(start.InterviewId, answer);
 
-        Assert.True(dictated > typed, $"dictated {dictated}, typed {typed}");
+        // Words that miss the reference would pull a typed answer below the model; a dictated one keeps the model's 85.
+        Assert.True(reply.LastScore >= 85, $"dictated {reply.LastScore}");
     }
 
     [Fact]
