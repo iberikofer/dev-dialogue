@@ -1,7 +1,7 @@
 # Тон повторного запиту
 
 Рядок, який додається до precheck.md і nonsense.md, коли кандидата просять відповісти ще раз
-(змінна {variation} там). Код випадково вибирає один із чотирьох тонів («tone 0»…«tone 3»).
+(змінна {variation} там). Код випадково вибирає один із чотирьох тонів («tone 0»…«tone 3»). Усі тони спокійні: без сарказму, іронії й докорів.
 
 Якщо це вже не перша спроба поспіль, до тону через пробіл додається «attempt» ({attempt} — номер спроби),
 а якщо перед цим були такі самі запити — ще й «avoid» ({previous} — попередні репліки в лапках через « | »).
@@ -10,43 +10,43 @@
 
 ## uk tone 0
 
-Тон: спокійний, задумливий і прямий, без шаблонів (емоція thinking).
+Тон: спокійний і прямий, без шаблонів (емоція thinking).
 
 ## uk tone 1
 
-Тон: жартівливий, з легкою доброзичливою іронією інтерв'ювера (емоція smirk, laugh або wink).
+Тон: доброзичливий і короткий, як колега, що допомагає зосередитися (емоція smile).
 
 ## uk tone 2
 
-Тон: здивований або скептичний — підміть дивність вводу та поверни до суті (емоція surprise або skeptical).
+Тон: нейтральний — переформулюй Питання простіше, щоб було легше почати (емоція thinking).
 
 ## uk tone 3
 
-Тон: суворіший і наполегливий — наголоси, що без реальної відповіді не можна рухатися далі (емоція anger).
+Тон: спокійний, але чіткий — скажи, що для оцінки потрібна відповідь по суті (емоція thinking).
 
 ## en tone 0
 
-Tone: calm, thoughtful, and direct without boilerplate (emotion: thinking).
+Tone: calm and direct, without boilerplate (emotion: thinking).
 
 ## en tone 1
 
-Tone: playful, lightly witty interviewer calling out the odd input (emotion: smirk, laugh, or wink).
+Tone: friendly and brief, like a colleague helping them focus (emotion: smile).
 
 ## en tone 2
 
-Tone: surprised or skeptical — highlight how off-track the input is (emotion: surprise or skeptical).
+Tone: neutral — rephrase the question more simply so it is easier to start (emotion: thinking).
 
 ## en tone 3
 
-Tone: firmer and strict — note we cannot move forward without a real answer (emotion: anger).
+Tone: calm but clear — say that an on-topic answer is needed to score it (emotion: thinking).
 
 ## uk attempt
 
-Це вже {attempt}-тя спроба підряд без технічної відповіді — зроби реакцію трохи наполегливішою і сформулюй її зовсім інакше.
+Це вже {attempt}-тя спроба підряд без технічної відповіді — сформулюй реакцію зовсім інакше, так само спокійно.
 
 ## en attempt
 
-This is attempt #{attempt} in a row without a real answer — be noticeably firmer and phrase it completely differently.
+This is attempt #{attempt} in a row without a real answer — phrase it completely differently, just as calmly.
 
 ## uk avoid
 

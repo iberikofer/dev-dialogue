@@ -578,6 +578,21 @@ public class InterviewFlowTests
     }
 
     [Fact]
+    public async Task SarcasticReactionToGibberish_IsAskedForAgain_Calmly()
+    {
+        using var host = new InterviewTestHost();
+        host.Ollama.Reply = "Серйозно? Ви написали «asdfgh» замість відповіді про useEffect?";
+        host.Ollama.ReplyWhenAskedNoReproach = "«asdfgh» не схоже на відповідь. Розкажіть, як працює useEffect.";
+        var start = await host.Start();
+        await host.Answer(start.InterviewId, Intro);
+
+        var retry = await host.Answer(start.InterviewId, "asdfgh qwerty zxcvb");
+
+        Assert.StartsWith("«asdfgh» не схоже на відповідь.", retry.Message);
+        Assert.DoesNotContain("Серйозно", retry.Message);
+    }
+
+    [Fact]
     public async Task Gibberish_Twice_IsScoredZero_SoTheCandidateIsNotStuck()
     {
         using var host = new InterviewTestHost();

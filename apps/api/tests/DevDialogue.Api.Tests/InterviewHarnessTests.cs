@@ -305,6 +305,9 @@ public class InterviewHarnessTests
     [InlineData("Ви щось заплуталися, коли сказали «досвіду не має»?", "заплутал")]
     [InlineData("Тут ви помилилися з масивом залежностей.", "помилил")]
     [InlineData("I'm not sure what you meant by that.", "not sure what you meant")]
+    [InlineData("Seriously? You gave me 'jjjjjjj ' when I asked about testing?", "seriously")]
+    [InlineData("Really? That is your answer about REST?", "really?")]
+    [InlineData("Серйозно? Ви написали «фывфыв» замість відповіді.", "серйозно?")]
     public void FindPhrases_CatchesReproaches(string text, string expected)
         => Assert.Contains(expected, InterviewHarness.FindPhrases(text, InterviewHarness.ReproachPhrases));
 
@@ -312,6 +315,7 @@ public class InterviewHarnessTests
     [InlineData("Про масив залежностей не сказано, а від нього залежить, коли спрацює ефект.")]
     [InlineData("Так. Cleanup прибирає підписки перед наступним запуском.")]
     [InlineData("Люди часто помиляються з масивом залежностей.")]
+    [InlineData("Витік пам'яті — серйозно проблема для довгих сесій, тому cleanup потрібен.")]
     public void FindPhrases_IgnoresPlainStatements(string text)
     {
         Assert.Empty(InterviewHarness.FindPhrases(text, InterviewHarness.VerdictPhrases));

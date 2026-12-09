@@ -202,13 +202,15 @@ public static class InterviewHarness
         "good foundation", "solid foundation", "good base", "good start", "interesting"
     ];
 
-    /// <summary>Reproaches: the interviewer never tells the candidate they got confused or made a mistake.</summary>
+    /// <summary>Reproaches: the interviewer never tells the candidate they got confused or made a mistake, and never mocks them.</summary>
     public static readonly IReadOnlyList<string> ReproachPhrases =
     [
         "заплутал", "помилил", "незрозуміло, що ви мали на увазі", "не зрозумів, що ви мали на увазі",
         "не зовсім зрозуміло, що ви мали на увазі",
         "you got confused", "you're confused", "you are confused", "you made a mistake", "you were wrong",
-        "unclear what you meant", "not sure what you meant", "not clear what you meant"
+        "unclear what you meant", "not sure what you meant", "not clear what you meant",
+        // Sarcasm at a junk answer: «Серйозно? Ви написали…», "Seriously? You gave me…".
+        "серйозно?", "seriously", "really?"
     ];
 
     /// <summary>Phrases that call an answer wrong; a reaction to a 60+ answer that is only incomplete must not use them.</summary>

@@ -329,7 +329,7 @@ public class OllamaAiService : IAiService
             reaction = evalReaction;
 
             emotion = evaluation.Verdict == "nonsense"
-                ? (evalSuggestedEmotion ?? "skeptical")
+                ? CalmEmotion(evalSuggestedEmotion)
                 : evaluation.TotalScore >= 75 ? "smile"
                 : evaluation.TotalScore >= 40 ? "thinking"
                 : evaluation.TotalScore <= 15 ? "anger"
@@ -343,7 +343,7 @@ public class OllamaAiService : IAiService
             {
                 // Already asked once: score it (calibrated to 0) and move on.
                 reaction = InterviewHarness.NotCountedReply(isUk);
-                emotion = "skeptical";
+                emotion = "thinking";
                 sequence = [ToClipName(emotion)];
             }
             else if (evaluation.Verdict == "nonsense")
@@ -1024,7 +1024,7 @@ public class OllamaAiService : IAiService
         {
             var resolvedEmo = kind == AnswerPrecheckKind.Refusal
                 ? NormalizeAvatarEmotion(llmEmotion, "sad")
-                : NormalizeAvatarEmotion(llmEmotion, InferRetryEmotion(reply, styleIdx, retryAttempt));
+                : CalmEmotion(llmEmotion);
             return (reply, resolvedEmo);
         }
 
@@ -1076,7 +1076,7 @@ public class OllamaAiService : IAiService
             && !ContainsFalsePraise(reply)
             && (!retryMode || !IsTooSimilarToRecentReply(reply, recentAssistantReplies)))
         {
-            var resolvedEmo = NormalizeAvatarEmotion(llmEmotion, InferRetryEmotion(reply, styleIdx, retryAttempt));
+            var resolvedEmo = CalmEmotion(llmEmotion);
             return (reply, resolvedEmo);
         }
 
@@ -1929,11 +1929,11 @@ public class OllamaAiService : IAiService
         {
             IReadOnlyList<(string Text, string Emotion)> explainTemplates = isUk
                 ? [
-                    ($"«{snippet}» не відповідає на питання, тому я її не зарахував. Подивіться, яку відповідь я чекав.", "skeptical"),
+                    ($"«{snippet}» не відповідає на питання, тому я її не зарахував. Подивіться, яку відповідь я чекав.", "thinking"),
                     ($"У «{snippet}» немає того, про що я питав. Порівняйте з відповіддю, яку я чекав.", "thinking")
                 ]
                 : [
-                    ($"\"{snippet}\" doesn't answer the question, so I didn't count it. See what answer I expected.", "skeptical"),
+                    ($"\"{snippet}\" doesn't answer the question, so I didn't count it. See what answer I expected.", "thinking"),
                     ($"\"{snippet}\" doesn't touch what I asked. Compare it with the answer I expected.", "thinking")
                 ];
             return PickDistinctStyledTemplate(explainTemplates, snippet, recentAssistantReplies, retryAttempt, preferredStyleIdx);
@@ -1941,16 +1941,16 @@ public class OllamaAiService : IAiService
 
         IReadOnlyList<(string Text, string Emotion)> retryTemplates = isUk
             ? [
-                ($"Не бачу, як «{snippet}» стосується питання. Спробуйте ще раз по темі.", "skeptical"),
+                ($"Не бачу, як «{snippet}» стосується питання. Спробуйте ще раз по темі.", "thinking"),
                 ($"Це не те, про що я питав. Як ви розумієте саме це питання?", "thinking"),
-                ($"«{snippet}» тут не підходить. Відповідайте по суті, і підемо далі.", "smirk"),
-                ("Це не про те питання. Спробуйте ще раз, по темі.", "skeptical")
+                ($"«{snippet}» тут не підходить. Відповідайте по суті, і підемо далі.", "thinking"),
+                ("Це не про те питання. Спробуйте ще раз, по темі.", "thinking")
             ]
             : [
-                ($"I don't see how \"{snippet}\" relates to the question. Try again on topic.", "skeptical"),
+                ($"I don't see how \"{snippet}\" relates to the question. Try again on topic.", "thinking"),
                 ("That's not what I asked. How do you understand this question?", "thinking"),
-                ($"\"{snippet}\" doesn't fit here. Answer the substance and we'll move on.", "smirk"),
-                ("That's off topic. Try once more on the question itself.", "skeptical")
+                ($"\"{snippet}\" doesn't fit here. Answer the substance and we'll move on.", "thinking"),
+                ("That's off topic. Try once more on the question itself.", "thinking")
             ];
         return PickDistinctStyledTemplate(retryTemplates, snippet, recentAssistantReplies, retryAttempt, preferredStyleIdx);
     }
@@ -2047,33 +2047,9 @@ public class OllamaAiService : IAiService
         };
     }
 
-    private static string InferRetryEmotion(string reply, int styleIdx, int retryAttempt)
-    {
-        var low = (reply ?? string.Empty).ToLowerInvariant();
-        if (low.Contains("ха,") || low.Contains("хаха") || low.Contains("haha") || low.Contains("кіт") || low.Contains("cat"))
-        {
-            return "laugh";
-        }
-        if (low.Contains("шифр") || low.Contains("дешифр") || low.Contains("жарт") || low.Contains("кав") || low.Contains("cipher") || low.Contains("coffee") || low.Contains("joke"))
-        {
-            return "smirk";
-        }
-        if (low.Contains("ого") || low.Contains("несподівано") || low.Contains("whoa") || low.Contains("wow") || low.Contains("фреймворк"))
-        {
-            return "surprise";
-        }
-        if (retryAttempt >= 3 || styleIdx == 3)
-        {
-            return "anger";
-        }
-        return styleIdx switch
-        {
-            0 => "thinking",
-            1 => "smirk",
-            2 => "skeptical",
-            _ => "anger"
-        };
-    }
+    /// <summary>The avatar stays calm when the answer is junk: no smirk, laugh, skepticism or anger.</summary>
+    private static string CalmEmotion(string? rawEmotion)
+        => NormalizeAvatarEmotion(rawEmotion, "thinking") switch { "smile" => "smile", "sad" => "sad", _ => "thinking" };
 
     private static bool IsTooSimilarToRecentReply(string reply, IReadOnlyList<string>? recentAssistantReplies)
     {
