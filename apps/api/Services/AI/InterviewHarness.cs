@@ -267,6 +267,33 @@ public static class InterviewHarness
         return Regex.Replace(text, @"(?<!\p{L})([Зз])і(\s+)(?=[A-Za-z])", "$1$2");
     }
 
+    // Russian words the model slips into Ukrainian text, each with the one Ukrainian word that fits in its place,
+    // and «здійснювати»-type officialese with a plain verb of the same form. Words with more than one possible
+    // replacement («работает», «здійснення») are not here: the live-run judge only flags them.
+    private static readonly (string From, string To)[] UkrainianWordFixes =
+    [
+        ("при работе", "під час роботи"), ("потому что", "тому що"),
+        ("это", "це"), ("также", "також"), ("если", "якщо"), ("чтобы", "щоб"), ("что", "що"), ("как", "як"),
+        ("нужно", "потрібно"), ("только", "тільки"), ("когда", "коли"), ("или", "або"), ("еще", "ще"), ("ещё", "ще"),
+        ("который", "який"), ("которая", "яка"), ("которое", "яке"), ("которые", "які"), ("которого", "якого"),
+        ("которой", "якої"), ("которых", "яких"), ("котором", "якому"), ("которым", "яким"),
+        ("здійснюється", "відбувається"), ("здійснюються", "відбуваються"), ("здійснює", "робить"),
+        ("здійснюють", "роблять"), ("здійснити", "зробити"), ("здійснювати", "робити")
+    ];
+
+    private static readonly Regex UkrainianWordFix = new(
+        @"(?<!\p{L})(?:" + string.Join("|", UkrainianWordFixes.Select(f => Regex.Escape(f.From).Replace(@"\ ", @"\s+"))) + @")(?!\p{L})",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+    /// <summary>Russian words in Ukrainian text («это», «который») and «здійснюється» become the Ukrainian words a person says.</summary>
+    public static string FixUkrainianWords(string text)
+        => UkrainianWordFix.Replace(text, m =>
+        {
+            var key = Regex.Replace(m.Value.ToLowerInvariant(), @"\s+", " ");
+            var to = UkrainianWordFixes.First(f => f.From == key).To;
+            return char.IsUpper(m.Value[0]) ? char.ToUpper(to[0]) + to[1..] : to;
+        });
+
     /// <summary>Words outside code that still mix Cyrillic and Latin letters («Hук») after <see cref="FixMixedScript"/>.</summary>
     public static List<string> FindMixedWords(string? text)
         => string.IsNullOrEmpty(text) ? [] : MixedWord.Matches(CodeFence.Replace(text, " ")).Select(m => m.Value).Distinct().ToList();
@@ -800,6 +827,7 @@ public static class InterviewHarness
         clean = Emoji.Replace(clean, string.Empty);
         clean = ScoreMention.Replace(clean, string.Empty);
         clean = FixMixedScript(clean);
+        clean = FixUkrainianWords(clean);
 
         // List items and line breaks become one spoken paragraph.
         var lines = clean.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);

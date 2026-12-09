@@ -179,6 +179,12 @@ public class LiveBatchRunner(ITestOutputHelper output)
             for (var i = 0; i < run.Turns.Count; i++)
             {
                 var t = run.Turns[i];
+                if (run.Scenario.Language == "uk" && t.Speaker == "agent" && !t.IsQuestion && !string.IsNullOrWhiteSpace(t.Text))
+                {
+                    // Code is not speech: only the words around it are checked.
+                    var speech = Regex.Replace(t.Text, @"```[\s\S]*?(```|$)", " ").Trim();
+                    rows.Add((run.FileName, "language: " + t.Label, t.Score, await Judge.Language(http, speech), t.Text));
+                }
                 if (t.Speaker != "agent" || t.Label is not ("reference" or "explanation" or "evaluation") || string.IsNullOrWhiteSpace(t.Text))
                 {
                     continue;
@@ -220,11 +226,17 @@ public class LiveBatchRunner(ITestOutputHelper output)
         sb.AppendLine($"- names as missing what the answer has: {reactions.Count(r => Is(r.Verdict, "invented_gap"))}");
         sb.AppendLine($"- says the answer mentioned what it does not have: {reactions.Count(r => Is(r.Verdict, "invented_mention"))}");
         sb.AppendLine($"- calls a correct statement wrong: {reactions.Count(r => Is(r.Verdict, "wrong_claim"))}");
+        var language = rows.Where(r => r.Label.StartsWith("language: ")).ToList();
+        sb.AppendLine($"\n## Ukrainian language: {language.Count} replies\n");
+        sb.AppendLine($"- grammar error: {language.Count(r => Is(r.Verdict, "grammar_error"))}");
+        sb.AppendLine($"- Russian word: {language.Count(r => Is(r.Verdict, "russian_word"))}");
+        sb.AppendLine($"- officialese: {language.Count(r => Is(r.Verdict, "officialese"))}");
         sb.AppendLine("\n## Flagged\n");
         foreach (var r in rows)
         {
             var bad = r.Label switch
             {
+                _ when r.Label.StartsWith("language: ") => Is(r.Verdict, "grammar_error") || Is(r.Verdict, "russian_word") || Is(r.Verdict, "officialese"),
                 "reference" => !Is(r.Verdict, "complete") || !Is(r.Verdict, "how") || !Is(r.Verdict, "when_each") || !Is(r.Verdict, "code_on_topic"),
                 "evaluation" => Is(r.Verdict, "invented_gap") || Is(r.Verdict, "invented_mention") || Is(r.Verdict, "wrong_claim"),
                 _ => !Is(r.Verdict, "matches_score") || Is(r.Verdict, "invented_gap") || Is(r.Verdict, "generic_advice")
@@ -276,6 +288,18 @@ public class LiveBatchRunner(ITestOutputHelper output)
             "('you mentioned X', 'ви згадали X', 'згадано X', 'ви зазначили X'), but the candidate's answer does not contain X, " +
             "not even in other words. A reaction that credits the answer only with what it really says is false.",
             $"Question: {question}\nCandidate answer: {answer}\nReaction: {reply}");
+
+        /// <summary>Ukrainian slips the code cannot fix reliably: grammar, Russian words, officialese. Only flagged, for a person to read.</summary>
+        public static Task<JsonElement> Language(HttpClient http, string reply) => Ask(http,
+            "You check Ukrainian text an interviewer says out loud, for language slips only (not for content). " +
+            "Reply ONLY with JSON: {\"grammar_error\":true|false,\"russian_word\":true|false,\"officialese\":true|false,\"quote\":\"the wrong words, or empty\",\"reason\":\"one short sentence\"}. " +
+            "grammar_error: a clear grammar mistake: wrong case or agreement, a verb form that does not fit the sentence " +
+            "('Я чекав згадайте детальніше'), word order a Ukrainian speaker would not use ('Згадали ви про те'). " +
+            "English tech terms and names from code are fine. " +
+            "russian_word: a Russian word or form that is not Ukrainian ('это', 'при работе', 'который', 'также'). " +
+            "officialese: bureaucratic wording nobody says out loud ('здійснюється', 'в рамках', 'у контексті', " +
+            "'з точки зору', 'варто зазначити', 'є важливим', 'даний').",
+            $"Text: {reply}");
 
         private static async Task<JsonElement> Ask(HttpClient http, string system, string user)
         {

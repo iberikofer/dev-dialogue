@@ -565,6 +565,29 @@ public class InterviewHarnessTests
         Assert.Equal(5, picked.Count);
     }
 
+    [Theory]
+    [InlineData("Это важливо, если стан змінюється.", "Це важливо, якщо стан змінюється.")]
+    [InlineData("Компонент, который рендериться, також оновлюється.", "Компонент, який рендериться, також оновлюється.")]
+    [InlineData("Дані, которые приходять з API, кешуються.", "Дані, які приходять з API, кешуються.")]
+    [InlineData("Ключ потрібен, чтобы React знав, что змінилось.", "Ключ потрібен, щоб React знав, що змінилось.")]
+    [InlineData("Помилка буває при работе з формами.", "Помилка буває під час роботи з формами.")]
+    [InlineData("Запит здійснюється через fetch, а оновлення здійснюються пакетно.", "Запит відбувається через fetch, а оновлення відбуваються пакетно.")]
+    [InlineData("Хук здійснює підписку, а сервіси здійснюють запити.", "Хук робить підписку, а сервіси роблять запити.")]
+    [InlineData("Здійснити це можна через ref.", "Зробити це можна через ref.")]
+    public void FixUkrainianWords_ReplacesRussianWordsAndOfficialese(string text, string expected)
+        => Assert.Equal(expected, InterviewHarness.FixUkrainianWords(text));
+
+    [Theory]
+    [InlineData("Ефект потрібно очистити, щоб уникнути витоку пам'яті.")]
+    [InlineData("This is only an example, if anything.")]
+    [InlineData("Здійснення запиту тут не головне.")]
+    public void FixUkrainianWords_LeavesUkrainianAndEnglishAlone(string text)
+        => Assert.Equal(text, InterviewHarness.FixUkrainianWords(text));
+
+    [Fact]
+    public void Humanize_FixesRussianWords()
+        => Assert.Equal("Це значення читається через ref.", InterviewHarness.Humanize("Это значення читається через ref."));
+
     private static readonly string[] Greetings =
         ["Добрий день, я Владислав.", "Вітаю, мене звати Владислав.", "Вітаю на співбесіді, я Владислав."];
 
