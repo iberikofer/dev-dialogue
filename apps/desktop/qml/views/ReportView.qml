@@ -37,10 +37,10 @@ AppPage {
 
     function formatSeconds(sec) {
         if (sec <= 0) return "—"
-        if (sec < 60) return sec + "s"
+        if (sec < 60) return sec + I18n.t(" с", "s")
         const m = Math.floor(sec / 60)
         const r = sec % 60
-        return r === 0 ? (m + "m") : (m + "m " + r + "s")
+        return r === 0 ? (m + I18n.t(" хв", "m")) : (m + I18n.t(" хв ", "m ") + r + I18n.t(" с", "s"))
     }
 
     readonly property string context: {
@@ -51,10 +51,10 @@ AppPage {
         return parts.filter(part => part !== "").join("  ·  ")
     }
 
-    title: qsTr("Interview report")
-    subtitle: ready ? (context !== "" ? context : qsTr("AI performance summary & pacing overview."))
-                    : failed ? qsTr("The report is not available right now.")
-                    : qsTr("Analyzing answers and preparing the report…")
+    title: I18n.t("Звіт про співбесіду", "Interview report")
+    subtitle: ready ? (context !== "" ? context : I18n.t("Підсумок відповідей і темпу співбесіди.", "AI performance summary & pacing overview."))
+                    : failed ? I18n.t("Звіт зараз недоступний.", "The report is not available right now.")
+                    : I18n.t("Аналізуємо відповіді й готуємо звіт…", "Analyzing answers and preparing the report…")
     badgeText: ""
     scrollable: true
 
@@ -62,20 +62,20 @@ AppPage {
         TactileButton {
             visible: page.ready
             variant: "secondary"
-            text: qsTr("Export PDF")
+            text: I18n.t("Експорт PDF", "Export PDF")
             iconLeft: "book-open"
             implicitHeight: 40
             onClicked: reportVM.exportPdf()
         },
         TactileButton {
             variant: "secondary"
-            text: qsTr("Back to Home")
+            text: I18n.t("На головну", "Back to Home")
             iconLeft: "layout-dashboard"
             implicitHeight: 40
             onClicked: navVM.navigateToDashboard()
         },
         TactileButton {
-            text: qsTr("New interview")
+            text: I18n.t("Нова співбесіда", "New interview")
             iconLeft: "rotate-ccw"
             implicitHeight: 40
             glow: true
@@ -120,7 +120,7 @@ AppPage {
             Layout.alignment: Qt.AlignHCenter
             Layout.topMargin: 6
             variant: "secondary"
-            text: backendVM.isChecking ? qsTr("Checking...") : qsTr("Try again")
+            text: backendVM.isChecking ? I18n.t("Перевіряємо…", "Checking...") : I18n.t("Спробувати ще", "Try again")
             iconLeft: "refresh-cw"
             iconSize: 14
             implicitHeight: 36
@@ -170,9 +170,9 @@ AppPage {
 
                         Repeater {
                             model: [
-                                { label: qsTr("Questions"), value: String(reportVM.questionScores.length) },
-                                { label: qsTr("Avg response"), value: page.formatSeconds(reportVM.averageResponseSeconds) },
-                                { label: qsTr("Session time"), value: page.formatSeconds(reportVM.totalDurationSeconds) }
+                                { label: I18n.t("Питань", "Questions"), value: String(reportVM.questionScores.length) },
+                                { label: I18n.t("Середня відповідь", "Avg response"), value: page.formatSeconds(reportVM.averageResponseSeconds) },
+                                { label: I18n.t("Тривалість", "Session time"), value: page.formatSeconds(reportVM.totalDurationSeconds) }
                             ]
                             Rectangle {
                                 id: statPill
@@ -308,14 +308,14 @@ AppPage {
             spacing: 16
 
             VerdictCard {
-                heading: qsTr("Strengths")
+                heading: I18n.t("Сильні сторони", "Strengths")
                 iconName: "circle-check"
                 tone: Theme.emerald500
                 toneText: Theme.emerald400
                 items: reportVM.strengths
             }
             VerdictCard {
-                heading: qsTr("Areas to improve")
+                heading: I18n.t("Що покращити", "Areas to improve")
                 iconName: "triangle-alert"
                 tone: Theme.amber500
                 toneText: Theme.amber400
@@ -338,12 +338,12 @@ AppPage {
                     Layout.fillWidth: true
                     AppText {
                         Layout.fillWidth: true
-                        text: qsTr("Question breakdown")
+                        text: I18n.t("Розбір питань", "Question breakdown")
                         font.pixelSize: Typography.base
                         font.weight: Typography.bold
                     }
                     MonoText {
-                        text: qsTr("%1 evaluated").arg(reportVM.questionScores.length)
+                        text: I18n.t("Оцінено: %1", "%1 evaluated").arg(reportVM.questionScores.length)
                         color: Theme.zinc500
                         font.pixelSize: Typography.xs
                     }
@@ -426,7 +426,8 @@ AppPage {
                             MonoText {
                                 visible: question.modelData.hasCriteria === true
                                 Layout.fillWidth: true
-                                text: qsTr("Accuracy %1  ·  Completeness %2  ·  Terminology %3  ·  Clarity %4")
+                                text: I18n.t("Точність %1  ·  Повнота %2  ·  Термінологія %3  ·  Ясність %4",
+                                            "Accuracy %1  ·  Completeness %2  ·  Terminology %3  ·  Clarity %4")
                                     .arg(question.modelData.accuracy)
                                     .arg(question.modelData.completeness)
                                     .arg(question.modelData.terminology)
@@ -439,7 +440,7 @@ AppPage {
                             AppText {
                                 visible: question.modelData.userAnswer !== undefined && question.modelData.userAnswer !== ""
                                 Layout.fillWidth: true
-                                text: qsTr("Your answer: “%1”").arg(question.modelData.userAnswer)
+                                text: I18n.t("Ваша відповідь: «%1»", "Your answer: “%1”").arg(question.modelData.userAnswer)
                                 color: Theme.zinc500
                                 font.pixelSize: Typography.xs
                                 wrapMode: Text.WordWrap
