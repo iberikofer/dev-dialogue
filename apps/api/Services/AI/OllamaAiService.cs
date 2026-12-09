@@ -34,6 +34,10 @@ public class OllamaAiService : IAiService
     private readonly UserProfileService? _userProfile;
     private readonly PromptLibrary _prompts;
 
+    // The answer of this turn when it was dictated, else null. Speech recognition garbles words («Huck-юз-ефект»),
+    // and quoting such a word back reads as mockery, so no reply of the turn quotes the candidate.
+    private static readonly AsyncLocal<string?> DictatedAnswer = new();
+
     public OllamaAiService(
         HttpClient httpClient,
         IConfiguration config,
@@ -157,6 +161,8 @@ public class OllamaAiService : IAiService
     {
         var normalizedAction = string.IsNullOrWhiteSpace(action) ? "answer" : action.Trim().ToLowerInvariant();
         var isUk = interview.Language.Equals("uk", StringComparison.OrdinalIgnoreCase);
+        var lastAnswer = transcript.LastOrDefault(m => m.Role == "user");
+        DictatedAnswer.Value = lastAnswer?.Kind == InterviewHarness.Kinds.VoiceAnswer ? lastAnswer.Content : null;
         var totalQuestions = InterviewHarness.TechnicalQuestions(_config);
         var progress = InterviewHarness.ReadProgress(transcript);
 
@@ -596,7 +602,8 @@ public class OllamaAiService : IAiService
 
     /// <summary>How the interviewer talks (Prompts/style.md), added to the system prompt of a reply the candidate sees.</summary>
     private string Style(bool isUk, bool longForm = false)
-        => "\n" + _prompts.Text("style", $"{Lang(isUk)} {(longForm ? "long" : "short")}");
+        => "\n" + _prompts.Text("style", $"{Lang(isUk)} {(longForm ? "long" : "short")}")
+            + (DictatedAnswer.Value == null ? string.Empty : " " + _prompts.Text("style", $"{Lang(isUk)} voice"));
 
     /// <summary>
     /// The criteria marks for the explanation prompt. The weakest one is named so the model knows where the score went,
@@ -1342,6 +1349,29 @@ public class OllamaAiService : IAiService
             }
         }
 
+        // A dictated answer is not quoted back: ask once more, then the caller's template.
+        if (DictatedAnswer.Value is { } dictated && reply.Length > 0)
+        {
+            var quoted = InterviewHarness.FindQuotedAnswerWords(reply, dictated);
+            if (quoted.Count > 0)
+            {
+                DebugTraceLog.Add("AI Voice", $"quotes the dictated answer ({string.Join(", ", quoted)}) -> asking the model again");
+                (json, timedOut) = await CallModelAsync(
+                    systemPrompt + "\n" + _prompts.Text("corrections", $"{Lang(isUk)} voice quote", ("words", string.Join(", ", quoted))),
+                    userPrompt, cancellationToken, numPredict, temperature, limit);
+                if (timedOut)
+                {
+                    return (string.Empty, null, true);
+                }
+                reply = Clean(json);
+                if (InterviewHarness.FindQuotedAnswerWords(reply, dictated).Count > 0)
+                {
+                    DebugTraceLog.Add("AI Voice", "quotes it again -> template");
+                    return (string.Empty, json, false);
+                }
+            }
+        }
+
         if (!isUk || reply.Length == 0)
         {
             return (reply, json, false);
@@ -1961,11 +1991,13 @@ public class OllamaAiService : IAiService
             IReadOnlyList<(string Text, string Emotion)> explainTemplates = isUk
                 ? [
                     ($"«{snippet}» не відповідає на питання, тому я її не зарахував. Подивіться, яку відповідь я чекав.", "thinking"),
-                    ($"У «{snippet}» немає того, про що я питав. Порівняйте з відповіддю, яку я чекав.", "thinking")
+                    ($"У «{snippet}» немає того, про що я питав. Порівняйте з відповіддю, яку я чекав.", "thinking"),
+                    ("Ця відповідь не про те, що я питав, тому я її не зарахував. Подивіться, яку відповідь я чекав.", "thinking")
                 ]
                 : [
                     ($"\"{snippet}\" doesn't answer the question, so I didn't count it. See what answer I expected.", "thinking"),
-                    ($"\"{snippet}\" doesn't touch what I asked. Compare it with the answer I expected.", "thinking")
+                    ($"\"{snippet}\" doesn't touch what I asked. Compare it with the answer I expected.", "thinking"),
+                    ("This answer isn't about what I asked, so I didn't count it. See what answer I expected.", "thinking")
                 ];
             return PickDistinctStyledTemplate(explainTemplates, snippet, recentAssistantReplies, retryAttempt, preferredStyleIdx);
         }
@@ -2018,6 +2050,12 @@ public class OllamaAiService : IAiService
         int retryAttempt,
         int preferredStyleIdx = -1)
     {
+        if (DictatedAnswer.Value != null && snippet.Length > 0)
+        {
+            // A dictated answer is never quoted back: only the templates that don't insert it.
+            var plain = templates.Where(t => !t.Text.Contains(snippet, StringComparison.Ordinal)).ToList();
+            if (plain.Count > 0) templates = plain;
+        }
         if (templates.Count == 0) return (string.Empty, "skeptical");
         if (templates.Count == 1) return templates[0];
 
@@ -2139,8 +2177,15 @@ public class OllamaAiService : IAiService
     private static string BuildPrecheckExplainComment(AnswerPrecheckKind kind, string userAnswer, bool isUk)
     {
         var snippet = TruncateSnippet(userAnswer, 48);
+        var dictated = DictatedAnswer.Value != null;
         return kind switch
         {
+            AnswerPrecheckKind.Gibberish when dictated => isUk
+                ? "Тут набір звуків, а не відповідь, тому зараховувати нічого."
+                : "That's a jumble of sounds, not an answer, so there's nothing to count.",
+            AnswerPrecheckKind.CasualOrJunk when dictated => isUk
+                ? "Ця відповідь не стосується питання, тому я її не зарахував."
+                : "This answer isn't about the question, so I didn't count it.",
             AnswerPrecheckKind.Gibberish => isUk
                 ? $"«{snippet}» — це набір символів, а не відповідь, тому зараховувати тут нічого."
                 : $"\"{snippet}\" is random characters, not an answer, so there's nothing to count.",

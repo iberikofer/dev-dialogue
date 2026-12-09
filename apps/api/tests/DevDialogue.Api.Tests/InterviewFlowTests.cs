@@ -679,6 +679,40 @@ public class InterviewFlowTests
         Assert.All(new[] { retry.Emotion, scored.Emotion }, e => Assert.DoesNotContain(e, new[] { "anger", "smirk", "skeptical" }));
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("Бракує масиву залежностей: від нього залежить, коли ефект спрацює знову.")]
+    public async Task ReactionToADictatedAnswer_DoesNotQuoteTheCandidate(string? secondReply)
+    {
+        using var host = new InterviewTestHost();
+        var start = await host.Start();
+        await host.Answer(start.InterviewId, Intro);
+        host.Ollama.Reply = "Ви згадали «Huck-юз-ефект», але бракує масиву залежностей.";
+        host.Ollama.ReplyWhenAskedNotToQuote = secondReply;
+
+        var reply = await host.AnswerByVoice(start.InterviewId,
+            "Життєвий цикл у ракет: монтування, оновлення, розмонтування. Huck-юз-ефект запускає код після рендеру.");
+
+        Assert.DoesNotContain("Huck", reply.Message);
+        Assert.Contains(host.Ollama.SystemPrompts, p => p.Contains("Відповідь кандидата продиктована голосом"));
+        if (secondReply != null) Assert.Contains("масиву залежностей", reply.Message);
+    }
+
+    [Fact]
+    public async Task ReactionToATypedAnswer_MayQuoteTheCandidate()
+    {
+        using var host = new InterviewTestHost();
+        var start = await host.Start();
+        await host.Answer(start.InterviewId, Intro);
+        host.Ollama.Reply = "Ви згадали «юз-ефект», але бракує масиву залежностей.";
+
+        var reply = await host.Answer(start.InterviewId,
+            "Життєвий цикл: монтування, оновлення, розмонтування. юз-ефект запускає код після рендеру.");
+
+        Assert.Contains("юз-ефект", reply.Message);
+        Assert.DoesNotContain(host.Ollama.SystemPrompts, p => p.Contains("Відповідь кандидата продиктована голосом"));
+    }
+
     [Fact]
     public async Task IDontKnow_IsNotCalledForgetting_AndItsZeroIsNotCalledUnscorable()
     {

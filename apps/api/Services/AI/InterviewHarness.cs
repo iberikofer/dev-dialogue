@@ -215,6 +215,25 @@ public static class InterviewHarness
     ];
 
     /// <summary>
+    /// Quoted words of a reply that come from the candidate's answer: «Huck-юз-ефект», "useEffect", 'hook'.
+    /// A dictated answer must not be quoted back, since speech recognition may have garbled those words.
+    /// </summary>
+    public static List<string> FindQuotedAnswerWords(string? reply, string? answer)
+    {
+        if (string.IsNullOrWhiteSpace(reply) || string.IsNullOrWhiteSpace(answer)) return [];
+        static HashSet<string> Words(string text) => Regex.Matches(text.ToLowerInvariant(), @"[\p{L}\p{N}][\p{L}\p{N}'’-]{2,}")
+            .Select(m => m.Value).ToHashSet();
+        var answerWords = Words(answer);
+        var quotes = Regex.Matches(reply, @"«([^«»]{1,80})»|[""“„]([^""“”„]{1,80})[""”]|(?<!\p{L})'([^']{1,80})'(?!\p{L})");
+        return quotes
+            .Select(m => m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Success ? m.Groups[2].Value : m.Groups[3].Value)
+            .Where(q => Words(q).Overlaps(answerWords))
+            .Select(q => q.Trim())
+            .Distinct()
+            .ToList();
+    }
+
+    /// <summary>
     /// Untrue things said about an «I don't know» answer: that the candidate forgot (unless they said so)
     /// and that the answer can't be scored (it is scored 0).
     /// </summary>

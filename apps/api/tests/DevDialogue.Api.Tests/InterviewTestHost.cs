@@ -30,6 +30,8 @@ public sealed class FakeOllamaHandler : HttpMessageHandler
     public string? ReplyWhenAskedNoQuestion { get; set; }
     /// <summary>Reply to the second request after a reply reproached the candidate; null means the same <see cref="Reply"/>.</summary>
     public string? ReplyWhenAskedNoReproach { get; set; }
+    /// <summary>Reply to the second request after a reply quoted a dictated answer; null means the same <see cref="Reply"/>.</summary>
+    public string? ReplyWhenAskedNotToQuote { get; set; }
     /// <summary>Reply to the second request after a reaction called a 60+ answer wrong; null means the same <see cref="Reply"/>.</summary>
     public string? ReplyWhenAskedNotWrong { get; set; }
     /// <summary>Reply to the second request after a reaction to a 70+ answer named nothing missing; null means the same <see cref="Reply"/>.</summary>
@@ -90,6 +92,11 @@ public sealed class FakeOllamaHandler : HttpMessageHandler
                                                       || system.Contains("write it again without reproach", StringComparison.Ordinal)))
         {
             content = JsonSerializer.Serialize(new { reply = ReplyWhenAskedNoReproach, emotion = "thinking" });
+        }
+        else if (ReplyWhenAskedNotToQuote != null && (system.Contains("не цитуючи і не повторюючи слів кандидата", StringComparison.Ordinal)
+                                                      || system.Contains("without quoting or repeating the candidate's words", StringComparison.Ordinal)))
+        {
+            content = JsonSerializer.Serialize(new { reply = ReplyWhenAskedNotToQuote, emotion = "thinking" });
         }
         else if (ReplyWhenAskedNotWrong != null && (system.Contains("вірне у відповіді не заперечуй", StringComparison.Ordinal)
                                                     || system.Contains("don't deny what is true in the answer", StringComparison.Ordinal)))

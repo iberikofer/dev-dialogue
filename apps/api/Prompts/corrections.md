@@ -19,6 +19,8 @@
 - «code block» — довга репліка (еталон, розбір) вписала код у речення, а не окремим блоком. Якщо й друга спроба така,
   лишається перша, а речення з кодом код прибирає.
 - «quotes» — репліка прийшла порожньою або обрізаною (часто через прямі лапки всередині JSON).
+- «voice quote» — відповідь продиктована голосом, а репліка процитувала її слова; {words} — ці цитати.
+  Якщо й друга спроба цитує, код бере свій шаблон без слів кандидата.
 
 На фразу «Напиши заново тільки на «ви»» спирається тестовий фейк Ollama (InterviewTestHost.cs).
 
@@ -89,3 +91,11 @@ In the previous attempt the code was inside the sentences. Put code only in a se
 ## en quotes
 
 Quote only in single quotes, never in double quotes.
+
+## uk voice quote
+
+У попередній спробі ти процитував слова кандидата ({words}). Відповідь продиктована голосом, розпізнавач міг їх спотворити: напиши заново, не цитуючи і не повторюючи слів кандидата, своїми словами і з правильними термінами.
+
+## en voice quote
+
+In the previous attempt you quoted the candidate's words ({words}). The answer was dictated and speech recognition may have garbled them: write it again without quoting or repeating the candidate's words, in your own words with the correct terms.

@@ -312,6 +312,19 @@ public class InterviewHarnessTests
         => Assert.Contains(expected, InterviewHarness.FindPhrases(text, InterviewHarness.ReproachPhrases));
 
     [Theory]
+    [InlineData("Ви згадали «Huck-юз-ефект», але бракує масиву.", "Huck-юз-ефект запускає код", "Huck-юз-ефект")]
+    [InlineData("You mentioned 'hook', but the cleanup is missing.", "the hook runs after render", "hook")]
+    [InlineData("Ви сказали \"ракет\", а йдеться про React.", "цикл у ракет", "ракет")]
+    public void FindQuotedAnswerWords_CatchesQuotesOfTheAnswer(string reply, string answer, string expected)
+        => Assert.Contains(expected, InterviewHarness.FindQuotedAnswerWords(reply, answer));
+
+    [Theory]
+    [InlineData("Бракує «масиву залежностей»: від нього залежить, коли ефект спрацює.", "useEffect запускає код після рендеру")]
+    [InlineData("It's fine, but don't forget the cleanup.", "the hook runs after render")]
+    public void FindQuotedAnswerWords_LeavesOtherQuotes(string reply, string answer)
+        => Assert.Empty(InterviewHarness.FindQuotedAnswerWords(reply, answer));
+
+    [Theory]
     [InlineData("Зрозуміло, що ви забули цю деталь.", "Я не знаю.", "забули")]
     [InlineData("Ми не можемо поставити оцінку, бо відповіді немає.", "Я не знаю.", "не можемо поставити")]
     [InlineData("I can't score this, since there's no answer.", "I don't know.", "can't score")]
