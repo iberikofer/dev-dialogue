@@ -24,6 +24,34 @@ AppPage {
     property string voiceResult: ""
     property bool voiceResultIsProblem: false
 
+    // The candidate's own line stays in the subtitles until the interviewer's reply is there,
+    // and at least four seconds, so a quick reply does not wipe it before it can be read.
+    property string heldAnswer: ""
+
+    function updateHeldAnswer() {
+        if (chatVM.subtitleFromCandidate && chatVM.subtitleText !== "") {
+            if (heldAnswer !== chatVM.subtitleText) {
+                heldAnswer = chatVM.subtitleText
+                heldAnswerTimer.restart()
+            }
+            return
+        }
+        if (!heldAnswerTimer.running && chatVM.subtitleText !== "") {
+            heldAnswer = ""
+        }
+    }
+
+    Timer {
+        id: heldAnswerTimer
+        interval: 4000
+        onTriggered: page.updateHeldAnswer()
+    }
+
+    Connections {
+        target: chatVM
+        function onMessagesChanged() { page.updateHeldAnswer() }
+    }
+
     function showVoiceResult(text, problem) {
         voiceResult = text
         voiceResultIsProblem = problem
@@ -918,7 +946,8 @@ AppPage {
                             id: subtitles
                             readonly property bool uk: chatVM.sessionLanguage === "uk"
                             Layout.fillWidth: true
-                            visible: !page.chatOpen && chatVM.subtitleText !== ""
+                            readonly property bool candidate: page.heldAnswer !== ""
+                            visible: !page.chatOpen && (chatVM.subtitleText !== "" || candidate)
                             implicitHeight: subtitleCol.implicitHeight + 16
                             radius: Theme.radiusMd
                             color: Theme.alpha("#000000", 0.6)
@@ -937,8 +966,10 @@ AppPage {
                                 AppText {
                                     id: subtitleLine
                                     Layout.fillWidth: true
-                                    text: (chatVM.subtitleFromCandidate ? (subtitles.uk ? "Ви: " : "You: ") : "") + chatVM.subtitleText
-                                    color: chatVM.subtitleFromCandidate ? Theme.blue200 : Theme.zinc100
+                                    text: subtitles.candidate
+                                        ? (subtitles.uk ? "Ви: " : "You: ") + page.heldAnswer
+                                        : chatVM.subtitleText
+                                    color: subtitles.candidate ? Theme.blue200 : Theme.zinc100
                                     font.pixelSize: Typography.sm
                                     lineHeight: Typography.leadingRelaxed
                                     horizontalAlignment: Text.AlignHCenter
