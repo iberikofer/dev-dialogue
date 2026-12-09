@@ -378,7 +378,7 @@ void BackendStatusViewModel::preloadLocalModel() {
     m_localModelError.clear();
     emit localModelChanged();
 
-    if (m_apiClient && m_apiClient->isOnline()) {
+    if (m_apiClient && m_apiClient->isOnline() && isLocalApi()) {
         QPointer<BackendStatusViewModel> self(this);
         m_apiClient->post<nlohmann::json, nlohmann::json>(
             network::endpoints::api::HealthLocalModelPreload,
@@ -391,7 +391,6 @@ void BackendStatusViewModel::preloadLocalModel() {
                     self->applyStatusJson(*json);
                 } else {
                     self->m_isLoadingModel = false;
-                    self->m_preloadAttempted = false;
                     self->emit localModelChanged();
                 }
                 if (!self->m_modelPollTimer.isActive() && self->m_localModelReady && !self->m_modelLoadedInContext) {
@@ -509,6 +508,12 @@ void BackendStatusViewModel::unloadLocalModelSync() {
         reply->deleteLater();
     }
     m_modelLoadedInContext = false;
+}
+
+bool BackendStatusViewModel::isLocalApi() const {
+    const QUrl parsed = QUrl::fromUserInput(m_localApiBaseUrl);
+    const QString host = parsed.host().toLower();
+    return host == QLatin1String("localhost") || host == QLatin1String("127.0.0.1");
 }
 
 void BackendStatusViewModel::setLocalApiBaseUrl(const QString& url) {
@@ -1143,7 +1148,7 @@ void BackendStatusViewModel::refreshLocalModelStatus() {
         return;
     }
 
-    if (!m_apiClient->isOnline()) {
+    if (!m_apiClient->isOnline() || !isLocalApi()) {
         checkDirectOllamaStatus();
         return;
     }

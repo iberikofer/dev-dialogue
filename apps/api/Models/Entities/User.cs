@@ -17,6 +17,13 @@ public class User
     [Column("full_name")]
     public string? FullName { get; set; }
 
+    [MaxLength(20)]
+    [Column("nickname")]
+    public string? Nickname { get; set; }
+
+    [Column("leaderboard_opt_in")]
+    public bool LeaderboardOptIn { get; set; } = false;
+
     [Column("avatar_url")]
     public string? AvatarUrl { get; set; }
 

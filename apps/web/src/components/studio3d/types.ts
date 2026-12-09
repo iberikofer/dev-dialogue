@@ -1,7 +1,8 @@
 export type StudioIntentId =
   | 'overview'
-  | 'interview'
+  | 'features'
   | 'install'
+  | 'team'
   | 'authors'
   | 'faq';
 
@@ -88,7 +89,7 @@ export const STUDIO_INTENTS: StudioIntent[] = [
     avatarClip: 'Idle_Realistic',
   },
   {
-    id: 'interview',
+    id: 'features',
     label: 'Можливості',
     hoverLabel: 'Можливості',
     title: 'Усі вкладки програми в одному просторі',
@@ -172,12 +173,27 @@ export const STUDIO_INTENTS: StudioIntent[] = [
     avatarClip: 'Phrase_GoodJob',
   },
   {
-    id: 'authors',
-    label: 'Звʼязок та автори',
-    hoverLabel: 'Звʼязок та автори',
-    title: 'Про команду та зворотний звʼязок',
+    id: 'team',
+    label: 'Автори',
+    hoverLabel: 'Автори',
+    title: 'Команда розробників',
     description:
-      'Dev Dialogue створено командою студентів Вінницького національного технічного університету (ІПЗ ФІТКІ). Якщо знайшли помилку або маєте ідею — напишіть нам через GitHub.',
+      'Dev Dialogue створено командою студентів Вінницького національного технічного університету (ІПЗ ФІТКІ).',
+    cameraPos: [-0.12, 2.04, 1.05],
+    cameraTarget: [-0.12, 2.04, -2.31],
+    mobileCameraPos: [-0.12, 2.02, 1.25],
+    mobileCameraTarget: [-0.12, 1.98, -2.31],
+    fov: 34,
+    mobileFov: 48,
+    avatarClip: 'Idle_Realistic',
+  },
+  {
+    id: 'authors',
+    label: 'Звʼязок',
+    hoverLabel: 'Звʼязок',
+    title: 'Зворотний звʼязок і підтримка',
+    description:
+      'Якщо знайшли помилку, маєте ідею або хочете долучитися до розвитку проєкту — напишіть нам через GitHub.',
     team: [
       {
         name: 'Команда розробників',

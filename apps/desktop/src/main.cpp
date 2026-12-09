@@ -19,6 +19,7 @@
 #include "services/AvatarWebViewHost.hpp"
 #include "services/DemoPreparationService.hpp"
 #include "services/InterviewService.hpp"
+#include "services/LeaderboardService.hpp"
 #include "services/LocalQuestionTrainingService.hpp"
 #include "services/LocalStore.hpp"
 #include "services/MicrophoneService.hpp"
@@ -33,6 +34,7 @@
 #include "viewmodels/DailyQuestionViewModel.hpp"
 #include "viewmodels/DashboardViewModel.hpp"
 #include "viewmodels/FormValidator.hpp"
+#include "viewmodels/LeaderboardViewModel.hpp"
 #include "viewmodels/LibraryViewModel.hpp"
 #include "viewmodels/NavigationViewModel.hpp"
 #include "viewmodels/NotesViewModel.hpp"
@@ -115,7 +117,13 @@ int main(int argc, char *argv[]) {
   QObject::connect(backendVM.get(),
                    &viewmodels::BackendStatusViewModel::onlineModeReceived,
                    authVM.get(),
-                   &viewmodels::AuthViewModel::applyOnlineMode);
+                   [auth = authVM.get()](bool enabled) {
+                     // Remote app-features.json may enable online mode, but must not
+                     // disable Release/configured online auth (e.g. while main still has false).
+                     if (enabled && auth) {
+                       auth->applyOnlineMode(true);
+                     }
+                   });
   QObject::connect(&app, &QCoreApplication::aboutToQuit,
                    backendVM.get(),
                    &viewmodels::BackendStatusViewModel::unloadLocalModelSync);
@@ -162,6 +170,10 @@ int main(int argc, char *argv[]) {
   auto libraryVM = std::make_unique<viewmodels::LibraryViewModel>(
       preparationService, localStore);
   auto notesVM = std::make_unique<viewmodels::NotesViewModel>(localStore);
+  auto leaderboardService =
+      std::make_shared<services::LeaderboardService>(apiClient);
+  auto leaderboardVM = std::make_unique<viewmodels::LeaderboardViewModel>(
+      leaderboardService, authService, trainingService, localStore);
 
   // While the backend is known to be down, screens go straight to their
   // local sample data instead of waiting for requests to time out.
@@ -273,6 +285,7 @@ int main(int argc, char *argv[]) {
   rootContext->setContextProperty("analyticsVM", analyticsVM.get());
   rootContext->setContextProperty("libraryVM", libraryVM.get());
   rootContext->setContextProperty("notesVM", notesVM.get());
+  rootContext->setContextProperty("leaderboardVM", leaderboardVM.get());
   rootContext->setContextProperty("apiClient", apiClient.get());
   rootContext->setContextProperty("avatarHost", avatarHost.get());
   rootContext->setContextProperty("micService", micService.get());

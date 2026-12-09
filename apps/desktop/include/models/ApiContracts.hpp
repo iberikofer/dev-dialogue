@@ -65,8 +65,10 @@ struct UserProfile {
     std::string id;
     std::string email;
     std::optional<std::string> fullName;
+    std::optional<std::string> nickname;
     std::optional<std::string> avatarUrl;
     UserRole role{UserRole::User};
+    bool leaderboardOptIn{false};
     int dailyInterviewsCount{0};
     std::optional<std::string> lastInterviewDate;
     std::string createdAt;
@@ -76,8 +78,15 @@ struct AuthMeResponse {
     std::string id;
     std::string email;
     std::optional<std::string> fullName;
+    std::optional<std::string> nickname;
     std::optional<std::string> avatarUrl;
     UserRole role{UserRole::User};
+    bool leaderboardOptIn{false};
+};
+
+struct UpdateCloudProfileRequest {
+    std::optional<std::string> nickname;
+    bool leaderboardOptIn{false};
 };
 
 struct InterviewMessage {
@@ -250,6 +259,24 @@ struct OptionsResponse {
     std::vector<std::string> levels;
     std::vector<std::string> stages;
     std::vector<SupportedLanguageOption> languages;
+};
+
+struct LeaderboardEntryDto {
+    int rank{0};
+    std::string nickname;
+    double averageScore{0.0};
+    int completedInterviews{0};
+    int bestScore{0};
+};
+
+struct LeaderboardResponseDto {
+    std::vector<LeaderboardEntryDto> items;
+    std::optional<LeaderboardEntryDto> myEntry;
+    int totalCount{0};
+    int page{1};
+    int pageSize{20};
+    int totalPages{0};
+    int minCompletedInterviews{1};
 };
 
 // ==========================================
@@ -520,8 +547,10 @@ inline void to_json(nlohmann::json& j, const UserProfile& u) {
         {"id", u.id},
         {"email", u.email},
         {"fullName", u.fullName},
+        {"nickname", u.nickname},
         {"avatarUrl", u.avatarUrl},
         {"role", u.role},
+        {"leaderboardOptIn", u.leaderboardOptIn},
         {"dailyInterviewsCount", u.dailyInterviewsCount},
         {"lastInterviewDate", u.lastInterviewDate},
         {"createdAt", u.createdAt}
@@ -532,8 +561,12 @@ inline void from_json(const nlohmann::json& j, UserProfile& u) {
     if (j.contains("id")) j.at("id").get_to(u.id);
     if (j.contains("email")) j.at("email").get_to(u.email);
     if (j.contains("fullName")) j.at("fullName").get_to(u.fullName);
+    if (j.contains("nickname")) j.at("nickname").get_to(u.nickname);
     if (j.contains("avatarUrl")) j.at("avatarUrl").get_to(u.avatarUrl);
     if (j.contains("role")) j.at("role").get_to(u.role);
+    if (j.contains("leaderboardOptIn") && j.at("leaderboardOptIn").is_boolean()) {
+        u.leaderboardOptIn = j.at("leaderboardOptIn").get<bool>();
+    }
     if (j.contains("dailyInterviewsCount")) j.at("dailyInterviewsCount").get_to(u.dailyInterviewsCount);
     if (j.contains("lastInterviewDate")) j.at("lastInterviewDate").get_to(u.lastInterviewDate);
     if (j.contains("createdAt")) j.at("createdAt").get_to(u.createdAt);
@@ -544,8 +577,10 @@ inline void to_json(nlohmann::json& j, const AuthMeResponse& a) {
         {"id", a.id},
         {"email", a.email},
         {"fullName", a.fullName},
+        {"nickname", a.nickname},
         {"avatarUrl", a.avatarUrl},
-        {"role", a.role}
+        {"role", a.role},
+        {"leaderboardOptIn", a.leaderboardOptIn}
     };
 }
 
@@ -553,8 +588,19 @@ inline void from_json(const nlohmann::json& j, AuthMeResponse& a) {
     if (j.contains("id")) j.at("id").get_to(a.id);
     if (j.contains("email")) j.at("email").get_to(a.email);
     if (j.contains("fullName")) j.at("fullName").get_to(a.fullName);
+    if (j.contains("nickname")) j.at("nickname").get_to(a.nickname);
     if (j.contains("avatarUrl")) j.at("avatarUrl").get_to(a.avatarUrl);
     if (j.contains("role")) j.at("role").get_to(a.role);
+    if (j.contains("leaderboardOptIn") && j.at("leaderboardOptIn").is_boolean()) {
+        a.leaderboardOptIn = j.at("leaderboardOptIn").get<bool>();
+    }
+}
+
+inline void to_json(nlohmann::json& j, const UpdateCloudProfileRequest& r) {
+    j = nlohmann::json{
+        {"nickname", r.nickname},
+        {"leaderboardOptIn", r.leaderboardOptIn}
+    };
 }
 
 inline void to_json(nlohmann::json& j, const InterviewMessage& m) {
@@ -943,6 +989,32 @@ inline void from_json(const nlohmann::json& j, OptionsResponse& o) {
     if (j.contains("levels")) j.at("levels").get_to(o.levels);
     if (j.contains("stages")) j.at("stages").get_to(o.stages);
     if (j.contains("languages")) j.at("languages").get_to(o.languages);
+}
+
+inline void from_json(const nlohmann::json& j, LeaderboardEntryDto& e) {
+    if (j.contains("rank") && j["rank"].is_number_integer()) e.rank = j["rank"].get<int>();
+    if (j.contains("nickname") && j["nickname"].is_string()) e.nickname = j["nickname"].get<std::string>();
+    if (j.contains("averageScore") && j["averageScore"].is_number()) e.averageScore = j["averageScore"].get<double>();
+    if (j.contains("completedInterviews") && j["completedInterviews"].is_number_integer()) e.completedInterviews = j["completedInterviews"].get<int>();
+    if (j.contains("bestScore") && j["bestScore"].is_number_integer()) e.bestScore = j["bestScore"].get<int>();
+}
+
+inline void from_json(const nlohmann::json& j, LeaderboardResponseDto& r) {
+    if (j.contains("items") && j["items"].is_array()) {
+        j.at("items").get_to(r.items);
+    }
+    if (j.contains("myEntry") && j["myEntry"].is_object()) {
+        LeaderboardEntryDto entry;
+        from_json(j.at("myEntry"), entry);
+        r.myEntry = entry;
+    }
+    if (j.contains("totalCount") && j["totalCount"].is_number_integer()) r.totalCount = j["totalCount"].get<int>();
+    if (j.contains("page") && j["page"].is_number_integer()) r.page = j["page"].get<int>();
+    if (j.contains("pageSize") && j["pageSize"].is_number_integer()) r.pageSize = j["pageSize"].get<int>();
+    if (j.contains("totalPages") && j["totalPages"].is_number_integer()) r.totalPages = j["totalPages"].get<int>();
+    if (j.contains("minCompletedInterviews") && j["minCompletedInterviews"].is_number_integer()) {
+        r.minCompletedInterviews = j["minCompletedInterviews"].get<int>();
+    }
 }
 
 struct DbModeStatus {

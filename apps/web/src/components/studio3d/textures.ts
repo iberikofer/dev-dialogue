@@ -3514,3 +3514,217 @@ export function createEarbudsLidTexture(anisotropy = 4): THREE.CanvasTexture {
   return tex;
 }
 
+export function createBrickFrameTexture(anisotropy = 4): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 672;
+  const ctx = c.getContext('2d')!;
+
+  // Minecraft-style gray mortar between interlocking Tetris-shaped bricks
+  ctx.fillStyle = '#73757a';
+  ctx.fillRect(0, 0, c.width, c.height);
+
+  const cell = 32;
+  const cols = 16;
+  const rows = 21;
+  const tones = ['#9e4332', '#b5523d', '#873626', '#c26b4a', '#a64b35', '#8f4a38'];
+
+  const grid: number[][] = Array.from({ length: rows }, () => Array(cols).fill(-1));
+  const shapes: Array<Array<[number, number]>> = [
+    [[0, 0], [1, 0], [2, 0], [2, 1]],
+    [[0, 0], [1, 0], [2, 0], [1, 1]],
+    [[0, 0], [1, 0], [1, 1], [2, 1]],
+    [[1, 0], [2, 0], [0, 1], [1, 1]],
+    [[0, 0], [0, 1], [0, 2], [1, 2]],
+    [[0, 0], [1, 0], [2, 0], [3, 0]],
+    [[0, 0], [0, 1], [0, 2], [0, 3]],
+  ];
+
+  let pieceId = 0;
+  const pieceTone: number[] = [];
+  for (let r = 0; r < rows; r++) {
+    for (let col = 0; col < cols; col++) {
+      if (grid[r][col] !== -1) continue;
+      const startIdx = (r * 7 + col * 11) % shapes.length;
+      let placed = false;
+      for (let sOff = 0; sOff < shapes.length; sOff++) {
+        const shape = shapes[(startIdx + sOff) % shapes.length];
+        const fits = shape.every(([dx, dy]) => {
+          const nx = col + dx;
+          const ny = r + dy;
+          return nx >= 0 && nx < cols && ny >= 0 && ny < rows && grid[ny][nx] === -1;
+        });
+        if (fits) {
+          shape.forEach(([dx, dy]) => {
+            grid[r + dy][col + dx] = pieceId;
+          });
+          pieceTone[pieceId] = (pieceId * 5 + r + col) % tones.length;
+          pieceId++;
+          placed = true;
+          break;
+        }
+      }
+      if (!placed) {
+        grid[r][col] = pieceId;
+        pieceTone[pieceId] = (pieceId * 3 + r) % tones.length;
+        pieceId++;
+      }
+    }
+  }
+
+  const gap = 2;
+  for (let r = 0; r < rows; r++) {
+    for (let col = 0; col < cols; col++) {
+      const id = grid[r][col];
+      const color = tones[pieceTone[id]];
+      const x = col * cell;
+      const y = r * cell;
+      const sameRight = col + 1 < cols && grid[r][col + 1] === id;
+      const sameDown = r + 1 < rows && grid[r + 1][col] === id;
+      const sameLeft = col - 1 >= 0 && grid[r][col - 1] === id;
+      const sameUp = r - 1 >= 0 && grid[r - 1][col] === id;
+
+      const x0 = x + (sameLeft ? 0 : gap);
+      const y0 = y + (sameUp ? 0 : gap);
+      const w = cell - (sameLeft ? 0 : gap) - (sameRight ? 0 : gap);
+      const h = cell - (sameUp ? 0 : gap) - (sameDown ? 0 : gap);
+
+      ctx.fillStyle = color;
+      ctx.fillRect(x0, y0, w, h);
+
+      ctx.fillStyle = 'rgba(255,255,255,0.16)';
+      if (!sameUp) ctx.fillRect(x0, y0, w, 3);
+      if (!sameLeft) ctx.fillRect(x0, y0, 3, h);
+      ctx.fillStyle = 'rgba(0,0,0,0.24)';
+      if (!sameDown) ctx.fillRect(x0, y0 + h - 3, w, 3);
+      if (!sameRight) ctx.fillRect(x0 + w - 3, y0, 3, h);
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = anisotropy;
+  return tex;
+}
+
+export function createAuthorPlaqueTexture(
+  name: string,
+  role: string,
+  description: string,
+  accentHex: string,
+  lightTheme = false,
+  anisotropy = 4,
+  roleStyle: 'solid' | 'brick' | 'rgb' = 'solid'
+): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 768;
+  c.height = 1020;
+  const ctx = c.getContext('2d')!;
+  ctx.scale(0.75, 0.75);
+
+  ctx.fillStyle = lightTheme ? '#f4f4f5' : '#12151e';
+  ctx.fillRect(0, 0, c.width, c.height);
+
+  const logicalW = 1024;
+  const px = 76;
+  const py = 72;
+  const pw = logicalW - 152;
+  const ph = 640;
+  const grad = ctx.createLinearGradient(px, py, px + pw, py + ph);
+  if (lightTheme) {
+    grad.addColorStop(0, '#e4e4e7');
+    grad.addColorStop(1, '#d4d4d8');
+  } else {
+    grad.addColorStop(0, '#1b2130');
+    grad.addColorStop(1, '#10141e');
+  }
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.roundRect(px, py, pw, ph, 28);
+  ctx.fill();
+
+  ctx.strokeStyle = accentHex;
+  ctx.lineWidth = 6;
+  ctx.stroke();
+
+  const cx = logicalW / 2;
+  const cy = py + ph * 0.44;
+  ctx.fillStyle = lightTheme ? 'rgba(24, 24, 27, 0.22)' : 'rgba(255, 255, 255, 0.14)';
+  ctx.beginPath();
+  ctx.arc(cx, cy - 56, 88, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(cx, cy + 176, 156, Math.PI, 0, false);
+  ctx.fill();
+
+  ctx.fillStyle = lightTheme ? '#18181b' : '#f4f4f5';
+  ctx.font = '800 64px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  ctx.fillText(name.toUpperCase(), cx, 770);
+
+  if (roleStyle !== 'rgb') {
+    ctx.font = '800 54px ui-monospace, monospace';
+    if (roleStyle === 'brick') {
+      const bc = document.createElement('canvas');
+      bc.width = 64;
+      bc.height = 32;
+      const bctx = bc.getContext('2d')!;
+      bctx.fillStyle = '#73757a';
+      bctx.fillRect(0, 0, 64, 32);
+      bctx.fillStyle = '#c85a44';
+      bctx.fillRect(2, 2, 28, 13);
+      bctx.fillRect(34, 2, 28, 13);
+      bctx.fillRect(-12, 17, 28, 13);
+      bctx.fillRect(20, 17, 28, 13);
+      bctx.fillRect(52, 17, 28, 13);
+      ctx.fillStyle = ctx.createPattern(bc, 'repeat') ?? '#c85a44';
+    } else {
+      ctx.fillStyle = accentHex;
+    }
+    ctx.fillText(role.toUpperCase(), cx, 864);
+  }
+
+  ctx.fillStyle = lightTheme ? 'rgba(24,24,27,0.14)' : 'rgba(255,255,255,0.14)';
+  ctx.fillRect(144, 954, c.width - 288, 4);
+
+  ctx.fillStyle = lightTheme ? '#3f3f46' : '#d4d4d8';
+  ctx.font = '500 40px system-ui, sans-serif';
+  const words = description.split(' ');
+  let line = '';
+  let lineY = 1004;
+  const maxWidth = c.width - 168;
+  for (let i = 0; i < words.length; i++) {
+    const test = line ? `${line} ${words[i]}` : words[i];
+    if (ctx.measureText(test).width > maxWidth && line) {
+      ctx.fillText(line, cx, lineY);
+      line = words[i];
+      lineY += 56;
+    } else {
+      line = test;
+    }
+  }
+  if (line) ctx.fillText(line, cx, lineY);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = anisotropy;
+  return tex;
+}
+
+export function createRgbRoleMaskTexture(role: string, anisotropy = 4): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 1024;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, c.width, c.height);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '800 54px ui-monospace, monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(role.toUpperCase(), c.width / 2, c.height / 2);
+  const tex = new THREE.CanvasTexture(c);
+  tex.anisotropy = anisotropy;
+  return tex;
+}
+
