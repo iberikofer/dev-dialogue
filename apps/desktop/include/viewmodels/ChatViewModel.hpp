@@ -71,6 +71,9 @@ public:
 
     // Text for the avatar's voice: ``` code blocks stay in the chat only, markdown marks are dropped.
     static QString speechText(const QString& message);
+    // What the avatar says for a long reply (reference, score explanation): its first sentence;
+    // a very short opening («Бал 72.») takes the next sentence along.
+    static QString firstSentence(const QString& text);
 
     QString interviewId() const { return m_interviewId; }
     QString currentDirection() const { return m_direction; }

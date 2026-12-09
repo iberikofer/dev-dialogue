@@ -266,7 +266,12 @@ void ChatViewModel::triggerFollowUpAction(const QString& action) {
                     actions.append(QString::fromStdString(act));
                 }
                 self->setActionState(reply->awaitingNextAction, actions);
-                self->applyAvatarResponse(replyText, QString::fromStdString(reply->emotion),
+                // The reference and the score explanation are long: the avatar says the first
+                // sentence, the whole text stays in the chat.
+                const bool longReply = trimmed == QLatin1String("explain_reference")
+                                       || trimmed == QLatin1String("explain_answer");
+                self->applyAvatarResponse(longReply ? firstSentence(speechText(replyText)) : replyText,
+                                          QString::fromStdString(reply->emotion),
                                           reply->actionsSequence, reply->uiCommands);
                 self->setBusy(false);
                 return;
@@ -696,6 +701,26 @@ void ChatViewModel::applyAvatarResponse(const QString& textToSpeak, const QStrin
     } else {
         emit avatarReactRequested(nextEmotion, seqList, uiArr);
     }
+}
+
+QString ChatViewModel::firstSentence(const QString& text) {
+    // A sentence ends at . ! ? or … followed by a space and a capital letter, a digit or a quote;
+    // dots in «React.js», «18.2» or «т. д.» do not end one.
+    static const QRegularExpression end(QStringLiteral("[.!?…]+(?=\\s+[\\p{Lu}\\d«\"'])"));
+    constexpr int ShortOpening = 25;
+    const QString clean = text.trimmed();
+    int from = 0;
+    for (int taken = 0; taken < 2; ++taken) {
+        const QRegularExpressionMatch m = end.match(clean, from);
+        if (!m.hasMatch()) {
+            return clean;
+        }
+        from = m.capturedEnd();
+        if (from >= ShortOpening) {
+            break;
+        }
+    }
+    return clean.left(from).trimmed();
 }
 
 QString ChatViewModel::speechText(const QString& message) {

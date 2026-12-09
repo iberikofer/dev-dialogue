@@ -1692,6 +1692,69 @@ TEST_F(ViewModelTest, ChatSpeechLeavesCodeBlocksInTheChatOnly) {
     EXPECT_EQ(ChatViewModel::speechText(QStringLiteral("```\nlet a = 1;\n```")), QString());
 }
 
+TEST_F(ViewModelTest, LongRepliesAreSpokenByTheirFirstSentenceOnly) {
+    EXPECT_EQ(ChatViewModel::firstSentence(QStringLiteral(
+                  "Неконтрольований компонент зберігає значення в DOM. Його читають через ref.current.value. Друге.")),
+              QString("Неконтрольований компонент зберігає значення в DOM."));
+    // Dots inside words, numbers and lowercase abbreviations do not end a sentence.
+    EXPECT_EQ(ChatViewModel::firstSentence(QStringLiteral(
+                  "У React.js 18.2 є хуки, напр. useEffect, і т. д. Далі інше.")),
+              QString("У React.js 18.2 є хуки, напр. useEffect, і т. д."));
+    // A very short opening is too little to say on its own, so the next sentence joins it.
+    EXPECT_EQ(ChatViewModel::firstSentence(QStringLiteral("Бал 72. Бракує прикладу з кодом! Решта тексту.")),
+              QString("Бал 72. Бракує прикладу з кодом!"));
+    EXPECT_EQ(ChatViewModel::firstSentence(QStringLiteral("Одне речення без крапки")),
+              QString("Одне речення без крапки"));
+}
+
+TEST_F(ViewModelTest, ReferenceAndScoreExplanationAreSpokenShort_TheChatKeepsTheFullText) {
+    const std::string reference =
+        "Неконтрольований компонент зберігає значення в самому DOM.\n\n"
+        "```jsx\nconst v = inputRef.current.value;\n```\n\n"
+        "Обирайте його для простих форм, а контрольований — коли треба перевіряти ввід.";
+    serve([reference](const Request& request) {
+        const nlohmann::json reqBody = nlohmann::json::parse(request.body.toStdString());
+        const std::string action = reqBody.contains("action") ? reqBody.at("action").get<std::string>() : "";
+        models::SendMessageResponse resp;
+        resp.questionCount = 1;
+        resp.awaitingNextAction = true;
+        if (action == "explain_reference") {
+            resp.message = reference;
+            resp.suggestedActions = {"explain_answer", "next_question"};
+        } else if (action == "explain_answer") {
+            resp.message = "Бал 72. Бракує прикладу з кодом. Решта відповіді точна.";
+            resp.suggestedActions = {"next_question"};
+        } else {
+            resp.message = "Бракує того, як читати значення поля. Решта правильна.";
+            resp.suggestedActions = {"explain_reference", "explain_answer", "next_question"};
+        }
+        return jsonResponse(200, resp);
+    });
+
+    NavigationViewModel navigation;
+    ChatViewModel chat(interviewService, &navigation);
+    chat.beginSession("interview-77", "frontend", "junior", "uk", "First question", false);
+    QStringList spoken;
+    QObject::connect(&chat, &ChatViewModel::avatarSpeakRequested,
+                     [&](const QString& text, const QString&, const QStringList&, const QJsonArray&) { spoken.append(text); });
+
+    chat.sendAnswer("My answer");
+    ASSERT_TRUE(waitUntil([&]() { return !chat.isBusy(); }));
+    chat.triggerFollowUpAction("explain_reference");
+    ASSERT_TRUE(waitUntil([&]() { return !chat.isBusy(); }));
+    chat.triggerFollowUpAction("explain_answer");
+    ASSERT_TRUE(waitUntil([&]() { return !chat.isBusy(); }));
+
+    ASSERT_GE(spoken.size(), 3);
+    // A reaction is short already and is spoken whole.
+    EXPECT_EQ(spoken.at(spoken.size() - 3), QString("Бракує того, як читати значення поля. Решта правильна."));
+    EXPECT_EQ(spoken.at(spoken.size() - 2), QString("Неконтрольований компонент зберігає значення в самому DOM."));
+    EXPECT_EQ(spoken.last(), QString("Бал 72. Бракує прикладу з кодом."));
+    // The chat keeps the whole reference, code included.
+    const int rows = chat.messagesModel()->rowCount();
+    EXPECT_TRUE(cell(chat.messagesModel(), rows - 3, MessageListModel::ContentRole).contains("inputRef.current.value"));
+}
+
 TEST_F(ViewModelTest, BackendHardwareRecommenderSelectsAppropriateModelTier) {
     EXPECT_EQ(BackendStatusViewModel::recommendModelForSpecs(8, 0), QString("qwen2.5:1.5b"));
     EXPECT_EQ(BackendStatusViewModel::recommendModelForSpecs(6, 2), QString("qwen2.5:1.5b"));
