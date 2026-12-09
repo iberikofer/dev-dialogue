@@ -17,6 +17,9 @@ AppPage {
     property bool sidebarExpanded: true
     property bool chatOpen: false
     property bool devicePromptShownThisRun: false
+    // Which mic started the recording: "input" (chat field) dictates into the answer box,
+    // "send" (panel or shortcut with the chat closed) sends the answer at once.
+    property string micTarget: "send"
 
     function syncAvatarViewport() {
         if (!avatarAllowed || !active_ || deviceSettings.open || avatarSlot.width <= 10 || avatarSlot.height <= 10) {
@@ -43,7 +46,7 @@ AppPage {
         }
     }
 
-    function handleMicPress() {
+    function handleMicPress(target) {
         if (micService.transcribing || chatVM.isBusy || chatVM.isCompleting) {
             return
         }
@@ -59,12 +62,14 @@ AppPage {
             if (micService.recording) {
                 micService.stopAndTranscribe()
             } else {
+                page.micTarget = target
                 chatVM.stopAvatarSpeech()
                 micService.startRecording()
             }
             return
         }
         if (!micService.recording) {
+            page.micTarget = target
             chatVM.stopAvatarSpeech()
             micService.startRecording()
         }
@@ -154,7 +159,8 @@ AppPage {
         target: settingsVM
         function onMicTalkPressed() {
             if (page.active_ && !deviceSettings.open) {
-                page.handleMicPress()
+                // The shortcut dictates into the field while the chat is open, and answers at once while it is closed.
+                page.handleMicPress(page.chatOpen && input.enabled ? "input" : "send")
             }
         }
         function onMicTalkReleased() {
@@ -182,6 +188,17 @@ AppPage {
         }
         function onTranscriptionReady(text) {
             chatVM.stopAvatarSpeech()
+            if (page.micTarget === "input" && input.enabled) {
+                // Dictation: the text lands in the field and waits for the candidate to fix and send it.
+                const dictated = chatVM.handleDictation(text)
+                if (dictated.length > 0) {
+                    const before = input.text.trim()
+                    input.text = before.length > 0 ? before + " " + dictated : dictated
+                    input.area.cursorPosition = input.text.length
+                    input.area.forceActiveFocus()
+                }
+                return
+            }
             // Fillers and noise are not sent; after a score only a command runs an action.
             // A sent answer shows in the subtitles, so the chat opens only for text left in the input or a notice.
             const forInput = chatVM.handleVoiceInput(text)
@@ -508,7 +525,9 @@ AppPage {
                             : (micService.recording
                                 ? (settingsVM.micMode === "toggle"
                                     ? (chatVM.sessionLanguage === "uk" ? "Говоріть… Натисніть ще раз (%1), щоб надіслати".arg(settingsVM.micTalkShortcut) : qsTr("Speaking… Click again (%1) to send").arg(settingsVM.micTalkShortcut))
-                                    : (chatVM.sessionLanguage === "uk" ? "Говоріть у мікрофон… Відпустіть щоб надіслати" : qsTr("Speaking… Release to send")))
+                                    : (page.micTarget === "input"
+                                        ? (chatVM.sessionLanguage === "uk" ? "Говоріть… Відпустіть — текст з'явиться тут" : qsTr("Speaking… Release to put the text here"))
+                                        : (chatVM.sessionLanguage === "uk" ? "Говоріть у мікрофон… Відпустіть щоб надіслати" : qsTr("Speaking… Release to send"))))
                                 : (micService.transcribing
                                     ? (chatVM.sessionLanguage === "uk" ? "Розпізнаю мову…" : qsTr("Transcribing…"))
                                     : (micService.statusText.length > 0
@@ -554,7 +573,7 @@ AppPage {
                             hoverEnabled: true
                             preventStealing: true
                             cursorShape: parent.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                            onPressed: page.handleMicPress()
+                            onPressed: page.handleMicPress("input")
                             onReleased: page.handleMicRelease()
                             onCanceled: page.handleMicRelease()
                         }
@@ -565,11 +584,11 @@ AppPage {
                                 ? (chatVM.sessionLanguage === "uk" ? "Мікрофон у муті (%1)".arg(settingsVM.micMuteShortcut) : qsTr("Muted (%1)").arg(settingsVM.micMuteShortcut))
                                 : (micService.recording
                                     ? (settingsVM.micMode === "toggle"
-                                        ? (chatVM.sessionLanguage === "uk" ? "Натисніть щоб зупинити і надіслати" : qsTr("Click to stop & send"))
-                                        : (chatVM.sessionLanguage === "uk" ? "Відпустіть, щоб розпізнати й надіслати" : qsTr("Release to transcribe & send")))
+                                        ? (chatVM.sessionLanguage === "uk" ? "Натисніть, щоб зупинити: текст з'явиться в полі" : qsTr("Click to stop: the text goes into the field"))
+                                        : (chatVM.sessionLanguage === "uk" ? "Відпустіть: текст з'явиться в полі" : qsTr("Release: the text goes into the field")))
                                     : (settingsVM.micMode === "toggle"
-                                        ? (chatVM.sessionLanguage === "uk" ? "Натисніть щоб говорити (%1)".arg(settingsVM.micTalkShortcut) : qsTr("Click to speak (%1)").arg(settingsVM.micTalkShortcut))
-                                        : (chatVM.sessionLanguage === "uk" ? "Натисніть і тримайте (%1), щоб сказати відповідь".arg(settingsVM.micTalkShortcut) : qsTr("Press & hold (%1) to speak").arg(settingsVM.micTalkShortcut))))
+                                        ? (chatVM.sessionLanguage === "uk" ? "Диктувати в поле (%1). Надсилаєте ви самі".arg(settingsVM.micTalkShortcut) : qsTr("Dictate into the field (%1). You send it yourself").arg(settingsVM.micTalkShortcut))
+                                        : (chatVM.sessionLanguage === "uk" ? "Тримайте (%1) і диктуйте в поле. Надсилаєте ви самі".arg(settingsVM.micTalkShortcut) : qsTr("Hold (%1) to dictate into the field. You send it yourself").arg(settingsVM.micTalkShortcut))))
                         }
                     }
 
@@ -1071,24 +1090,6 @@ AppPage {
                     Item { Layout.fillWidth: true }
 
                     TactileButton {
-                        id: micMuteBtn
-                        variant: micService.muted ? "danger" : "secondary"
-                        iconLeft: micService.muted ? "mic-off" : "mic"
-                        iconSize: 15
-                        implicitWidth: 34
-                        implicitHeight: 34
-                        leftPadding: 0
-                        rightPadding: 0
-                        onClicked: micService.toggleMuted()
-                        AppToolTip {
-                            visible: micMuteBtn.hovered
-                            text: micService.muted
-                                ? (chatVM.sessionLanguage === "uk" ? "Розмутити мікрофон (%1)".arg(settingsVM.micMuteShortcut) : qsTr("Unmute mic (%1)").arg(settingsVM.micMuteShortcut))
-                                : (chatVM.sessionLanguage === "uk" ? "Заглушити мікрофон (%1)".arg(settingsVM.micMuteShortcut) : qsTr("Mute mic (%1)").arg(settingsVM.micMuteShortcut))
-                        }
-                    }
-
-                    TactileButton {
                         id: micToolbarBtn
                         variant: micService.recording ? "danger" : (micService.transcribing ? "soft" : "secondary")
                         busy: micService.transcribing
@@ -1122,7 +1123,7 @@ AppPage {
                                 if (micService.muted) {
                                     micService.setMuted(false)
                                 } else {
-                                    page.handleMicPress()
+                                    page.handleMicPress("send")
                                 }
                             }
                             onReleased: page.handleMicRelease()
@@ -1203,7 +1204,7 @@ AppPage {
             if (action !== "mic" || !micService.permissionGranted || !micService.osPermissionAllowed)
                 return
             if (settingsVM.micMode === "toggle") {
-                page.handleMicPress()
+                page.handleMicPress(page.chatOpen && input.enabled ? "input" : "send")
             } else {
                 page.chatOpen = true
                 chatVM.showVoiceNotice("mic_ready")

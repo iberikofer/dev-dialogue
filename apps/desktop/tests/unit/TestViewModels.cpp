@@ -1863,6 +1863,22 @@ TEST_F(ViewModelTest, ReferenceAndScoreExplanationAreSpokenShort_TheChatKeepsThe
     EXPECT_TRUE(cell(chat.messagesModel(), rows - 3, MessageListModel::ContentRole).contains("inputRef.current.value"));
 }
 
+TEST_F(ViewModelTest, DictationFillsTheInputAndSendsNothing) {
+    NavigationViewModel navigation;
+    ChatViewModel chat(interviewService, &navigation);
+    chat.beginSession("session-local", "frontend", "junior", "uk", QString(), true);
+    const int rowsBefore = chat.messagesModel()->rowCount();
+
+    EXPECT_EQ(chat.handleDictation(QStringLiteral("  Хук запускає ефект після рендеру. ")),
+              QStringLiteral("Хук запускає ефект після рендеру."));
+    EXPECT_EQ(chat.messagesModel()->rowCount(), rowsBefore);
+    EXPECT_EQ(chat.candidateAnswersCount(), 0);
+
+    EXPECT_EQ(chat.handleDictation(QStringLiteral("Yeah, um.")), QString());
+    EXPECT_FALSE(chat.voiceNotice().isEmpty());
+    EXPECT_EQ(chat.messagesModel()->rowCount(), rowsBefore);
+}
+
 TEST_F(ViewModelTest, VoiceFillerAndNoiseAreNotSpeech) {
     for (const char* noise : {"", "  ", "...", "Е.", "е-е", "Еее, мм…", "Ну, е.", "Гм", "uh", "Um, hmm.", "Мм-м",
                               "Yeah, um.", "Okay.", "OK, uh", "Ну, так.", "Так", "Ага, гм"}) {

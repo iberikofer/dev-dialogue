@@ -820,6 +820,16 @@ QString ChatViewModel::handleVoiceInput(const QString& text) {
     return {};
 }
 
+QString ChatViewModel::handleDictation(const QString& text) {
+    const QString heard = text.trimmed();
+    if (isFillerSpeech(heard)) {
+        showVoiceNotice(QStringLiteral("no_speech"));
+        return {};
+    }
+    setVoiceNotice(QString());
+    return heard;
+}
+
 void ChatViewModel::showVoiceNotice(const QString& kind) {
     const bool uk = m_language == QLatin1String("uk");
     if (kind == QLatin1String("no_speech")) {

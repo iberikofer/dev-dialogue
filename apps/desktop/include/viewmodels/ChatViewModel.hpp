@@ -158,6 +158,9 @@ public:
     // fillers and anything else only show a hint. While the interviewer is busy the text is
     // returned for the input box instead.
     Q_INVOKABLE QString handleVoiceInput(const QString& text);
+    // Takes speech dictated with the chat field's mic: returns the text for the input box and sends
+    // nothing, so the candidate can fix it first. Fillers return nothing and show the "no words" hint.
+    Q_INVOKABLE QString handleDictation(const QString& text);
     // Shows a hint for a voice problem: "no_speech", "error" or "mic_ready".
     Q_INVOKABLE void showVoiceNotice(const QString& kind);
 
