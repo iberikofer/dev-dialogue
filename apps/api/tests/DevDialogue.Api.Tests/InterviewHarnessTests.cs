@@ -367,7 +367,11 @@ public class InterviewHarnessTests
     [InlineData("Функцію повернете зі useEffect.", "Функцію повернете з useEffect.")]
     [InlineData("Зі useState простіше.", "З useState простіше.")]
     [InlineData("Беріть зі списку.", "Беріть зі списку.")]
-    [InlineData("Цей Hук запускає ефект.", "Цей Hук запускає ефект.")]
+    [InlineData("Hук useEffect запускає ефект.", "Хук useEffect запускає ефект.")]
+    [InlineData("Ці hуки прості, а Hello лишається.", "Ці хуки прості, а Hello лишається.")]
+    [InlineData("Цей Hеш не чіпаємо.", "Цей Hеш не чіпаємо.")]
+    [InlineData("Повернення функції из useEffect.", "Повернення функції з useEffect.")]
+    [InlineData("Из useEffect повертають функцію, а слово низ лишається.", "З useEffect повертають функцію, а слово низ лишається.")]
     public void FixMixedScript_FixesLookalikeLetters_AndZiBeforeLatin(string text, string expected)
         => Assert.Equal(expected, InterviewHarness.FixMixedScript(text));
 

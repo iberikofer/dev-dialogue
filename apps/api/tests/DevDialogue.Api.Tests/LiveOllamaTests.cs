@@ -122,9 +122,12 @@ public class LiveOllamaTests(ITestOutputHelper output)
         }
 
         // The reported interview: the lifecycle question, then controlled vs uncontrolled, with the candidate's answers.
-        foreach (var lang in new[] { "uk", "en" })
+        // DD_LIVE_REPLAY_LANGS=uk and DD_LIVE_REPLAY_RUNS=1 make a short check; by default uk and en, twice each.
+        var langs = (Environment.GetEnvironmentVariable("DD_LIVE_REPLAY_LANGS") ?? "uk,en").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var runs = int.TryParse(Environment.GetEnvironmentVariable("DD_LIVE_REPLAY_RUNS"), out var r) && r > 0 ? r : 2;
+        foreach (var lang in langs)
         {
-            for (var run = 1; run <= 2; run++)
+            for (var run = 1; run <= runs; run++)
             {
                 var uk = lang == "uk";
                 using var host = new InterviewTestHost(technicalQuestions: 2, liveOllamaUrl: "http://127.0.0.1:11434");

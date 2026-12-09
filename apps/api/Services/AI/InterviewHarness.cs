@@ -254,6 +254,12 @@ public static class InterviewHarness
     /// </summary>
     public static string FixMixedScript(string text)
     {
+        // «Hук», «Hуки»: the model writes this root with a Latin H every time, and it means «Х». Only this root.
+        text = Regex.Replace(text, @"(?<!\p{L})H(?=ук)", "Х");
+        text = Regex.Replace(text, @"(?<!\p{L})h(?=ук)", "х");
+        // A Russian «из» in Ukrainian text: «з».
+        text = Regex.Replace(text, @"(?<!\p{L})Из(?!\p{L})", "З");
+        text = Regex.Replace(text, @"(?<!\p{L})из(?!\p{L})", "з");
         text = MixedWord.Replace(text, m =>
             m.Value.All(c => !(c is >= 'A' and <= 'Z' or >= 'a' and <= 'z') || LatinLookalikes.ContainsKey(c))
                 ? new string(m.Value.Select(c => LatinLookalikes.TryGetValue(c, out var cyr) ? cyr : c).ToArray())

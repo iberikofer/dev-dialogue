@@ -622,6 +622,10 @@ public class LiveBatchRunner(ITestOutputHelper output)
         // A reaction to an answer confirms or corrects it, it doesn't grade it in words like a teacher.
         private static readonly IReadOnlyList<string> Verdicts = InterviewHarness.VerdictPhrases;
         // The reference is a model answer, not a review of the candidate's one.
+        // Russian words that slip into Ukrainian replies; none of them is a Ukrainian word.
+        private static readonly Regex RussianWords = new(
+            @"(?<!\p{L})(?:из|это|эт\p{L}+|при\s+работе|работ[ае]|который|которая|которые|если|также|нужно|чтобы|когда|только|потому)(?!\p{L})",
+            RegexOptions.IgnoreCase);
         private static readonly Regex BareVerdictStart = new(@"^\s*(?:вірно|правильно|так|correct|right)[.!]", RegexOptions.IgnoreCase);
         private static readonly Regex ZiBeforeLatin = new(@"(?<!\p{L})[Зз]і\s+[A-Za-z]");
         // «Та ви зазначили… Але не було…»: a sentence that opens with a conjunction.
@@ -729,6 +733,8 @@ public class LiveBatchRunner(ITestOutputHelper output)
                         Flag($"explanation repeats the reaction word for word ({echoed})");
                     if (Farewells.Any(low.Contains)) Flag("farewell");
                     if (Bureaucratese.Any(low.Contains)) Flag("bureaucratese");
+                    if (run.Scenario.Language == "uk" && RussianWords.Matches(speech).Select(m => m.Value.ToLowerInvariant()).Distinct().ToList() is { Count: > 0 } russian)
+                        Flag($"Russian words ({string.Join(", ", russian)})");
                     if (Regex.IsMatch(speech, @"\*\*|__|`|^\s*[-•*]\s|^\s*\d+[.)]\s|^\s*#", RegexOptions.Multiline)) Flag("markdown/list");
                     if (minSentences == 0 && speech.Trim().Contains('\n')) Flag("paragraphs in a short reply");
                     if (Regex.IsMatch(speech, @"\p{So}|\p{Cs}")) Flag("emoji");
