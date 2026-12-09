@@ -195,7 +195,7 @@ AppPage {
                                     MonoText {
                                         caps: true
                                         text: statPill.modelData.label
-                                        color: Theme.zinc500
+                                        color: Theme.zinc400
                                         font.pixelSize: Typography.tiny
                                     }
                                     MonoText {
@@ -344,7 +344,7 @@ AppPage {
                     }
                     MonoText {
                         text: I18n.t("Оцінено: %1", "%1 evaluated").arg(reportVM.questionScores.length)
-                        color: Theme.zinc500
+                        color: Theme.zinc400
                         font.pixelSize: Typography.xs
                     }
                 }
@@ -441,7 +441,7 @@ AppPage {
                                 visible: question.modelData.userAnswer !== undefined && question.modelData.userAnswer !== ""
                                 Layout.fillWidth: true
                                 text: I18n.t("Ваша відповідь: «%1»", "Your answer: “%1”").arg(question.modelData.userAnswer)
-                                color: Theme.zinc500
+                                color: Theme.zinc400
                                 font.pixelSize: Typography.xs
                                 wrapMode: Text.WordWrap
                             }
