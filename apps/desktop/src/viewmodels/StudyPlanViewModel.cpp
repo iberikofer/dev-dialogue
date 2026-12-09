@@ -1,5 +1,9 @@
 #include "viewmodels/StudyPlanViewModel.hpp"
 
+#include <QUrl>
+#include <QUuid>
+
+#include "viewmodels/PreparationViewModel.hpp"
 #include "viewmodels/ViewModelSupport.hpp"
 
 namespace devdialogue::viewmodels {
@@ -13,6 +17,13 @@ QString directionLabel(const QString& dir) {
     if (dir == QLatin1String("qa")) return QStringLiteral("QA");
     if (dir == QLatin1String("pm")) return QStringLiteral("PM");
     return dir;
+}
+
+QString levelLabel(const QString& lvl) {
+    if (lvl == QLatin1String("junior")) return QStringLiteral("Junior");
+    if (lvl == QLatin1String("middle")) return QStringLiteral("Middle");
+    if (lvl == QLatin1String("senior")) return QStringLiteral("Senior");
+    return lvl;
 }
 
 QString priorityLabel(const QString& priority, bool uk) {
@@ -41,6 +52,20 @@ StudyPlanViewModel::StudyPlanViewModel(
     rebuild();
 }
 
+void StudyPlanViewModel::setLocalStore(std::shared_ptr<services::LocalStore> store) {
+    m_store = std::move(store);
+    if (m_store) {
+        connect(m_store.get(), &services::LocalStore::storeChanged, this, &StudyPlanViewModel::rebuildStudyPlans);
+        connect(m_store.get(), &services::LocalStore::profileChanged, this, [this]() {
+            m_selectedPlanId.clear();
+            m_creatingPlan = false;
+            emit creatingPlanChanged();
+            rebuildStudyPlans();
+        });
+    }
+    rebuildStudyPlans();
+}
+
 bool StudyPlanViewModel::isUk() const {
     return m_uiLanguage.trimmed().toLower() == QStringLiteral("uk");
 }
@@ -52,6 +77,7 @@ void StudyPlanViewModel::setUiLanguage(const QString& language) {
     m_uiLanguage = language;
     emit uiLanguageChanged();
     rebuild();
+    rebuildStudyPlans();
 }
 
 void StudyPlanViewModel::setErrorMessage(const QString& message) {
@@ -63,6 +89,249 @@ void StudyPlanViewModel::setErrorMessage(const QString& message) {
 
 void StudyPlanViewModel::clearError() {
     setErrorMessage(QString());
+}
+
+void StudyPlanViewModel::setSelectedPlanId(const QString& planId) {
+    if (m_selectedPlanId == planId) {
+        return;
+    }
+    m_selectedPlanId = planId;
+    m_selectedPlan.clear();
+    for (const QVariant& entry : m_studyPlans) {
+        const QVariantMap m = entry.toMap();
+        if (m.value(QStringLiteral("id")).toString() == m_selectedPlanId) {
+            m_selectedPlan = m;
+            break;
+        }
+    }
+    emit selectedPlanChanged();
+}
+
+void StudyPlanViewModel::setCreatingPlan(bool creating) {
+    if (m_creatingPlan != creating) {
+        m_creatingPlan = creating;
+        emit creatingPlanChanged();
+    }
+}
+
+void StudyPlanViewModel::openCreatePlan() {
+    setCreatingPlan(true);
+}
+
+void StudyPlanViewModel::closeCreatePlan() {
+    setCreatingPlan(false);
+}
+
+void StudyPlanViewModel::selectPlan(const QString& planId) {
+    setCreatingPlan(false);
+    setSelectedPlanId(planId);
+}
+
+void StudyPlanViewModel::rebuildStudyPlans() {
+    m_studyPlans.clear();
+    if (!m_store) {
+        m_selectedPlanId.clear();
+        m_selectedPlan.clear();
+        emit studyPlansChanged();
+        emit selectedPlanChanged();
+        return;
+    }
+
+    const bool uk = isUk();
+    const auto& rawPlans = m_store->studyPlans();
+    for (const auto& p : rawPlans) {
+        QVariantMap map;
+        map[QStringLiteral("id")] = p.id;
+        map[QStringLiteral("title")] = p.title;
+        map[QStringLiteral("description")] = p.description;
+        map[QStringLiteral("direction")] = p.direction;
+        map[QStringLiteral("directionTitle")] = directionLabel(p.direction);
+        map[QStringLiteral("level")] = p.level;
+        map[QStringLiteral("levelTitle")] = levelLabel(p.level);
+        map[QStringLiteral("analysisSource")] = p.analysisSource;
+        map[QStringLiteral("aiParagraphRaw")] = p.aiParagraphRaw;
+        map[QStringLiteral("aiParagraphHtml")] = PreparationViewModel::renderInteractiveParagraphHtml(
+            p.aiParagraphRaw, p.gapQuestions, p.knownQuestions);
+        map[QStringLiteral("missingFrameworks")] = p.missingFrameworks;
+        map[QStringLiteral("folderId")] = p.folderId;
+        map[QStringLiteral("flashcardCount")] = static_cast<int>(p.flashcardIds.size());
+        map[QStringLiteral("createdDateText")] = support::formatDateTime(p.createdAtIso.toStdString());
+
+        auto qToVar = [](const QVector<models::PlanQuestionItem>& list) {
+            QVariantList out;
+            for (const auto& q : list) {
+                out.append(QVariantMap{
+                    {QStringLiteral("id"), q.id},
+                    {QStringLiteral("topicId"), q.topicId},
+                    {QStringLiteral("tag"), q.tag},
+                    {QStringLiteral("question"), q.question},
+                    {QStringLiteral("answer"), q.answer},
+                    {QStringLiteral("isGap"), q.isGap}
+                });
+            }
+            return out;
+        };
+        map[QStringLiteral("knownQuestions")] = qToVar(p.knownQuestions);
+        map[QStringLiteral("gapQuestions")] = qToVar(p.gapQuestions);
+
+        QVariantList topicList;
+        int doneTopics = 0;
+        for (const auto& t : p.topics) {
+            if (t.completed) ++doneTopics;
+            QVariantList mats;
+            for (const auto& mat : t.materials) {
+                mats.append(QVariantMap{{QStringLiteral("title"), mat.title}, {QStringLiteral("url"), mat.url}});
+            }
+            topicList.append(QVariantMap{
+                {QStringLiteral("id"), t.id},
+                {QStringLiteral("topicId"), t.topicId},
+                {QStringLiteral("title"), uk ? (!t.titleUk.isEmpty() ? t.titleUk : t.titleEn)
+                                             : (!t.titleEn.isEmpty() ? t.titleEn : t.titleUk)},
+                {QStringLiteral("category"), uk ? (!t.categoryUk.isEmpty() ? t.categoryUk : t.categoryEn)
+                                                : (!t.categoryEn.isEmpty() ? t.categoryEn : t.categoryUk)},
+                {QStringLiteral("priority"), t.priority},
+                {QStringLiteral("priorityText"), priorityLabel(t.priority, uk)},
+                {QStringLiteral("completed"), t.completed},
+                {QStringLiteral("isManual"), t.isManual},
+                {QStringLiteral("materials"), mats}
+            });
+        }
+        const int totalT = static_cast<int>(p.topics.size());
+        map[QStringLiteral("topics")] = topicList;
+        map[QStringLiteral("totalTopics")] = totalT;
+        map[QStringLiteral("completedTopics")] = doneTopics;
+        map[QStringLiteral("progressPercent")] = totalT > 0 ? (doneTopics * 100) / totalT : 0;
+
+        m_studyPlans.append(map);
+    }
+
+    // Keep selected plan valid or auto-select the newest plan
+    bool found = false;
+    m_selectedPlan.clear();
+    for (const QVariant& entry : m_studyPlans) {
+        const QVariantMap m = entry.toMap();
+        if (m.value(QStringLiteral("id")).toString() == m_selectedPlanId) {
+            m_selectedPlan = m;
+            found = true;
+            break;
+        }
+    }
+    if (!found && !m_studyPlans.isEmpty()) {
+        m_selectedPlan = m_studyPlans.first().toMap();
+        m_selectedPlanId = m_selectedPlan.value(QStringLiteral("id")).toString();
+    } else if (!found) {
+        m_selectedPlanId.clear();
+    }
+
+    emit studyPlansChanged();
+    emit selectedPlanChanged();
+}
+
+void StudyPlanViewModel::updatePlanMeta(const QString& planId, const QString& title, const QString& description) {
+    if (!m_store || planId.isEmpty()) return;
+    for (auto p : m_store->studyPlans()) {
+        if (p.id == planId) {
+            const QString cleanTitle = title.trimmed();
+            if (!cleanTitle.isEmpty()) p.title = cleanTitle;
+            p.description = description.trimmed();
+            p.updatedAtIso = QString::fromStdString(support::nowIso());
+            m_store->upsertStudyPlan(p);
+            return;
+        }
+    }
+}
+
+void StudyPlanViewModel::togglePlanTopicCompleted(const QString& planId, const QString& topicId) {
+    if (!m_store || planId.isEmpty() || topicId.isEmpty()) return;
+    for (auto p : m_store->studyPlans()) {
+        if (p.id == planId) {
+            for (auto& t : p.topics) {
+                if (t.id == topicId) {
+                    t.completed = !t.completed;
+                    t.completedAtIso = t.completed ? QString::fromStdString(support::nowIso()) : QString();
+                    p.updatedAtIso = QString::fromStdString(support::nowIso());
+                    m_store->upsertStudyPlan(p);
+                    if (m_achievementService) {
+                        m_achievementService->recordEvent(QStringLiteral("study_plan_changed"));
+                    }
+                    return;
+                }
+            }
+        }
+    }
+}
+
+bool StudyPlanViewModel::addManualTopicToPlan(const QString& planId, const QString& title, const QString& url) {
+    clearError();
+    if (!m_store || planId.isEmpty()) return false;
+    const QString cleanTitle = title.trimmed();
+    if (cleanTitle.isEmpty()) {
+        setErrorMessage(isUk() ? QStringLiteral("Введіть назву теми.") : QStringLiteral("Please enter a topic title."));
+        return false;
+    }
+
+    QString normalizedUrl = url.trimmed();
+    if (!normalizedUrl.isEmpty()) {
+        if (!normalizedUrl.contains(QStringLiteral("://"))) {
+            normalizedUrl.prepend(QStringLiteral("https://"));
+        }
+        const QUrl parsed(normalizedUrl, QUrl::StrictMode);
+        if (!parsed.isValid() || parsed.host().isEmpty()) {
+            setErrorMessage(isUk() ? QStringLiteral("Некоректне посилання (http/https).")
+                                   : QStringLiteral("Invalid link URL (http/https)."));
+            return false;
+        }
+        normalizedUrl = parsed.toString();
+    }
+
+    for (auto p : m_store->studyPlans()) {
+        if (p.id == planId) {
+            models::StudyPlanItem item;
+            item.id = QStringLiteral("manual-") + QUuid::createUuid().toString(QUuid::WithoutBraces).left(10);
+            item.topicId = item.id;
+            item.direction = p.direction;
+            item.titleUk = cleanTitle;
+            item.titleEn = cleanTitle;
+            item.categoryUk = QStringLiteral("Власна тема");
+            item.categoryEn = QStringLiteral("Custom");
+            item.priority = QStringLiteral("medium");
+            item.isManual = true;
+            item.completed = false;
+            item.addedAtIso = QString::fromStdString(support::nowIso());
+            if (!normalizedUrl.isEmpty()) {
+                item.materials.append({cleanTitle, normalizedUrl});
+            }
+            p.topics.prepend(item);
+            p.updatedAtIso = item.addedAtIso;
+            m_store->upsertStudyPlan(p);
+            if (m_achievementService) {
+                m_achievementService->recordEvent(QStringLiteral("study_plan_changed"));
+            }
+            return true;
+        }
+    }
+    return false;
+}
+
+void StudyPlanViewModel::removePlanTopic(const QString& planId, const QString& topicId) {
+    if (!m_store || planId.isEmpty() || topicId.isEmpty()) return;
+    for (auto p : m_store->studyPlans()) {
+        if (p.id == planId) {
+            for (int i = 0; i < p.topics.size(); ++i) {
+                if (p.topics.at(i).id == topicId) {
+                    p.topics.removeAt(i);
+                    p.updatedAtIso = QString::fromStdString(support::nowIso());
+                    m_store->upsertStudyPlan(p);
+                    return;
+                }
+            }
+        }
+    }
+}
+
+void StudyPlanViewModel::deleteStudyPlan(const QString& planId) {
+    if (!m_store || planId.isEmpty()) return;
+    m_store->removeStudyPlan(planId);
 }
 
 void StudyPlanViewModel::rebuild() {
@@ -149,8 +418,6 @@ bool StudyPlanViewModel::addFromPreparationTopic(const QVariantMap& topicMap, co
     item.topicId = topicId;
     item.direction = direction.trimmed().toLower().isEmpty() ? QStringLiteral("frontend")
                                                              : direction.trimmed().toLower();
-    // Keep both languages so the title follows a later language switch;
-    // a topic that comes in one language only is stored as it is.
     const auto textOr = [&topicMap](const char* key, const QString& fallback) {
         const QString value = topicMap.value(QLatin1String(key)).toString().trimmed();
         return value.isEmpty() ? fallback : value;

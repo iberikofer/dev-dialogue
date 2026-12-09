@@ -345,6 +345,133 @@ public sealed class LocalModelManager
         return await StartPreloadAsync(cancellationToken);
     }
 
+    public async Task<LocalModelStatusDto> DeleteModelAsync(string targetModel, CancellationToken cancellationToken = default)
+    {
+        var trimmed = (targetModel ?? string.Empty).Trim();
+        if (string.IsNullOrWhiteSpace(trimmed))
+        {
+            return await GetStatusAsync(cancellationToken, autoStartOllama: false);
+        }
+
+        lock (_sync)
+        {
+            if (_isDownloading && string.Equals(_downloadingModel, trimmed, StringComparison.OrdinalIgnoreCase))
+            {
+                _lastError = "Неможливо видалити модель під час її завантаження.";
+                return GetStatusAsync(cancellationToken, autoStartOllama: false).GetAwaiter().GetResult();
+            }
+            _lastError = string.Empty;
+        }
+
+        var wasActive = string.Equals(ModelName, trimmed, StringComparison.OrdinalIgnoreCase);
+
+        try
+        {
+            await UnloadModelAsync(trimmed, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Unload before delete skipped for {Model}.", trimmed);
+        }
+
+        var deleted = false;
+        string? deleteError = null;
+
+        try
+        {
+            if (!await PingOllamaAsync(cancellationToken))
+            {
+                await EnsureOllamaRunningAsync(cancellationToken);
+            }
+
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+            using var req = new HttpRequestMessage(HttpMethod.Delete, $"{OllamaUrl}/api/delete")
+            {
+                Content = JsonContent.Create(new { name = trimmed })
+            };
+            using var resp = await http.SendAsync(req, cancellationToken);
+            if (resp.IsSuccessStatusCode)
+            {
+                deleted = true;
+            }
+            else
+            {
+                deleteError = $"HTTP {(int)resp.StatusCode}";
+            }
+        }
+        catch (Exception ex)
+        {
+            deleteError = ex.Message;
+            _logger.LogWarning(ex, "Ollama HTTP delete failed for {Model}, falling back to CLI.", trimmed);
+        }
+
+        if (!deleted)
+        {
+            var ollamaExe = FindOllamaExecutable();
+            if (!string.IsNullOrWhiteSpace(ollamaExe))
+            {
+                try
+                {
+                    var psi = new ProcessStartInfo
+                    {
+                        FileName = ollamaExe,
+                        Arguments = $"rm \"{trimmed}\"",
+                        UseShellExecute = false,
+                        RedirectStandardOutput = true,
+                        RedirectStandardError = true,
+                        CreateNoWindow = true
+                    };
+                    using var proc = Process.Start(psi);
+                    if (proc != null)
+                    {
+                        await proc.WaitForExitAsync(cancellationToken);
+                        if (proc.ExitCode == 0)
+                        {
+                            deleted = true;
+                            deleteError = null;
+                        }
+                        else
+                        {
+                            var stderr = await proc.StandardError.ReadToEndAsync(cancellationToken);
+                            deleteError = string.IsNullOrWhiteSpace(stderr) ? $"exit {proc.ExitCode}" : stderr.Trim();
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    deleteError = ex.Message;
+                }
+            }
+        }
+
+        if (!deleted && !string.IsNullOrWhiteSpace(deleteError))
+        {
+            lock (_sync)
+            {
+                _lastError = $"Не вдалося видалити модель {trimmed}: {deleteError}";
+            }
+        }
+
+        var updatedStatus = await GetStatusAsync(cancellationToken, autoStartOllama: false);
+        if (deleted && wasActive)
+        {
+            var remaining = (updatedStatus.InstalledModels ?? Array.Empty<string>())
+                .Where(m => !string.Equals(m, trimmed, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            var fallback = SupportedCatalogModels
+                .FirstOrDefault(cat => remaining.Any(r => string.Equals(r, cat, StringComparison.OrdinalIgnoreCase)))
+                ?? remaining.FirstOrDefault();
+
+            if (!string.IsNullOrWhiteSpace(fallback))
+            {
+                _aiMode.SetOllamaModel(fallback);
+                return await StartPreloadAsync(cancellationToken);
+            }
+        }
+
+        return await GetStatusAsync(cancellationToken, autoStartOllama: false);
+    }
+
     public async Task UnloadModelAsync(CancellationToken cancellationToken = default)
     {
         await UnloadModelAsync(null, cancellationToken);

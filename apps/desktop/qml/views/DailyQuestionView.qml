@@ -17,7 +17,7 @@ AppPage {
     active: StackLayout.isCurrentItem
     scrollable: true
     title: I18n.t("Щоденний квіз", "Daily quiz")
-    subtitle: I18n.t("Міні-квіз із перевіркою відповідей локальною моделлю.", "Short technical quiz evaluated by the local AI model.")
+    subtitle: I18n.t("Короткий щоденний квіз для перевірки технічних знань.", "Short daily quiz to test your technical knowledge.")
     badgeText: dailyVM.todayDateText
 
     onActiveChanged: {

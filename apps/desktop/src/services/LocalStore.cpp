@@ -144,6 +144,12 @@ void LocalStore::setProfileKey(const QString& profileKey) {
 
 void LocalStore::resetToDefaults() {
     m_knownCardIds.clear();
+    m_reviewCardIds.clear();
+    m_customCards.clear();
+    m_customFolders.clear();
+    m_cardFolders.clear();
+    m_caseCache.clear();
+    m_studyPlans.clear();
     m_reviewedCardsCount = 0;
     m_preparationAnalyzedCount = 0;
     m_visitedTabs.clear();
@@ -190,6 +196,162 @@ void LocalStore::load() {
                         m_knownCardIds.insert(id);
                     }
                 }
+            }
+        }
+
+        if (root.contains("reviewCardIds") && root["reviewCardIds"].is_array()) {
+            for (const auto& entry : root["reviewCardIds"]) {
+                if (entry.is_string()) {
+                    const QString id = toQt(entry.get<std::string>());
+                    if (!id.isEmpty() && !m_knownCardIds.contains(id)) {
+                        m_reviewCardIds.insert(id);
+                    }
+                }
+            }
+        }
+
+        if (root.contains("customCards") && root["customCards"].is_array()) {
+            for (const auto& cJson : root["customCards"]) {
+                if (!cJson.is_object()) continue;
+                models::FlashcardItem card;
+                card.id = readJsonString(cJson, "id");
+                if (card.id.isEmpty()) continue;
+                card.direction = readJsonString(cJson, "direction", QStringLiteral("backend"));
+                card.topicId = readJsonString(cJson, "topicId");
+                card.topicTitleEn = readJsonString(cJson, "topicTitleEn");
+                card.topicTitleUk = readJsonString(cJson, "topicTitleUk");
+                card.level = readJsonString(cJson, "level", QStringLiteral("middle"));
+                card.questionEn = readJsonString(cJson, "questionEn");
+                card.questionUk = readJsonString(cJson, "questionUk");
+                card.answerEn = readJsonString(cJson, "answerEn");
+                card.answerUk = readJsonString(cJson, "answerUk");
+                card.resourceTitleEn = readJsonString(cJson, "resourceTitleEn");
+                card.resourceTitleUk = readJsonString(cJson, "resourceTitleUk");
+                card.resourceUrl = readJsonString(cJson, "resourceUrl");
+                card.caseQuestionEn = readJsonString(cJson, "caseQuestionEn");
+                card.caseQuestionUk = readJsonString(cJson, "caseQuestionUk");
+                card.kind = readJsonString(cJson, "kind", QStringLiteral("classic"));
+                card.isCustom = true;
+                m_customCards.append(card);
+            }
+        }
+
+        if (root.contains("customFolders") && root["customFolders"].is_array()) {
+            for (const auto& fJson : root["customFolders"]) {
+                if (!fJson.is_object()) continue;
+                models::CustomFlashcardFolder f;
+                f.id = readJsonString(fJson, "id");
+                f.name = readJsonString(fJson, "name");
+                if (f.id.isEmpty() || f.name.isEmpty()) continue;
+                f.color = readJsonString(fJson, "color", QStringLiteral("#3b82f6"));
+                f.description = readJsonString(fJson, "description");
+                f.createdAtIso = readJsonString(fJson, "createdAtIso");
+                m_customFolders.append(f);
+            }
+        }
+
+        if (root.contains("cardFolders") && root["cardFolders"].is_object()) {
+            for (auto it = root["cardFolders"].begin(); it != root["cardFolders"].end(); ++it) {
+                if (!it.value().is_array()) continue;
+                const QString cardId = toQt(it.key());
+                QStringList fIds;
+                for (const auto& entry : it.value()) {
+                    if (entry.is_string()) {
+                        const QString fid = toQt(entry.get<std::string>());
+                        if (!fid.isEmpty() && !fIds.contains(fid)) {
+                            fIds.append(fid);
+                        }
+                    }
+                }
+                if (!cardId.isEmpty() && !fIds.isEmpty()) {
+                    m_cardFolders.insert(cardId, fIds);
+                }
+            }
+        }
+
+        if (root.contains("caseCache") && root["caseCache"].is_object()) {
+            for (auto it = root["caseCache"].begin(); it != root["caseCache"].end(); ++it) {
+                if (!it.value().is_object()) continue;
+                const QString cid = toQt(it.key());
+                const QString uk = readJsonString(it.value(), "uk");
+                const QString en = readJsonString(it.value(), "en");
+                if (!cid.isEmpty() && (!uk.isEmpty() || !en.isEmpty())) {
+                    m_caseCache.insert(cid, qMakePair(uk, en));
+                }
+            }
+        }
+
+        if (root.contains("studyPlans") && root["studyPlans"].is_array()) {
+            for (const auto& pJson : root["studyPlans"]) {
+                if (!pJson.is_object()) continue;
+                models::StudyPlanBlock p;
+                p.id = readJsonString(pJson, "id");
+                if (p.id.isEmpty()) continue;
+                p.title = readJsonString(pJson, "title");
+                p.description = readJsonString(pJson, "description");
+                p.direction = readJsonString(pJson, "direction", QStringLiteral("frontend"));
+                p.level = readJsonString(pJson, "level", QStringLiteral("junior"));
+                p.sourceDescription = readJsonString(pJson, "sourceDescription");
+                p.analysisSource = readJsonString(pJson, "analysisSource");
+                p.aiParagraphRaw = readJsonString(pJson, "aiParagraphRaw");
+                p.folderId = readJsonString(pJson, "folderId");
+                p.createdAtIso = readJsonString(pJson, "createdAtIso");
+                p.updatedAtIso = readJsonString(pJson, "updatedAtIso");
+                if (pJson.contains("missingFrameworks") && pJson["missingFrameworks"].is_array()) {
+                    for (const auto& mf : pJson["missingFrameworks"]) {
+                        if (mf.is_string()) p.missingFrameworks.append(toQt(mf.get<std::string>()));
+                    }
+                }
+                if (pJson.contains("flashcardIds") && pJson["flashcardIds"].is_array()) {
+                    for (const auto& fid : pJson["flashcardIds"]) {
+                        if (fid.is_string()) p.flashcardIds.append(toQt(fid.get<std::string>()));
+                    }
+                }
+                auto readPlanQs = [](const nlohmann::json& arr, bool isGap) {
+                    QVector<models::PlanQuestionItem> out;
+                    if (!arr.is_array()) return out;
+                    for (const auto& qj : arr) {
+                        if (!qj.is_object()) continue;
+                        models::PlanQuestionItem q;
+                        q.id = readJsonString(qj, "id");
+                        q.topicId = readJsonString(qj, "topicId");
+                        q.tag = readJsonString(qj, "tag");
+                        q.question = readJsonString(qj, "question");
+                        q.answer = readJsonString(qj, "answer");
+                        q.isGap = isGap;
+                        if (!q.question.isEmpty()) out.append(q);
+                    }
+                    return out;
+                };
+                if (pJson.contains("knownQuestions")) p.knownQuestions = readPlanQs(pJson["knownQuestions"], false);
+                if (pJson.contains("gapQuestions")) p.gapQuestions = readPlanQs(pJson["gapQuestions"], true);
+                if (pJson.contains("topics") && pJson["topics"].is_array()) {
+                    for (const auto& tj : pJson["topics"]) {
+                        if (!tj.is_object()) continue;
+                        models::StudyPlanItem t;
+                        t.id = readJsonString(tj, "id");
+                        t.topicId = readJsonString(tj, "topicId");
+                        t.direction = readJsonString(tj, "direction", p.direction);
+                        t.titleEn = readJsonString(tj, "titleEn");
+                        t.titleUk = readJsonString(tj, "titleUk");
+                        t.categoryEn = readJsonString(tj, "categoryEn");
+                        t.categoryUk = readJsonString(tj, "categoryUk");
+                        t.priority = readJsonString(tj, "priority", QStringLiteral("medium"));
+                        t.isManual = readJsonBool(tj, "isManual", false);
+                        t.completed = readJsonBool(tj, "completed", false);
+                        t.addedAtIso = readJsonString(tj, "addedAtIso");
+                        t.completedAtIso = readJsonString(tj, "completedAtIso");
+                        if (tj.contains("materials") && tj["materials"].is_array()) {
+                            for (const auto& mj : tj["materials"]) {
+                                if (!mj.is_object()) continue;
+                                models::StudyPlanMaterial mat{readJsonString(mj, "title"), readJsonString(mj, "url")};
+                                if (!mat.url.isEmpty()) t.materials.append(mat);
+                            }
+                        }
+                        if (!t.id.isEmpty()) p.topics.append(t);
+                    }
+                }
+                m_studyPlans.append(p);
             }
         }
 
@@ -332,6 +494,125 @@ void LocalStore::save() {
     }
     root["knownCardIds"] = knownArr;
 
+    nlohmann::json reviewArr = nlohmann::json::array();
+    for (const QString& id : m_reviewCardIds) {
+        reviewArr.push_back(toStd(id));
+    }
+    root["reviewCardIds"] = reviewArr;
+
+    nlohmann::json customCardsArr = nlohmann::json::array();
+    for (const auto& card : m_customCards) {
+        customCardsArr.push_back({
+            {"id", toStd(card.id)},
+            {"direction", toStd(card.direction)},
+            {"topicId", toStd(card.topicId)},
+            {"topicTitleEn", toStd(card.topicTitleEn)},
+            {"topicTitleUk", toStd(card.topicTitleUk)},
+            {"level", toStd(card.level)},
+            {"questionEn", toStd(card.questionEn)},
+            {"questionUk", toStd(card.questionUk)},
+            {"answerEn", toStd(card.answerEn)},
+            {"answerUk", toStd(card.answerUk)},
+            {"resourceTitleEn", toStd(card.resourceTitleEn)},
+            {"resourceTitleUk", toStd(card.resourceTitleUk)},
+            {"resourceUrl", toStd(card.resourceUrl)},
+            {"caseQuestionEn", toStd(card.caseQuestionEn)},
+            {"caseQuestionUk", toStd(card.caseQuestionUk)},
+            {"kind", toStd(card.kind)}
+        });
+    }
+    root["customCards"] = customCardsArr;
+
+    nlohmann::json foldersArr = nlohmann::json::array();
+    for (const auto& f : m_customFolders) {
+        foldersArr.push_back({
+            {"id", toStd(f.id)},
+            {"name", toStd(f.name)},
+            {"color", toStd(f.color)},
+            {"description", toStd(f.description)},
+            {"createdAtIso", toStd(f.createdAtIso)}
+        });
+    }
+    root["customFolders"] = foldersArr;
+
+    nlohmann::json cardFoldersObj = nlohmann::json::object();
+    for (auto it = m_cardFolders.cbegin(); it != m_cardFolders.cend(); ++it) {
+        nlohmann::json arr = nlohmann::json::array();
+        for (const QString& fid : it.value()) {
+            arr.push_back(toStd(fid));
+        }
+        cardFoldersObj[toStd(it.key())] = arr;
+    }
+    root["cardFolders"] = cardFoldersObj;
+
+    nlohmann::json caseCacheObj = nlohmann::json::object();
+    for (auto it = m_caseCache.cbegin(); it != m_caseCache.cend(); ++it) {
+        caseCacheObj[toStd(it.key())] = {{"uk", toStd(it.value().first)}, {"en", toStd(it.value().second)}};
+    }
+    root["caseCache"] = caseCacheObj;
+
+    nlohmann::json studyPlansArr = nlohmann::json::array();
+    for (const auto& p : m_studyPlans) {
+        nlohmann::json mfArr = nlohmann::json::array();
+        for (const QString& mf : p.missingFrameworks) mfArr.push_back(toStd(mf));
+        nlohmann::json fcArr = nlohmann::json::array();
+        for (const QString& fid : p.flashcardIds) fcArr.push_back(toStd(fid));
+        auto writePlanQs = [](const QVector<models::PlanQuestionItem>& list) {
+            nlohmann::json arr = nlohmann::json::array();
+            for (const auto& q : list) {
+                arr.push_back({
+                    {"id", toStd(q.id)},
+                    {"topicId", toStd(q.topicId)},
+                    {"tag", toStd(q.tag)},
+                    {"question", toStd(q.question)},
+                    {"answer", toStd(q.answer)}
+                });
+            }
+            return arr;
+        };
+        nlohmann::json topicsArr = nlohmann::json::array();
+        for (const auto& t : p.topics) {
+            nlohmann::json mats = nlohmann::json::array();
+            for (const auto& mat : t.materials) {
+                mats.push_back({{"title", toStd(mat.title)}, {"url", toStd(mat.url)}});
+            }
+            topicsArr.push_back({
+                {"id", toStd(t.id)},
+                {"topicId", toStd(t.topicId)},
+                {"direction", toStd(t.direction)},
+                {"titleEn", toStd(t.titleEn)},
+                {"titleUk", toStd(t.titleUk)},
+                {"categoryEn", toStd(t.categoryEn)},
+                {"categoryUk", toStd(t.categoryUk)},
+                {"priority", toStd(t.priority)},
+                {"isManual", t.isManual},
+                {"completed", t.completed},
+                {"addedAtIso", toStd(t.addedAtIso)},
+                {"completedAtIso", toStd(t.completedAtIso)},
+                {"materials", mats}
+            });
+        }
+        studyPlansArr.push_back({
+            {"id", toStd(p.id)},
+            {"title", toStd(p.title)},
+            {"description", toStd(p.description)},
+            {"direction", toStd(p.direction)},
+            {"level", toStd(p.level)},
+            {"sourceDescription", toStd(p.sourceDescription)},
+            {"analysisSource", toStd(p.analysisSource)},
+            {"aiParagraphRaw", toStd(p.aiParagraphRaw)},
+            {"missingFrameworks", mfArr},
+            {"folderId", toStd(p.folderId)},
+            {"flashcardIds", fcArr},
+            {"knownQuestions", writePlanQs(p.knownQuestions)},
+            {"gapQuestions", writePlanQs(p.gapQuestions)},
+            {"topics", topicsArr},
+            {"createdAtIso", toStd(p.createdAtIso)},
+            {"updatedAtIso", toStd(p.updatedAtIso)}
+        });
+    }
+    root["studyPlans"] = studyPlansArr;
+
     root["reviewedCardsCount"] = m_reviewedCardsCount;
     root["preparationAnalyzedCount"] = m_preparationAnalyzedCount;
 
@@ -425,8 +706,17 @@ void LocalStore::setCardKnown(const QString& cardId, bool known) {
             m_knownCardIds.insert(cardId);
             changed = true;
         }
+        if (m_reviewCardIds.remove(cardId)) {
+            changed = true;
+        }
     } else {
-        changed = m_knownCardIds.remove(cardId);
+        if (m_knownCardIds.remove(cardId)) {
+            changed = true;
+        }
+        if (!m_reviewCardIds.contains(cardId)) {
+            m_reviewCardIds.insert(cardId);
+            changed = true;
+        }
     }
     if (changed) {
         save();
@@ -440,10 +730,173 @@ void LocalStore::resetKnownCards(const QSet<QString>& cardIds) {
         if (m_knownCardIds.remove(id)) {
             changed = true;
         }
+        if (m_reviewCardIds.remove(id)) {
+            changed = true;
+        }
     }
     if (changed) {
         save();
         emit storeChanged();
+    }
+}
+
+void LocalStore::addCustomCards(const QVector<models::FlashcardItem>& cards) {
+    if (cards.isEmpty()) {
+        return;
+    }
+    for (auto card : cards) {
+        if (card.id.isEmpty()) continue;
+        card.isCustom = true;
+        bool updated = false;
+        for (auto& existing : m_customCards) {
+            if (existing.id == card.id) {
+                existing = card;
+                updated = true;
+                break;
+            }
+        }
+        if (!updated) {
+            m_customCards.prepend(card);
+        }
+    }
+    save();
+    emit storeChanged();
+}
+
+void LocalStore::removeCustomCard(const QString& cardId) {
+    if (cardId.isEmpty()) return;
+    bool removed = false;
+    for (int i = 0; i < m_customCards.size(); ++i) {
+        if (m_customCards.at(i).id == cardId) {
+            m_customCards.removeAt(i);
+            removed = true;
+            break;
+        }
+    }
+    if (removed) {
+        m_knownCardIds.remove(cardId);
+        m_reviewCardIds.remove(cardId);
+        m_cardFolders.remove(cardId);
+        m_caseCache.remove(cardId);
+        save();
+        emit storeChanged();
+    }
+}
+
+void LocalStore::updateCardCaseQuestion(const QString& cardId, const QString& caseUk, const QString& caseEn) {
+    if (cardId.isEmpty()) return;
+    auto entry = m_caseCache.value(cardId);
+    if (!caseUk.isEmpty()) entry.first = caseUk;
+    if (!caseEn.isEmpty()) entry.second = caseEn;
+    m_caseCache.insert(cardId, entry);
+    for (auto& c : m_customCards) {
+        if (c.id == cardId) {
+            if (!caseUk.isEmpty()) c.caseQuestionUk = caseUk;
+            if (!caseEn.isEmpty()) c.caseQuestionEn = caseEn;
+            break;
+        }
+    }
+    save();
+    emit storeChanged();
+}
+
+QString LocalStore::cachedCaseQuestion(const QString& cardId, bool uk) const {
+    if (!m_caseCache.contains(cardId)) return QString();
+    const auto pair = m_caseCache.value(cardId);
+    return uk ? (!pair.first.isEmpty() ? pair.first : pair.second)
+              : (!pair.second.isEmpty() ? pair.second : pair.first);
+}
+
+void LocalStore::upsertCustomFolder(const models::CustomFlashcardFolder& folder) {
+    if (folder.id.isEmpty() || folder.name.trimmed().isEmpty()) return;
+    bool updated = false;
+    for (auto& existing : m_customFolders) {
+        if (existing.id == folder.id) {
+            existing = folder;
+            updated = true;
+            break;
+        }
+    }
+    if (!updated) {
+        m_customFolders.append(folder);
+    }
+    save();
+    emit storeChanged();
+}
+
+void LocalStore::removeCustomFolder(const QString& folderId) {
+    if (folderId.isEmpty()) return;
+    bool removed = false;
+    for (int i = 0; i < m_customFolders.size(); ++i) {
+        if (m_customFolders.at(i).id == folderId) {
+            m_customFolders.removeAt(i);
+            removed = true;
+            break;
+        }
+    }
+    if (removed) {
+        for (auto it = m_cardFolders.begin(); it != m_cardFolders.end(); ) {
+            it.value().removeAll(folderId);
+            if (it.value().isEmpty()) {
+                it = m_cardFolders.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        save();
+        emit storeChanged();
+    }
+}
+
+void LocalStore::setCardInFolder(const QString& cardId, const QString& folderId, bool inFolder) {
+    if (cardId.isEmpty() || folderId.isEmpty()) return;
+    QStringList list = m_cardFolders.value(cardId);
+    bool changed = false;
+    if (inFolder) {
+        if (!list.contains(folderId)) {
+            list.append(folderId);
+            m_cardFolders.insert(cardId, list);
+            changed = true;
+        }
+    } else {
+        if (list.removeAll(folderId) > 0) {
+            if (list.isEmpty()) m_cardFolders.remove(cardId);
+            else m_cardFolders.insert(cardId, list);
+            changed = true;
+        }
+    }
+    if (changed) {
+        save();
+        emit storeChanged();
+    }
+}
+
+void LocalStore::upsertStudyPlan(const models::StudyPlanBlock& plan) {
+    if (plan.id.isEmpty()) return;
+    bool updated = false;
+    for (auto& existing : m_studyPlans) {
+        if (existing.id == plan.id) {
+            existing = plan;
+            updated = true;
+            break;
+        }
+    }
+    if (!updated) {
+        m_studyPlans.prepend(plan);
+    }
+    save();
+    emit storeChanged();
+}
+
+void LocalStore::removeStudyPlan(const QString& planId) {
+    if (planId.isEmpty()) return;
+    for (int i = 0; i < m_studyPlans.size(); ++i) {
+        if (m_studyPlans.at(i).id == planId) {
+            m_studyPlans.removeAt(i);
+            save();
+            emit storeChanged();
+            return;
+        }
     }
 }
 

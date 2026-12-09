@@ -47,8 +47,8 @@ ModalOverlay {
                 AppText {
                     Layout.fillWidth: true
                     text: backendVM.allServicesReady
-                        ? qsTr("Сервери, 3D-модель та локальні AI-моделі готові")
-                        : qsTr("Перевірка та керування серверами і моделями")
+                        ? I18n.t("Усі компоненти готові до роботи", "All components are ready")
+                        : I18n.t("Перевірка та керування компонентами", "Check and manage components")
                     font.pixelSize: Typography.lg
                     font.weight: Typography.semibold
                 }
@@ -56,7 +56,7 @@ ModalOverlay {
                 MonoText {
                     text: backendVM.servicesActionText !== ""
                         ? backendVM.servicesActionText
-                        : qsTr("Backend :5238 · 3D Avatar (:8080/:8085) · Ollama (%1) · Parakeet STT").arg(backendVM.localModelName)
+                        : I18n.t("Система · Інтерв'юер · Модель (%1) · Голос", "System · Interviewer · Model (%1) · Voice").arg(backendVM.localModelName)
                     color: Theme.zinc400
                     font.pixelSize: Typography.xs
                     elide: Text.ElideRight
@@ -95,14 +95,14 @@ ModalOverlay {
                         Layout.fillWidth: true
                         spacing: 2
                         AppText {
-                            text: qsTr("Основний API Backend сервер")
+                            text: I18n.t("Основний модуль застосунку", "Core application service")
                             font.pixelSize: Typography.sm
                             font.weight: Typography.semibold
                         }
                         MonoText {
                             text: !backendVM.isOffline
-                                ? qsTr("Активний (http://localhost:5238 · SQLite / REST API)")
-                                : qsTr("Офлайн — натисніть «Запустити / Перезапустити»")
+                                ? I18n.t("Активний і готовий до роботи", "Active and ready")
+                                : I18n.t("Зупинено — натисніть «Запустити»", "Stopped — click Start")
                             color: Theme.zinc400
                             font.pixelSize: Typography.micro
                         }
@@ -158,15 +158,14 @@ ModalOverlay {
                         Layout.fillWidth: true
                         spacing: 2
                         AppText {
-                            text: qsTr("Back-end сервери 3D-моделі та Lip-Sync")
+                            text: I18n.t("Інтерактивний інтерв'юер та озвучення", "Interactive interviewer & speech")
                             font.pixelSize: Typography.sm
                             font.weight: Typography.semibold
                         }
                         MonoText {
-                            text: qsTr("WebGL :8080 (%1) · TTS/Rhubarb :8085 (%2) · WebView2 (%3)")
-                                .arg(backendVM.avatarHttp8080Running ? "ON" : "AUTO")
-                                .arg(backendVM.avatarTts8085Running || backendVM.rhubarbAvailable ? "ON" : "OFF")
-                                .arg(avatarHost.ready ? "Ready" : "Loading")
+                            text: (backendVM.avatarServerReady && avatarHost.ready)
+                                ? I18n.t("Інтерв'юер та голос готові", "Interviewer and speech ready")
+                                : I18n.t("Завантаження інтерв'юера…", "Loading interviewer…")
                             color: Theme.zinc400
                             font.pixelSize: Typography.micro
                         }
@@ -183,7 +182,7 @@ ModalOverlay {
                         variant: "secondary"
                         iconLeft: "refresh-cw"
                         iconSize: 12
-                        text: qsTr("Перезапустити 3D")
+                        text: I18n.t("Перезапустити", "Restart")
                         fontSize: Typography.micro
                         implicitHeight: 28
                         leftPadding: 10
@@ -225,14 +224,14 @@ ModalOverlay {
                         Layout.fillWidth: true
                         spacing: 2
                         AppText {
-                            text: qsTr("Локальна AI-модель співбесіди та зору (%1)").arg(backendVM.localModelName)
+                            text: I18n.t("Локальна AI-модель (%1)", "Local AI model (%1)").arg(backendVM.localModelName)
                             font.pixelSize: Typography.sm
                             font.weight: Typography.semibold
                         }
                         MonoText {
-                            text: qsTr("Ollama :11434 (%1) · Модель: %2")
-                                .arg(backendVM.ollamaRunning ? "Запущено" : "Зупинено")
-                                .arg(backendVM.localModelReady ? "Встановлена" : "Не завантажена")
+                            text: I18n.t("Статус: %1 · Модель: %2", "Status: %1 · Model: %2")
+                                .arg(backendVM.ollamaRunning ? I18n.t("Активна", "Running") : I18n.t("Зупинена", "Stopped"))
+                                .arg(backendVM.localModelReady ? I18n.t("Встановлена", "Installed") : I18n.t("Не завантажена", "Not downloaded"))
                             color: Theme.zinc400
                             font.pixelSize: Typography.micro
                         }
@@ -295,14 +294,14 @@ ModalOverlay {
                         Layout.fillWidth: true
                         spacing: 2
                         AppText {
-                            text: qsTr("Локальна STT-модель мікрофона (%1)").arg(backendVM.sttModelName)
+                            text: I18n.t("Розпізнавання голосу", "Voice recognition")
                             font.pixelSize: Typography.sm
                             font.weight: Typography.semibold
                         }
                         MonoText {
                             text: backendVM.sttModelReady
-                                ? qsTr("SherpaOnnx INT8 Transducer — готова до розпізнавання мовлення")
-                                : qsTr("Файли моделі не знайдено")
+                                ? I18n.t("Готова до розпізнавання мовлення", "Ready for speech recognition")
+                                : I18n.t("Завантажується автоматично…", "Downloading automatically…")
                             color: Theme.zinc400
                             font.pixelSize: Typography.micro
                         }

@@ -86,3 +86,4 @@ apps/desktop/third_party/
 *.local
 
 *IDEAS*.md
+*.temporary/

@@ -27,6 +27,34 @@ struct StudyPlanItem {
     QVector<StudyPlanMaterial> materials;
 };
 
+struct PlanQuestionItem {
+    QString id;
+    QString topicId;
+    QString tag;
+    QString question;
+    QString answer;
+    bool isGap{true};
+};
+
+struct StudyPlanBlock {
+    QString id;
+    QString title;
+    QString description;
+    QString direction{QStringLiteral("frontend")};
+    QString level{QStringLiteral("junior")};
+    QString sourceDescription;
+    QString analysisSource;
+    QString aiParagraphRaw;
+    QStringList missingFrameworks;
+    QString folderId;
+    QStringList flashcardIds;
+    QVector<PlanQuestionItem> knownQuestions;
+    QVector<PlanQuestionItem> gapQuestions;
+    QVector<StudyPlanItem> topics;
+    QString createdAtIso;
+    QString updatedAtIso;
+};
+
 struct DailyQuestionState {
     QString lastAnsweredDate;
     bool lastAnsweredKnown{false};

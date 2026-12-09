@@ -50,7 +50,8 @@ if (-not (Test-Path $webview2Header)) {
 }
 
 # 1. Configure (or update embedded app version if build folder already exists).
-if (-not (Test-Path (Join-Path $buildDir 'CMakeCache.txt'))) {
+$cacheFile = Join-Path $buildDir 'CMakeCache.txt'
+if (-not (Test-Path $cacheFile)) {
     Write-Host '== Configuring (CMake) =='
     $cmakeArgs = @(
         '-B', $buildDir,
@@ -77,13 +78,17 @@ if (-not (Test-Path (Join-Path $buildDir 'CMakeCache.txt'))) {
     & cmake @cmakeArgs
     if ($LASTEXITCODE -ne 0) { throw 'CMake configure failed.' }
 } else {
-    & cmake "-DDEVDIALOGUE_APP_VERSION=$AppVersion" $buildDir
-    if ($LASTEXITCODE -ne 0) { throw 'CMake version update failed.' }
+    $cachedVersionLine = Select-String -Path $cacheFile -Pattern '^DEVDIALOGUE_APP_VERSION:[^=]+=(.*)$' | Select-Object -First 1
+    $cachedVersion = if ($cachedVersionLine) { $cachedVersionLine.Matches[0].Groups[1].Value.Trim() } else { '' }
+    if ($cachedVersion -ne $AppVersion) {
+        & cmake "-DDEVDIALOGUE_APP_VERSION=$AppVersion" $buildDir
+        if ($LASTEXITCODE -ne 0) { throw 'CMake version update failed.' }
+    }
 }
 
 # 2. Build.
 Write-Host '== Building =='
-cmake --build $buildDir --config $Configuration
+cmake --build $buildDir --config $Configuration --target DevDialogue --parallel
 if ($LASTEXITCODE -ne 0) { throw 'Build failed.' }
 
 # 3. Locate the executable (single-config generators put it straight in build/).
@@ -171,31 +176,35 @@ $objdump = Find-Tool 'objdump' @(
 )
 if ($objdump) {
     $present = @{}
-    Get-ChildItem $stageDir -Recurse -File -Include *.dll, *.exe |
-        ForEach-Object { $present[$_.Name] = $true }
+    $alreadyScanned = @{}
+    $queue = [System.Collections.Generic.Queue[string]]::new()
+    Get-ChildItem $stageDir -Recurse -File -Include *.dll, *.exe | ForEach-Object {
+        $present[$_.Name] = $true
+        $queue.Enqueue($_.FullName)
+    }
     $candidateDirs = @($vcpkgBin, $buildDir, $qtBin)
-    $scanned = @()
-    do {
-        $added = $false
-        $scanned = Get-ChildItem $stageDir -Recurse -File -Include *.dll, *.exe
-        foreach ($file in $scanned) {
-            $imports = & $objdump -p $file.FullName 2>$null |
-                Select-String 'DLL Name' |
-                ForEach-Object { ($_.Line -replace '.*DLL Name:\s*', '').Trim() }
-            foreach ($import in $imports) {
-                if ($present[$import]) { continue }
-                foreach ($dir in $candidateDirs) {
-                    $source = Join-Path $dir $import
-                    if (Test-Path $source) {
-                        Copy-Item $source $stageDir -Force
-                        $present[$import] = $true
-                        $added = $true
-                        break
-                    }
+    while ($queue.Count -gt 0) {
+        $filePath = $queue.Dequeue()
+        if ($alreadyScanned[$filePath]) { continue }
+        $alreadyScanned[$filePath] = $true
+
+        $imports = & $objdump -p $filePath 2>$null |
+            Select-String 'DLL Name' |
+            ForEach-Object { ($_.Line -replace '.*DLL Name:\s*', '').Trim() }
+        foreach ($import in $imports) {
+            if ($present[$import]) { continue }
+            foreach ($dir in $candidateDirs) {
+                $source = Join-Path $dir $import
+                if (Test-Path $source) {
+                    $dest = Join-Path $stageDir $import
+                    Copy-Item $source $dest -Force
+                    $present[$import] = $true
+                    $queue.Enqueue($dest)
+                    break
                 }
             }
         }
-    } while ($added)
+    }
 }
 
 # 5b. Stage the local .NET API backend (api\DevDialogue.Api.exe + api\AvatarAssets).

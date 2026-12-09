@@ -39,6 +39,8 @@ class BackendStatusViewModel : public QObject {
     Q_PROPERTY(bool isDownloadingModel READ isDownloadingModel NOTIFY localModelChanged)
     Q_PROPERTY(int modelDownloadProgress READ modelDownloadProgress NOTIFY localModelChanged)
     Q_PROPERTY(QString downloadingModel READ downloadingModel NOTIFY localModelChanged)
+    Q_PROPERTY(bool isDeletingModel READ isDeletingModel NOTIFY localModelChanged)
+    Q_PROPERTY(QString deletingModel READ deletingModel NOTIFY localModelChanged)
     Q_PROPERTY(QString localModelName READ localModelName NOTIFY localModelChanged)
     Q_PROPERTY(QStringList installedModels READ installedModels NOTIFY localModelChanged)
     Q_PROPERTY(QVariantList modelCatalog READ modelCatalog CONSTANT)
@@ -128,6 +130,8 @@ public:
     bool isDownloadingModel() const { return m_isDownloadingModel; }
     int modelDownloadProgress() const { return m_modelDownloadProgress; }
     QString downloadingModel() const { return m_downloadingModel; }
+    bool isDeletingModel() const { return m_isDeletingModel; }
+    QString deletingModel() const { return m_deletingModel; }
     QString localModelName() const { return m_localModelName; }
     QStringList installedModels() const { return m_installedModels; }
     QVariantList modelCatalog() const;
@@ -182,6 +186,7 @@ public:
     Q_INVOKABLE void refreshLocalModelStatus();
     Q_INVOKABLE void downloadLocalModel(const QString& modelName = QString());
     Q_INVOKABLE void selectLocalModel(const QString& modelName);
+    Q_INVOKABLE void deleteLocalModel(const QString& modelName);
     Q_INVOKABLE void preloadLocalModel();
     Q_INVOKABLE void unloadLocalModelSync();
     Q_INVOKABLE void detectHardwareAndRecommend();
@@ -289,6 +294,8 @@ private:
     bool m_isDownloadingModel{false};
     int m_modelDownloadProgress{0};
     QString m_downloadingModel;
+    bool m_isDeletingModel{false};
+    QString m_deletingModel;
     QString m_localModelName{QStringLiteral("gemma4:e4b")};
     QStringList m_installedModels;
     QString m_localModelStatus;
