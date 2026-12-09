@@ -574,10 +574,10 @@ export function mountApartmentStudio(
     55
   );
 
-  // HalfFloat EffectComposer (desktop) with half-res UnrealBloomPass for steady 60fps
+  // 4x MSAA HalfFloat EffectComposer (desktop) with half-res UnrealBloomPass for smooth edges + 60fps
   const composerTarget = new THREE.WebGLRenderTarget(window.innerWidth, window.innerHeight, {
     type: THREE.HalfFloatType,
-    samples: 0,
+    samples: compactInit ? 0 : 4,
   });
   const composer = new EffectComposer(renderer, composerTarget);
   composer.setPixelRatio(dpr);
@@ -4149,11 +4149,6 @@ export function mountApartmentStudio(
     roughness: 0.24,
     metalness: 0.86,
   });
-  const whiteGalleryMat = new THREE.MeshStandardMaterial({
-    color: 0xf4f4f5,
-    roughness: 0.34,
-    metalness: 0.04,
-  });
   const titaniumFrameMat = new THREE.MeshStandardMaterial({
     color: 0x262c38,
     roughness: 0.32,
@@ -4577,25 +4572,7 @@ export function mountApartmentStudio(
   // ---------------------------------------------------------------------------
   // 8. RESPONSIVE CAMERA CHOREOGRAPHY (Desktop / Laptop / Mobile Portrait)
   // ---------------------------------------------------------------------------
-  const buildCurves = (mobile: boolean) => ({
-    pos: new THREE.CatmullRomCurve3(
-      STUDIO_INTENTS.map((i) => new THREE.Vector3(...(mobile ? i.mobileCameraPos : i.cameraPos))),
-      false,
-      'catmullrom',
-      0.4
-    ),
-    target: new THREE.CatmullRomCurve3(
-      STUDIO_INTENTS.map(
-        (i) => new THREE.Vector3(...(mobile ? i.mobileCameraTarget : i.cameraTarget))
-      ),
-      false,
-      'catmullrom',
-      0.4
-    ),
-  });
-
   let mobileMode = isCompactViewport();
-  let curves = buildCurves(mobileMode);
 
   let mode: 'scroll' | 'intent' = 'intent';
   let targetScrollProgress = 0;
@@ -4792,7 +4769,6 @@ export function mountApartmentStudio(
     const nextMobile = isCompactViewport();
     if (nextMobile !== mobileMode) {
       mobileMode = nextMobile;
-      curves = buildCurves(mobileMode);
       const pose = getIntentPose(activeIntentId);
       desiredPos.set(...pose.pos);
       desiredTarget.set(...pose.target);
@@ -4864,11 +4840,11 @@ export function mountApartmentStudio(
 
     // Smooth 2-mode lighting transitions (hover, Esc, dot-rail, arrows, and light switch)
     const lightDamp = 1 - Math.exp(-6.5 * dt);
-    scene.environmentIntensity = THREE.MathUtils.lerp(scene.environmentIntensity, fullMode ? 0.78 : 0.34, lightDamp);
-    hemi.intensity = THREE.MathUtils.lerp(hemi.intensity, fullMode ? 0.68 : 0.3, lightDamp);
-    roomFullFill.intensity = THREE.MathUtils.lerp(roomFullFill.intensity, fullMode ? 1.85 : 0, lightDamp);
-    windowSun.intensity = THREE.MathUtils.lerp(windowSun.intensity, fullMode ? 1.75 : 1.15, lightDamp);
-    windowArea.intensity = THREE.MathUtils.lerp(windowArea.intensity, fullMode ? 1.85 : 1.25, lightDamp);
+    scene.environmentIntensity = THREE.MathUtils.lerp(scene.environmentIntensity, fullMode ? 0.78 : 0.52, lightDamp);
+    hemi.intensity = THREE.MathUtils.lerp(hemi.intensity, fullMode ? 0.68 : 0.48, lightDamp);
+    roomFullFill.intensity = THREE.MathUtils.lerp(roomFullFill.intensity, fullMode ? 1.85 : 0.45, lightDamp);
+    windowSun.intensity = THREE.MathUtils.lerp(windowSun.intensity, fullMode ? 1.75 : 2.35, lightDamp);
+    windowArea.intensity = THREE.MathUtils.lerp(windowArea.intensity, fullMode ? 1.85 : 2.55, lightDamp);
     coveWash.intensity = THREE.MathUtils.lerp(coveWash.intensity, fullMode ? (compactInit ? 1.6 : 2.6) : 0, lightDamp);
     biasArea.intensity = THREE.MathUtils.lerp(biasArea.intensity, fullMode ? 3.6 : isFeatures ? 2.0 : isInstall ? 1.6 : 0, lightDamp);
     monitorSpill.intensity = THREE.MathUtils.lerp(monitorSpill.intensity, fullMode || isFeatures ? 0.78 : 0, lightDamp);
