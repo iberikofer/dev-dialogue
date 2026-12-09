@@ -480,7 +480,7 @@ AppPage {
                                     ? (chatVM.sessionLanguage === "uk" ? "Говоріть… Натисніть ще раз (%1), щоб надіслати".arg(settingsVM.micTalkShortcut) : qsTr("Speaking… Click again (%1) to send").arg(settingsVM.micTalkShortcut))
                                     : (chatVM.sessionLanguage === "uk" ? "Говоріть у мікрофон… Відпустіть щоб надіслати" : qsTr("Speaking… Release to send")))
                                 : (micService.transcribing
-                                    ? "Parakeet TDT..."
+                                    ? (chatVM.sessionLanguage === "uk" ? "Розпізнаю мову…" : qsTr("Transcribing…"))
                                     : (micService.statusText.length > 0
                                         ? micService.statusText
                                         : (settingsVM.micMode === "toggle"
@@ -536,7 +536,7 @@ AppPage {
                                 : (micService.recording
                                     ? (settingsVM.micMode === "toggle"
                                         ? (chatVM.sessionLanguage === "uk" ? "Натисніть щоб зупинити і надіслати" : qsTr("Click to stop & send"))
-                                        : (chatVM.sessionLanguage === "uk" ? "Відпустіть щоб розпізнати й надіслати (Parakeet)" : qsTr("Release to transcribe & send")))
+                                        : (chatVM.sessionLanguage === "uk" ? "Відпустіть, щоб розпізнати й надіслати" : qsTr("Release to transcribe & send")))
                                     : (settingsVM.micMode === "toggle"
                                         ? (chatVM.sessionLanguage === "uk" ? "Натисніть щоб говорити (%1)".arg(settingsVM.micTalkShortcut) : qsTr("Click to speak (%1)").arg(settingsVM.micTalkShortcut))
                                         : (chatVM.sessionLanguage === "uk" ? "Натисніть і тримайте (%1), щоб сказати відповідь".arg(settingsVM.micTalkShortcut) : qsTr("Press & hold (%1) to speak").arg(settingsVM.micTalkShortcut))))
@@ -1025,7 +1025,7 @@ AppPage {
                                     ? (chatVM.sessionLanguage === "uk" ? "Стоп & Надіслати" : qsTr("Stop & Send"))
                                     : (chatVM.sessionLanguage === "uk" ? "Говоріть… (відпустіть)" : qsTr("Speaking… (Release)")))
                                 : (micService.transcribing
-                                    ? "Parakeet..."
+                                    ? (chatVM.sessionLanguage === "uk" ? "Розпізнаю…" : qsTr("Transcribing…"))
                                     : (settingsVM.micMode === "toggle"
                                         ? (chatVM.sessionLanguage === "uk" ? "Натисніть · Голос" : qsTr("Toggle · Mic"))
                                         : (chatVM.sessionLanguage === "uk" ? "Утримуйте · Голос" : qsTr("Hold · Mic")))))
