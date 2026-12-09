@@ -184,7 +184,7 @@ AppPage {
                     x: 24
                     height: parent.height
                     Repeater {
-                        model: [qsTr("Date"), qsTr("Track"), qsTr("Level"), qsTr("Status"), qsTr("Score"), ""]
+                        model: [I18n.t("Дата", "Date"), I18n.t("Напрямок", "Track"), I18n.t("Рівень", "Level"), I18n.t("Статус", "Status"), I18n.t("Бал", "Score"), ""]
                         AppText {
                             required property string modelData
                             required property int index
@@ -292,7 +292,7 @@ AppPage {
                             Badge {
                                 anchors.verticalCenter: parent.verticalCenter
                                 tone: row.isCompleted ? "emerald" : (row.isAbandoned ? "neutral" : "blue")
-                                text: row.isCompleted ? qsTr("Completed") : (row.isAbandoned ? qsTr("Ended early") : qsTr("In progress"))
+                                text: row.isCompleted ? I18n.t("Завершено", "Completed") : (row.isAbandoned ? I18n.t("Перервано", "Ended early") : I18n.t("Триває", "In progress"))
                             }
                         }
                         MonoText {
@@ -315,7 +315,7 @@ AppPage {
                                 opacity: row.hovered ? 1 : 0.7
                                 AppText {
                                     anchors.verticalCenter: parent.verticalCenter
-                                    text: row.isCompleted ? qsTr("Open report") : qsTr("Resume")
+                                    text: row.isCompleted ? I18n.t("Відкрити звіт", "Open report") : I18n.t("Продовжити", "Resume")
                                     color: Theme.blue400
                                     font.pixelSize: Typography.xs
                                     font.weight: Typography.semibold
