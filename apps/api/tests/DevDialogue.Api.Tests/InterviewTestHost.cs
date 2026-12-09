@@ -129,17 +129,19 @@ public sealed class InterviewTestHost : IDisposable
     private readonly string _profilePath;
     private readonly IConfiguration _config;
     private readonly OllamaAiService _ai;
+    private readonly IAiService _service;
 
     /// <param name="liveOllamaUrl">Talk to a real Ollama at this address instead of the fake one.</param>
     /// <param name="liveClient">A new HttpClient for the real Ollama (for example with a time limit per request); the service sets its address, so it cannot be shared.</param>
     /// <param name="longReplyTimeoutSeconds">Time limit for a long reply (the service's default is 180 s).</param>
+    /// <param name="mock">Run the offline demo mode (MockAiService) through the same router as the API.</param>
     public InterviewTestHost(int technicalQuestions = 5, string? liveOllamaUrl = null, HttpClient? liveClient = null,
-        double? longReplyTimeoutSeconds = null, double? replyTimeoutSeconds = null)
+        double? longReplyTimeoutSeconds = null, double? replyTimeoutSeconds = null, bool mock = false)
     {
         _config = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["AI:Provider"] = "Ollama",
+                ["AI:Provider"] = mock ? "Mock" : "Ollama",
                 ["AI:OllamaUrl"] = liveOllamaUrl ?? "http://fake-ollama",
                 ["AI:OllamaModel"] = liveOllamaUrl == null ? "fake" : "gemma4:e4b",
                 ["Interview:TechnicalQuestions"] = technicalQuestions.ToString(),
@@ -170,6 +172,7 @@ public sealed class InterviewTestHost : IDisposable
             NullLogger<OllamaAiService>.Instance,
             mode,
             Profile);
+        _service = new RuntimeAiServiceRouter(mode, _ai, new MockAiService(Services.GetRequiredService<IServiceScopeFactory>()));
         if (liveClient != null)
         {
             // The service sets a 60 s limit on its client; the given client has its own limit per request and a retry.
@@ -192,7 +195,7 @@ public sealed class InterviewTestHost : IDisposable
         using var scope = Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var controller = new InterviewsController(
-            db, _ai, null, null, _config,
+            db, _service, null, null, _config,
             NullLogger<InterviewsController>.Instance, Profile)
         {
             ControllerContext = new ControllerContext

@@ -589,6 +589,25 @@ public class InterviewFlowTests
     }
 
     [Fact]
+    public async Task OfflineDemoMode_StillRunsAnInterviewToItsReport_WithCameraDataIgnored()
+    {
+        using var host = new InterviewTestHost(mock: true);
+        var start = await host.Start();
+        Assert.False(string.IsNullOrWhiteSpace(start.FirstQuestion));
+
+        var body = System.Text.Json.JsonSerializer.Serialize(new { content = Intro }).TrimEnd('}')
+                   + ",\"visual_context\":" + CameraContextJson + "}";
+        var reply = await host.Call<SendMessageResponseDto>(c => c.SendMessage(start.InterviewId, FromJson<SendMessageDto>(body)));
+        Assert.False(string.IsNullOrWhiteSpace(reply.Message));
+        await host.Answer(start.InterviewId, "Хук useEffect запускає ефект після рендеру, а очищення прибирає підписки.");
+
+        var result = await host.Complete(start.InterviewId);
+        Assert.NotEmpty(result.Feedback.QuestionScores);
+        Assert.InRange(result.Score, 0, 100);
+        Assert.DoesNotContain("камер", result.Feedback.Summary, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public async Task Complete_IsStricterForWrongAnswers()
     {
         using var strong = new InterviewTestHost();
