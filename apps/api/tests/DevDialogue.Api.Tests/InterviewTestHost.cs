@@ -36,6 +36,8 @@ public sealed class FakeOllamaHandler : HttpMessageHandler
     public string? ReplyWhenAskedNotWrong { get; set; }
     /// <summary>Reply to the second request after a reaction to a 70+ answer named nothing missing; null means the same <see cref="Reply"/>.</summary>
     public string? ReplyWhenAskedForGap { get; set; }
+    /// <summary>Reply to the second request after a reply kept silent about a missing example; null means the same <see cref="Reply"/>.</summary>
+    public string? ReplyWhenAskedForExample { get; set; }
     /// <summary>Raw JSON of the reply when only a code example is asked for; null means the same <see cref="Reply"/>.</summary>
     public string? CodeReply { get; set; }
     /// <summary>Reply to the second request after a reply came back cut off or with mixed letters; null means the same <see cref="Reply"/>.</summary>
@@ -107,6 +109,11 @@ public sealed class FakeOllamaHandler : HttpMessageHandler
                                        || system.Contains("Give only a short code example", StringComparison.Ordinal)))
         {
             content = CodeReply;
+        }
+        else if (ReplyWhenAskedForExample != null && (system.Contains("у відповіді кандидата прикладу немає", StringComparison.Ordinal)
+                                                      || system.Contains("the candidate's answer has no example", StringComparison.Ordinal)))
+        {
+            content = JsonSerializer.Serialize(new { reply = ReplyWhenAskedForExample, emotion = "thinking" });
         }
         else if (ReplyWhenAskedForGap != null && (system.Contains("Напиши заново і скажи, чого бракує", StringComparison.Ordinal)
                                                   || system.Contains("Write it again and say what is missing", StringComparison.Ordinal)))

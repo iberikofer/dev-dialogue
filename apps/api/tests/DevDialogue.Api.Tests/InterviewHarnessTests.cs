@@ -694,6 +694,27 @@ public class InterviewHarnessTests
         => Assert.Equal(expected, InterviewHarness.DropOwnGreeting(reply));
 
     [Theory]
+    [InlineData("Що таке замикання (closure) у JavaScript? Наведіть практичний приклад.", "example")]
+    [InlineData("What is a closure in JavaScript? Give a practical example.", "example")]
+    [InlineData("Чим debounce відрізняється від throttle? Наведіть приклади, де ви застосували б кожен.", "example,compare")]
+    [InlineData("How does debounce differ from throttle? Give an example where you would use each.", "example,compare")]
+    [InlineData("Коли варто використовувати useMemo?", "when")]
+    [InlineData("In which cases would you pick SSR?", "when")]
+    [InlineData("Чим props відрізняються від state у React?", "compare")]
+    [InlineData("How would you gradually migrate a large legacy frontend (for example from JavaScript to TypeScript)?", "")]
+    [InlineData("Що таке Virtual DOM?", "")]
+    public void FindQuestionAsks_FindsWhatTheQuestionExplicitlyAsksFor(string question, string expected)
+        => Assert.Equal(expected, string.Join(",", InterviewHarness.FindQuestionAsks(question)));
+
+    [Theory]
+    [InlineData("Замикання — це функція, яка запам'ятовує своє лексичне оточення.", false)]
+    [InlineData("Замикання — функція з оточенням. Наприклад, лічильник, що рахує виклики.", true)]
+    [InlineData("const add = x => y => x + y; тут внутрішня функція бачить x.", true)]
+    [InlineData("A closure remembers its scope, for example a counter.", true)]
+    public void AnswerHasExample_SeesExampleWordsOrCode(string answer, bool expected)
+        => Assert.Equal(expected, InterviewHarness.AnswerHasExample(answer));
+
+    [Theory]
     [InlineData("frontend", true, false, "фронтенд")]
     [InlineData("frontend", true, true, "фронтенді")]
     [InlineData("backend", true, true, "бекенді")]

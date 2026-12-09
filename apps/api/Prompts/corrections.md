@@ -19,6 +19,8 @@
 - «code block» — довга репліка (еталон, розбір) вписала код у речення, а не окремим блоком. Якщо й друга спроба така,
   лишається перша, а речення з кодом код прибирає.
 - «quotes» — репліка прийшла порожньою або обрізаною (часто через прямі лапки всередині JSON).
+- «missing example» — питання просило навести приклад, у відповіді його нема, а реакція чи пояснення бала
+  (reaction.md, explanation.md) про це не сказали. Друга спроба береться, тільки якщо в ній про приклад сказано.
 - «voice quote» — відповідь продиктована голосом, а репліка процитувала її слова; {words} — ці цитати.
   Якщо й друга спроба цитує, код бере свій шаблон без слів кандидата.
 
@@ -91,6 +93,14 @@ In the previous attempt the code was inside the sentences. Put code only in a se
 ## en quotes
 
 Quote only in single quotes, never in double quotes.
+
+## uk missing example
+
+Питання просило навести приклад, а у відповіді кандидата прикладу немає. Напиши заново: головна прогалина — відсутній приклад, скажи про це першим, а потім, якщо є місце, про інше.
+
+## en missing example
+
+The question asked for an example, and the candidate's answer has no example. Write it again: the main gap is the missing example, say it first, then anything else if there is room.
 
 ## uk voice quote
 

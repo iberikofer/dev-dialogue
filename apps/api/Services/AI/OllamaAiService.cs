@@ -534,7 +534,8 @@ public class OllamaAiService : IAiService
             // What to say depends on the score itself.
             var lang = Lang(isUk);
             var task = _prompts.Text("explanation", $"{lang} task {(total >= 90 ? "top" : total >= 80 ? "high" : total >= 50 ? "middle" : "low")}");
-            var systemPrompt = _prompts.Text("explanation", $"{lang} system", ("task", task)) + Style(isUk, longForm: true);
+            var systemPrompt = _prompts.Text("explanation", $"{lang} system", ("task", task))
+                + QuestionAsksPrompt(questionText, isUk) + Style(isUk, longForm: true);
             var userPrompt = _prompts.Text("explanation", $"{lang} user",
                 ("question", questionText), ("reference", expected), ("answer", userAnswer),
                 ("score", total), ("criteria", DescribeCriteria(criteria, isUk)), ("reaction", reaction));
@@ -545,6 +546,17 @@ public class OllamaAiService : IAiService
             if (timedOut)
             {
                 return SlowModelOutcome(progress, totalQuestions, isUk);
+            }
+            if (MissesAskedExample(questionText, userAnswer, comment))
+            {
+                DebugTraceLog.Add("AI Explain", "the question asks for an example, the answer has none, the explanation is silent -> asking the model again");
+                var (second, secondTimedOut) = await GenerateLongReplyAsync(
+                    systemPrompt + "\n" + _prompts.Text("corrections", $"{lang} missing example"), userPrompt, isUk, cancellationToken,
+                    numPredict: 450, temperature: 0.3, maxSentences: 6);
+                if (!secondTimedOut && InterviewHarness.MentionsExample(second))
+                {
+                    comment = second;
+                }
             }
             comment = InterviewHarness.StripVerdicts(comment);
 
@@ -666,6 +678,29 @@ public class OllamaAiService : IAiService
             Kind: InterviewHarness.Kinds.Question
         );
     }
+
+    /// <summary>
+    /// What the question explicitly asks for (example, comparison, when to use), as a line for the system prompt
+    /// of the reaction and the score explanation; empty when it asks for nothing beyond the explanation.
+    /// </summary>
+    private string QuestionAsksPrompt(string questionText, bool isUk)
+    {
+        var asks = InterviewHarness.FindQuestionAsks(questionText);
+        if (asks.Count == 0)
+        {
+            return string.Empty;
+        }
+        var lang = Lang(isUk);
+        var items = string.Join(", ", asks.Select(a => _prompts.Text("reaction", $"{lang} ask {a}")));
+        return "\n" + _prompts.Text("reaction", $"{lang} asks", ("items", items));
+    }
+
+    /// <summary>The question asked for an example, the answer gives none, and the reply does not say so.</summary>
+    private static bool MissesAskedExample(string questionText, string userAnswer, string reply)
+        => !string.IsNullOrWhiteSpace(reply)
+           && InterviewHarness.FindQuestionAsks(questionText).Contains(InterviewHarness.Asks.Example)
+           && !InterviewHarness.AnswerHasExample(userAnswer)
+           && !InterviewHarness.MentionsExample(reply);
 
     /// <summary>
     /// Next technical question. Without adaptive mode: the chosen level, any topic.
@@ -901,7 +936,8 @@ public class OllamaAiService : IAiService
             ? InterviewHarness.ParseGapForms(_prompts.Text("reaction", $"{lang} nothing missing")).FirstOrDefault()
             : null;
         var complete = nothing == null ? string.Empty : _prompts.Text("reaction", $"{lang} complete", ("nothing", nothing.Text));
-        var systemPrompt = _prompts.Text("reaction", $"{lang} system", ("opening", opening), ("gap", gap.Text), ("complete", complete)) + Style(isUk);
+        var systemPrompt = _prompts.Text("reaction", $"{lang} system", ("opening", opening), ("gap", gap.Text), ("complete", complete))
+            + QuestionAsksPrompt(questionText, isUk) + Style(isUk);
 
         if (adaptive)
         {
@@ -953,6 +989,19 @@ public class OllamaAiService : IAiService
             var (second, _) = await GenerateReplyAsync(stricter, userPrompt, isUk, cancellationToken, numPredict: 250, temperature: 0.3);
             if (!string.IsNullOrWhiteSpace(second) && InterviewHarness.FindQuestion(second).Count == 0
                 && InterviewHarness.NamesGap(second, gapForms, nothing))
+            {
+                reply = second;
+            }
+        }
+
+        // The question asked for an example and the answer has none: that is the main gap, so a reaction silent about it is asked again.
+        if (MissesAskedExample(questionText, userAnswer, reply))
+        {
+            DebugTraceLog.Add("AI Reaction", "the question asks for an example, the answer has none, the reaction is silent -> asking the model again");
+            var stricter = systemPrompt + "\n" + _prompts.Text("corrections", $"{lang} missing example");
+            var (second, _) = await GenerateReplyAsync(stricter, userPrompt, isUk, cancellationToken, numPredict: 250, temperature: 0.3);
+            if (!string.IsNullOrWhiteSpace(second) && InterviewHarness.FindQuestion(second).Count == 0
+                && InterviewHarness.MentionsExample(second))
             {
                 reply = second;
             }

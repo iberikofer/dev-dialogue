@@ -267,6 +267,73 @@ public class InterviewFlowTests
         Assert.Equal(reaction, reply.Message);
     }
 
+    private const string ClosureNoExample = "Замикання — це функція, яка запам'ятовує своє лексичне оточення і бачить змінні зовнішньої функції.";
+    private const string ExampleGap = "Бракує практичного прикладу: лічильник чи приватна змінна показали б, як замикання працює.";
+
+    /// <summary>Leaves only the closure question («Наведіть практичний приклад») in the bank, so it is asked first.</summary>
+    private static async Task<Guid> StartOnTheClosureQuestion(InterviewTestHost host)
+    {
+        using (var scope = host.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.QuestionsBank.RemoveRange(db.QuestionsBank.Where(q => q.Direction == "frontend" && !q.QuestionText.Contains("замикання")));
+            await db.SaveChangesAsync();
+        }
+        var start = await host.Start();
+        var asked = await host.Answer(start.InterviewId, Intro);
+        Assert.Contains("Наведіть практичний приклад", asked.Message);
+        return start.InterviewId;
+    }
+
+    [Fact]
+    public async Task QuestionAsksForAnExample_TheAnswerHasNone_TheReactionNamesItFirst()
+    {
+        using var host = new InterviewTestHost();
+        host.Ollama.EvaluationScore = 70;
+        host.Ollama.EvaluationVerdict = "partial";
+        host.Ollama.Reply = "Бракує формулювання: функція разом із лексичним оточенням.";
+        host.Ollama.ReplyWhenAskedForExample = ExampleGap;
+        var id = await StartOnTheClosureQuestion(host);
+
+        var reply = await host.Answer(id, ClosureNoExample);
+
+        Assert.Equal(ExampleGap, reply.Message);
+        var system = host.Ollama.Requests.First(r => r.System.Contains("Відреагуй як живий інтерв'юер")).System;
+        Assert.Contains("Питання прямо просить кандидата навести приклад", system);
+    }
+
+    [Fact]
+    public async Task QuestionAsksForAnExample_TheAnswerGivesOne_TheReactionIsNotAskedAgain()
+    {
+        using var host = new InterviewTestHost();
+        host.Ollama.EvaluationScore = 80;
+        host.Ollama.Reply = "Бракує пояснення, коли замикання тримає пам'ять: великі об'єкти не звільняються.";
+        host.Ollama.ReplyWhenAskedForExample = ExampleGap;
+        var id = await StartOnTheClosureQuestion(host);
+
+        var reply = await host.Answer(id, ClosureNoExample + " Наприклад, лічильник, що рахує виклики.");
+
+        Assert.Equal(host.Ollama.Reply, reply.Message);
+    }
+
+    [Fact]
+    public async Task QuestionAsksForAnExample_TheAnswerHasNone_TheScoreExplanationNamesIt()
+    {
+        using var host = new InterviewTestHost();
+        host.Ollama.EvaluationScore = 70;
+        host.Ollama.EvaluationVerdict = "partial";
+        host.Ollama.Reply = "Ви описали, що функція бачить змінні зовнішньої функції. Бракувало формулювання про оточення.";
+        host.Ollama.ReplyWhenAskedForExample = ExampleGap;
+        var id = await StartOnTheClosureQuestion(host);
+        await host.Answer(id, ClosureNoExample);
+
+        var explained = await host.Act(id, "explain_answer");
+
+        Assert.Contains("прикладу", explained.Message);
+        var system = host.Ollama.Requests.First(r => r.System.Contains("Поясни цей бал")).System;
+        Assert.Contains("Питання прямо просить кандидата навести приклад", system);
+    }
+
     /// <summary>
     /// The score blends the fake model's marks with the answer's overlap with the reference, so the answer is the
     /// reference itself: the overlap is full and the score follows the fake marks.

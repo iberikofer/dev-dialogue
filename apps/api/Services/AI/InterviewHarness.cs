@@ -622,6 +622,41 @@ public static class InterviewHarness
             .Select(x => x.Form)
             .FirstOrDefault();
 
+    /// <summary>What a question explicitly asks for besides the explanation: "example", "compare", "when".</summary>
+    public static class Asks
+    {
+        public const string Example = "example";
+        public const string Compare = "compare";
+        public const string When = "when";
+    }
+
+    private static readonly (string Ask, Regex Pattern)[] AskPatterns =
+    [
+        // Asked for, not just named: «Наведіть приклад», «Give an example»; «(for example from JS to TS)» is not an ask.
+        (Asks.Example, new Regex(@"(?<!\p{L})(?:наведіть|наведи|дайте|дай|покажіть|покажи)\s+(?:\p{L}+\s+){0,2}приклад|(?<!\p{L})(?:з|на)\s+приклад(?:ом|і|ах)(?!\p{L})|(?<!\p{L})(?:give|provide|show|share)\s+(?:\p{L}+\s+){0,2}examples?(?!\p{L})|with\s+an?\s+example", RegexOptions.IgnoreCase)),
+        (Asks.Compare, new Regex(@"чим\s+(?:\p{L}+\s+){0,3}відрізня|різниц\p{L}*|порівня\p{L}*|(?<!\p{L})(?:differ\p{L}*|compare\p{L}*)|\bvs\.?\s", RegexOptions.IgnoreCase)),
+        (Asks.When, new Regex(@"коли\s+(?:(?:варто|слід|краще|ви|його|її|їх)\s+){0,2}(?:використов|застосов|обира|вибира|бра)\p{L}*|(?:у|в)\s+яких\s+(?:сценаріях|випадках|ситуаціях)|when\s+(?:would|should|do|to)\s+(?:you\s+)?(?:use|choose|apply|pick|prefer)|in\s+(?:which|what)\s+(?:scenarios|cases|situations)", RegexOptions.IgnoreCase)),
+    ];
+
+    /// <summary>
+    /// What the question explicitly asks for (an example, a comparison, when to use it). A missing one is
+    /// the main gap of the answer, so the reaction and the score explanation are told to name it first.
+    /// </summary>
+    public static List<string> FindQuestionAsks(string question)
+        => AskPatterns.Where(a => a.Pattern.IsMatch(question ?? string.Empty)).Select(a => a.Ask).ToList();
+
+    private static readonly Regex ExampleInAnswer = new(
+        @"(?<!\p{L})(?:наприклад|приклад\p{L}*|скажімо|уявімо|уявіть|як-от|for\s+example|for\s+instance|e\.g\.|example|such\s+as|let's\s+say|say\s+we)(?!\p{L})"
+        + @"|```|=>|(?<!\p{L})(?:function|const|let|var|return)\s",
+        RegexOptions.IgnoreCase);
+
+    /// <summary>True when the answer gives some example: the words «наприклад», «скажімо», «for example» or a piece of code.</summary>
+    public static bool AnswerHasExample(string answer) => ExampleInAnswer.IsMatch(answer ?? string.Empty);
+
+    /// <summary>True when a reply talks about an example («прикладу», «an example»).</summary>
+    public static bool MentionsExample(string reply)
+        => Regex.IsMatch(reply ?? string.Empty, @"(?<!\p{L})(?:приклад\p{L}*|example\p{L}*)", RegexOptions.IgnoreCase);
+
     /// <summary>
     /// True when a reaction says what was missing in one of the gap <paramref name="forms"/>,
     /// or says plainly that nothing is (<paramref name="nothing"/>), instead of only retelling a fact.
