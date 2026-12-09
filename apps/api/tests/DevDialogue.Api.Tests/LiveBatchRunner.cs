@@ -218,6 +218,7 @@ public class LiveBatchRunner(ITestOutputHelper output)
         sb.AppendLine($"- calls a correct statement wrong: {exps.Count(r => Is(r.Verdict, "wrong_claim"))}");
         sb.AppendLine($"\n## Reactions: {reactions.Count}\n");
         sb.AppendLine($"- names as missing what the answer has: {reactions.Count(r => Is(r.Verdict, "invented_gap"))}");
+        sb.AppendLine($"- says the answer mentioned what it does not have: {reactions.Count(r => Is(r.Verdict, "invented_mention"))}");
         sb.AppendLine($"- calls a correct statement wrong: {reactions.Count(r => Is(r.Verdict, "wrong_claim"))}");
         sb.AppendLine("\n## Flagged\n");
         foreach (var r in rows)
@@ -225,7 +226,7 @@ public class LiveBatchRunner(ITestOutputHelper output)
             var bad = r.Label switch
             {
                 "reference" => !Is(r.Verdict, "complete") || !Is(r.Verdict, "how") || !Is(r.Verdict, "when_each") || !Is(r.Verdict, "code_on_topic"),
-                "evaluation" => Is(r.Verdict, "invented_gap") || Is(r.Verdict, "wrong_claim"),
+                "evaluation" => Is(r.Verdict, "invented_gap") || Is(r.Verdict, "invented_mention") || Is(r.Verdict, "wrong_claim"),
                 _ => !Is(r.Verdict, "matches_score") || Is(r.Verdict, "invented_gap") || Is(r.Verdict, "generic_advice")
                      || Is(r.Verdict, "other_gap") || Is(r.Verdict, "wrong_claim")
             };
@@ -265,12 +266,15 @@ public class LiveBatchRunner(ITestOutputHelper output)
 
         public static Task<JsonElement> Reaction(HttpClient http, string question, string answer, string reply) => Ask(http,
             "You check an interviewer's short reaction to a candidate's answer. " +
-            "Reply ONLY with JSON: {\"invented_gap\":true|false,\"wrong_claim\":true|false,\"reason\":\"one short sentence\"}. " +
+            "Reply ONLY with JSON: {\"invented_gap\":true|false,\"invented_mention\":true|false,\"wrong_claim\":true|false,\"reason\":\"one short sentence\"}. " +
             "wrong_claim: the reaction calls a statement of the candidate wrong or 'not quite so' although the statement is true, " +
             "only incomplete (a missing detail does not make a true statement wrong). " +
             "invented_gap: the reaction says something was not mentioned, is missing or was skipped, " +
             "but the candidate's answer does mention it, even in other words. " +
-            "A reaction that names nothing as missing, or names something the answer really lacks, is false.",
+            "A reaction that names nothing as missing, or names something the answer really lacks, is false. " +
+            "invented_mention: the reaction says the candidate mentioned, said, described or noted something " +
+            "('you mentioned X', 'ви згадали X', 'згадано X', 'ви зазначили X'), but the candidate's answer does not contain X, " +
+            "not even in other words. A reaction that credits the answer only with what it really says is false.",
             $"Question: {question}\nCandidate answer: {answer}\nReaction: {reply}");
 
         private static async Task<JsonElement> Ask(HttpClient http, string system, string user)
