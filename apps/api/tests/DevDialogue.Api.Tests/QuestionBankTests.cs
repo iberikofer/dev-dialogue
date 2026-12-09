@@ -94,6 +94,40 @@ public class QuestionBankTests
         Assert.All(fourth, q => Assert.Equal("junior", QuestionCatalog.Questions.Single(c => c.UkQuestion == q).Level));
     }
 
+    [Theory]
+    [InlineData("backend", "uk")]
+    [InlineData("backend", "en")]
+    [InlineData("devops", "uk")]
+    [InlineData("devops", "en")]
+    [InlineData("qa", "uk")]
+    [InlineData("qa", "en")]
+    [InlineData("pm", "uk")]
+    [InlineData("pm", "en")]
+    public async Task DirectionsWithTheOldQuestions_StillFillAFiveQuestionInterview(string direction, string language)
+    {
+        Assert.False(QuestionCatalog.Covers(direction));
+        using var host = new InterviewTestHost(technicalQuestions: 5);
+        var start = await host.Start(direction, "junior", language);
+        var reply = await host.Answer(start.InterviewId, language == "uk" ? "Привіт, я Олег, рік досвіду." : "Hi, I'm Oleh, one year of experience.");
+        var asked = new List<string>();
+        for (var i = 0; i < 5; i++)
+        {
+            var question = reply.Message.Split("\n\n").Last();
+            Assert.False(string.IsNullOrWhiteSpace(question));
+            asked.Add(question);
+            var answered = await host.Answer(start.InterviewId, language == "uk" ? "Я не знаю." : "I don't know.");
+            Assert.Equal(i + 1, answered.AnsweredQuestions);
+            if (i < 4)
+            {
+                reply = await host.Act(start.InterviewId, InterviewHarness.Actions.NextQuestion);
+            }
+        }
+
+        Assert.Equal(5, asked.Distinct().Count());
+        var report = await host.Complete(start.InterviewId);
+        Assert.Equal(5, report.Feedback.QuestionScores.Count);
+    }
+
     /// <summary>Runs one interview through all its questions and returns the questions asked.</summary>
     private static async Task<List<string>> RunInterview(InterviewTestHost host, string level, string language)
     {
