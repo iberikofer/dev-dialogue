@@ -27,6 +27,22 @@ AppPage {
         avatarHost.setViewport(pt.x, pt.y, avatarSlot.width, avatarSlot.height, true)
     }
 
+    // The microphone service reports a status code; the text follows the interface language.
+    function micStatus() {
+        switch (micService.statusCode) {
+        case "muted": return I18n.t("Мікрофон вимкнено", "Microphone muted")
+        case "unavailable": return I18n.t("Мікрофон недоступний", "Microphone unavailable")
+        case "blocked": return I18n.t("Мікрофон заблоковано в налаштуваннях конфіденційності Windows", "Microphone blocked in Windows Privacy Settings")
+        case "permission": return I18n.t("Потрібен дозвіл на мікрофон", "Microphone permission required")
+        case "listening": return I18n.t("Слухаю…", "Listening...")
+        case "too_short": return I18n.t("Запис закороткий", "Recording too short")
+        case "transcribing": return I18n.t("Розпізнаю мову…", "Transcribing…")
+        case "stt_error": return I18n.t("Помилка розпізнавання мови", "Speech recognition error")
+        case "no_speech": return I18n.t("Слів не чути", "No speech detected")
+        default: return micService.statusText
+        }
+    }
+
     function handleMicPress() {
         if (micService.transcribing || chatVM.isBusy || chatVM.isCompleting) {
             return
@@ -482,7 +498,7 @@ AppPage {
                                 : (micService.transcribing
                                     ? (chatVM.sessionLanguage === "uk" ? "Розпізнаю мову…" : qsTr("Transcribing…"))
                                     : (micService.statusText.length > 0
-                                        ? micService.statusText
+                                        ? page.micStatus()
                                         : (settingsVM.micMode === "toggle"
                                             ? (chatVM.sessionLanguage === "uk" ? "Впишіть відповідь або натисніть мікрофон (%1)…".arg(settingsVM.micTalkShortcut) : qsTr("Type answer or click mic (%1)…").arg(settingsVM.micTalkShortcut))
                                             : (chatVM.sessionLanguage === "uk" ? "Впишіть відповідь або затисніть мікрофон (%1)…".arg(settingsVM.micTalkShortcut) : qsTr("Type answer or hold mic (%1)…").arg(settingsVM.micTalkShortcut))))))
