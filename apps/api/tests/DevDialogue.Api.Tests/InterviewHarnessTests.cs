@@ -482,6 +482,14 @@ public class InterviewHarnessTests
     public void GapFormOf_FindsTheFormThatComesFirst(string reaction, string? marker)
         => Assert.Equal(marker, InterviewHarness.GapFormOf(reaction, Gaps)?.Marker);
 
+    [Theory]
+    [InlineData("Так. Пропущено функцію очищення, а без неї підписка лишиться.", true)]
+    [InlineData("Згоден. По суті тут додати нічого.", true)]
+    [InlineData("Значення у controlled компоненті керує React state.", false)]
+    [InlineData("Згоден. Ви згадали про масив залежностей.", false)]
+    public void NamesGap_TrueForAGapFormOrForNothingMissing(string reaction, bool expected)
+        => Assert.Equal(expected, InterviewHarness.NamesGap(reaction, Gaps, new InterviewHarness.GapForm("додати нічого", "По суті тут додати нічого.")));
+
     [Fact]
     public void PickGapForm_NeverRepeatsAFormWithinTheInterview_WhileOthersAreLeft()
     {

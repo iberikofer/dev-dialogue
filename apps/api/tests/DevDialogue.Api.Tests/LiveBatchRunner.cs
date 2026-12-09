@@ -226,6 +226,8 @@ public class LiveBatchRunner(ITestOutputHelper output)
         sb.AppendLine($"- names as missing what the answer has: {reactions.Count(r => Is(r.Verdict, "invented_gap"))}");
         sb.AppendLine($"- says the answer mentioned what it does not have: {reactions.Count(r => Is(r.Verdict, "invented_mention"))}");
         sb.AppendLine($"- calls a correct statement wrong: {reactions.Count(r => Is(r.Verdict, "wrong_claim"))}");
+        var strong = reactions.Where(r => r.Score >= 70).ToList();
+        sb.AppendLine($"- score 70+ and says nothing about what was missing: {strong.Count(r => !Is(r.Verdict, "names_gap"))} of {strong.Count}");
         var language = rows.Where(r => r.Label.StartsWith("language: ")).ToList();
         sb.AppendLine($"\n## Ukrainian language: {language.Count} replies\n");
         sb.AppendLine($"- grammar error: {language.Count(r => Is(r.Verdict, "grammar_error"))}");
@@ -238,7 +240,8 @@ public class LiveBatchRunner(ITestOutputHelper output)
             {
                 _ when r.Label.StartsWith("language: ") => Is(r.Verdict, "grammar_error") || Is(r.Verdict, "russian_word") || Is(r.Verdict, "officialese"),
                 "reference" => !Is(r.Verdict, "complete") || !Is(r.Verdict, "how") || !Is(r.Verdict, "when_each") || !Is(r.Verdict, "code_on_topic"),
-                "evaluation" => Is(r.Verdict, "invented_gap") || Is(r.Verdict, "invented_mention") || Is(r.Verdict, "wrong_claim"),
+                "evaluation" => Is(r.Verdict, "invented_gap") || Is(r.Verdict, "invented_mention") || Is(r.Verdict, "wrong_claim")
+                                || (r.Score >= 70 && !Is(r.Verdict, "names_gap")),
                 _ => !Is(r.Verdict, "matches_score") || Is(r.Verdict, "invented_gap") || Is(r.Verdict, "generic_advice")
                      || Is(r.Verdict, "other_gap") || Is(r.Verdict, "wrong_claim")
             };
@@ -278,7 +281,9 @@ public class LiveBatchRunner(ITestOutputHelper output)
 
         public static Task<JsonElement> Reaction(HttpClient http, string question, string answer, string reply) => Ask(http,
             "You check an interviewer's short reaction to a candidate's answer. " +
-            "Reply ONLY with JSON: {\"invented_gap\":true|false,\"invented_mention\":true|false,\"wrong_claim\":true|false,\"reason\":\"one short sentence\"}. " +
+            "Reply ONLY with JSON: {\"invented_gap\":true|false,\"invented_mention\":true|false,\"wrong_claim\":true|false,\"names_gap\":true|false,\"reason\":\"one short sentence\"}. " +
+            "names_gap: the reaction says what is missing from the answer or off in it, or says plainly that nothing is missing; " +
+            "false if it only states facts about the topic or retells the answer without saying what was missing. " +
             "wrong_claim: the reaction calls a statement of the candidate wrong or 'not quite so' although the statement is true, " +
             "only incomplete (a missing detail does not make a true statement wrong). " +
             "invented_gap: the reaction says something was not mentioned, is missing or was skipped, " +

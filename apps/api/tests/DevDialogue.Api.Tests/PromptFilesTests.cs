@@ -93,6 +93,11 @@ public class PromptFilesTests
 
         Assert.Equal(5, forms.Count);
         Assert.All(forms, f => Assert.Equal(f, InterviewHarness.GapFormOf(f.Text, forms)));
+
+        // «Nothing is missing» is one more such line; none of the gap forms may hide in it.
+        var nothing = Assert.Single(InterviewHarness.ParseGapForms(prompts.Text("reaction", $"{lang} nothing missing")));
+        Assert.True(InterviewHarness.NamesGap(nothing.Text, [], nothing));
+        Assert.Null(InterviewHarness.GapFormOf(nothing.Text, forms));
     }
 
     [Fact]

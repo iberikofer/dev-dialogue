@@ -187,6 +187,48 @@ public class InterviewFlowTests
     }
 
     [Fact]
+    public async Task ReactionToA70PlusAnswer_ThatOnlyRetellsAFact_IsAskedToNameTheGap()
+    {
+        using var host = new InterviewTestHost();
+        host.Ollama.EvaluationScore = 72;
+        host.Ollama.Reply = "Значення у controlled компоненті керує React state і оновлюється через onChange.";
+        host.Ollama.ReplyWhenAskedForGap = "Пропущено, як прочитати значення uncontrolled поля через ref, а без цього форму не відправити.";
+        var reply = await AnswerTheFirstQuestionWithItsReference(host);
+
+        Assert.True(reply.LastScore >= 70, $"score {reply.LastScore}");
+        Assert.Equal("Пропущено, як прочитати значення uncontrolled поля через ref, а без цього форму не відправити.", reply.Message);
+    }
+
+    [Theory]
+    [InlineData(72, "Бракує функції очищення: без неї підписка лишиться після розмонтування.")]
+    [InlineData(90, "Згоден. По суті тут додати нічого.")]
+    [InlineData(30, "Значення у controlled компоненті керує React state.")]
+    public async Task ReactionThatNamesTheGap_OrIsBelow70_IsNotAskedAgain(int score, string reaction)
+    {
+        using var host = new InterviewTestHost();
+        host.Ollama.EvaluationScore = score;
+        host.Ollama.EvaluationVerdict = score >= 80 ? "solid" : "partial";
+        host.Ollama.Reply = reaction;
+        host.Ollama.ReplyWhenAskedForGap = "Інша відповідь.";
+
+        var reply = await AnswerTheFirstQuestionWithItsReference(host);
+
+        Assert.Equal(score >= 70, reply.LastScore >= 70);
+        Assert.Equal(reaction, reply.Message);
+    }
+
+    /// <summary>
+    /// The score blends the fake model's marks with the answer's overlap with the reference, so the answer is the
+    /// reference itself: the overlap is full and the score follows the fake marks.
+    /// </summary>
+    private static async Task<SendMessageResponseDto> AnswerTheFirstQuestionWithItsReference(InterviewTestHost host)
+    {
+        var start = await host.Start();
+        var question = (await host.Answer(start.InterviewId, Intro)).Message.Split("\n\n").Last();
+        return await host.Answer(start.InterviewId, await host.ReferenceFor(question));
+    }
+
+    [Fact]
     public async Task ReactionThatCallsAWeakAnswerWrong_IsKept()
     {
         using var host = new InterviewTestHost();
@@ -371,7 +413,7 @@ public class InterviewFlowTests
         // The first reaction started with «Так, саме так.», so the second is told to start some other way.
         var system = host.Ollama.Requests.Last(r => r.System.Contains("Відреагуй як живий інтерв'юер")).System;
         Assert.DoesNotContain("«Так, саме так.»", system);
-        Assert.Matches("почни з короткого підтвердження «(Так|Вірно|Добре|Згоден)\\.»|не починай зі слова-підтвердження", system);
+        Assert.Matches("Почни з короткого підтвердження «(Так|Вірно|Добре|Згоден)\\.»|Не починай зі слова-підтвердження", system);
     }
 
     [Fact]
@@ -388,8 +430,8 @@ public class InterviewFlowTests
 
         var system = host.Ollama.Requests.Last(r => r.System.Contains("Відреагуй як живий інтерв'юер")).System;
         Assert.True(scored.LastScore < 80, $"score {scored.LastScore}");
-        Assert.Contains("не починай зі слова-підтвердження", system);
-        Assert.DoesNotContain("почни з короткого підтвердження", system);
+        Assert.Contains("Не починай зі слова-підтвердження", system);
+        Assert.DoesNotContain("Почни з короткого підтвердження", system);
     }
 
     [Fact]

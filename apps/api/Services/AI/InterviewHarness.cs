@@ -544,6 +544,14 @@ public static class InterviewHarness
             .FirstOrDefault();
 
     /// <summary>
+    /// True when a reaction says what was missing in one of the gap <paramref name="forms"/>,
+    /// or says plainly that nothing is (<paramref name="nothing"/>), instead of only retelling a fact.
+    /// </summary>
+    public static bool NamesGap(string reaction, IReadOnlyList<GapForm> forms, GapForm? nothing)
+        => GapFormOf(reaction, forms) != null
+           || (nothing != null && reaction.Contains(nothing.Marker, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
     /// How this reaction says what was missing: a form no earlier reaction in this interview used;
     /// once all are used, any but the last one used.
     /// </summary>

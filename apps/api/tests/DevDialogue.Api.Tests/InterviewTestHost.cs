@@ -32,6 +32,8 @@ public sealed class FakeOllamaHandler : HttpMessageHandler
     public string? ReplyWhenAskedNoReproach { get; set; }
     /// <summary>Reply to the second request after a reaction called a 60+ answer wrong; null means the same <see cref="Reply"/>.</summary>
     public string? ReplyWhenAskedNotWrong { get; set; }
+    /// <summary>Reply to the second request after a reaction to a 70+ answer named nothing missing; null means the same <see cref="Reply"/>.</summary>
+    public string? ReplyWhenAskedForGap { get; set; }
     /// <summary>Reply to the second request after a reply came back cut off or with mixed letters; null means the same <see cref="Reply"/>.</summary>
     public string? ReplyWhenAskedAgain { get; set; }
     /// <summary>The raw JSON of the first ordinary reply, for example cut off by a straight quote; null means a normal one.</summary>
@@ -91,6 +93,11 @@ public sealed class FakeOllamaHandler : HttpMessageHandler
                                                     || system.Contains("don't deny what is true in the answer", StringComparison.Ordinal)))
         {
             content = JsonSerializer.Serialize(new { reply = ReplyWhenAskedNotWrong, emotion = "thinking" });
+        }
+        else if (ReplyWhenAskedForGap != null && (system.Contains("Напиши заново і скажи, чого бракує", StringComparison.Ordinal)
+                                                  || system.Contains("Write it again and say what is missing", StringComparison.Ordinal)))
+        {
+            content = JsonSerializer.Serialize(new { reply = ReplyWhenAskedForGap, emotion = "thinking" });
         }
         else if (ReplyWhenAskedAgain != null && (system.Contains("Цитати бери тільки в лапки «»", StringComparison.Ordinal)
                                                  || system.Contains("змішано кирилицю й латиницю", StringComparison.Ordinal)))

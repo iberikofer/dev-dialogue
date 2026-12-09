@@ -848,9 +848,15 @@ public class OllamaAiService : IAiService
             ? _prompts.Text("reaction", $"{lang} opening none")
             : _prompts.Text("reaction", $"{lang} opening with", ("word", word));
         // A different way to say what was missing each time: the same form over and over sounds like a robot.
-        var gap = InterviewHarness.PickGapForm(
-            InterviewHarness.ParseGapForms(_prompts.Text("reaction", $"{lang} gaps")), earlierReactions ?? [], Random.Shared);
-        var systemPrompt = _prompts.Text("reaction", $"{lang} system", ("opening", opening), ("gap", gap.Text)) + Style(isUk);
+        var gapForms = InterviewHarness.ParseGapForms(_prompts.Text("reaction", $"{lang} gaps"));
+        var gap = InterviewHarness.PickGapForm(gapForms, earlierReactions ?? [], Random.Shared);
+        // A 70+ answer may have all that matters: then the reaction says so instead of inventing a gap.
+        // Below 70 it is not complete, so that way out is not offered.
+        var nothing = evaluation.TotalScore >= 70
+            ? InterviewHarness.ParseGapForms(_prompts.Text("reaction", $"{lang} nothing missing")).FirstOrDefault()
+            : null;
+        var complete = nothing == null ? string.Empty : _prompts.Text("reaction", $"{lang} complete", ("nothing", nothing.Text));
+        var systemPrompt = _prompts.Text("reaction", $"{lang} system", ("opening", opening), ("gap", gap.Text), ("complete", complete)) + Style(isUk);
 
         if (adaptive)
         {
@@ -887,6 +893,20 @@ public class OllamaAiService : IAiService
             var stricter = systemPrompt + "\n" + _prompts.Text("corrections", $"{lang} not wrong", ("words", string.Join(", ", wrongClaim.Distinct())));
             var (second, _) = await GenerateReplyAsync(stricter, userPrompt, isUk, cancellationToken, numPredict: 250, temperature: 0.3);
             if (!string.IsNullOrWhiteSpace(second) && InterviewHarness.FindQuestion(second).Count == 0)
+            {
+                reply = second;
+            }
+        }
+
+        // A reaction to a 70+ answer that only retells a fact («Значення керує React state…») tells the candidate nothing:
+        // it must say what was missing, or that nothing was. Asked once more; the second reply is kept only if it does.
+        if (nothing != null && !string.IsNullOrWhiteSpace(reply) && !InterviewHarness.NamesGap(reply, gapForms, nothing))
+        {
+            DebugTraceLog.Add("AI Reaction", $"a {evaluation.TotalScore} answer, no gap named -> asking the model again");
+            var stricter = systemPrompt + "\n" + _prompts.Text("corrections", $"{lang} name gap", ("gap", gap.Text), ("nothing", nothing.Text));
+            var (second, _) = await GenerateReplyAsync(stricter, userPrompt, isUk, cancellationToken, numPredict: 250, temperature: 0.3);
+            if (!string.IsNullOrWhiteSpace(second) && InterviewHarness.FindQuestion(second).Count == 0
+                && InterviewHarness.NamesGap(second, gapForms, nothing))
             {
                 reply = second;
             }

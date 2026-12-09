@@ -10,6 +10,9 @@
   Якщо й друга спроба з докором, код бере свій шаблон.
 - «not wrong» — реакція на відповідь з балом 60+ назвала її хибною («це не так», «не зовсім так»), хоча
   твердження кандидата вірне, просто неповне; {words} — знайдені слова. Друга спроба лишається як є.
+- «name gap» — реакція на відповідь з балом 70+ тільки переказала факт: не сказала ні однією з форм «gaps»
+  з reaction.md, чого бракує, ні «nothing missing», що все є; {gap} і {nothing} — ці самі форма й фраза.
+  Друга спроба береться, тільки якщо в ній це є, інакше лишається перша.
 - «mixed script» — у слові змішано кирилицю й латиницю («Hук»), і код не зміг це виправити сам; {words} — ці слова.
   Якщо й друга спроба така, лишається перша.
 - «code block» — довга репліка (еталон, розбір) вписала код у речення, а не окремим блоком. Якщо й друга спроба така,
@@ -45,6 +48,14 @@ In the previous attempt you reproached the candidate ({words}). Don't: write it 
 ## en not wrong
 
 In the previous attempt you called wrong what the candidate said correctly ({words}). Incomplete is not wrong. Write it again: don't deny what is true in the answer, state as a fact what exactly is missing.
+
+## uk name gap
+
+У попередній спробі ти лише переказав факт, а не сказав, чого бракує у відповіді. Напиши заново і скажи, чого бракує: одну найважливішу думку, якої справді немає у відповіді, за формою «{gap}» Якщо у відповіді є все головне, скажи «{nothing}»
+
+## en name gap
+
+In the previous attempt you only retold a fact and didn't say what the answer lacks. Write it again and say what is missing: the one most important point that really is not in the answer, in the form "{gap}" If the answer has everything important, say "{nothing}"
 
 ## uk mixed script
 
