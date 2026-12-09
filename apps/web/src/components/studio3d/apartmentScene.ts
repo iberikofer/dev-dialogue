@@ -3659,14 +3659,16 @@ export function mountApartmentStudio(
   const candleGlassMat = new THREE.MeshPhysicalMaterial({
     color: 0xc26e24,
     transparent: true,
-    opacity: 0.58,
+    opacity: 0.48,
     roughness: 0.15,
     clearcoat: 1.0,
     clearcoatRoughness: 0.1,
     side: THREE.DoubleSide,
+    depthWrite: false,
   });
   const candleGlass = new THREE.Mesh(createFlutedGlassGeometry(0.036, 0.032, 0.072, 20, 80, 8), candleGlassMat);
   candleGlass.position.y = 0.036;
+  candleGlass.renderOrder = 3;
   candleGroup.add(candleGlass);
   const candleBaseGlass = new THREE.Mesh(new THREE.CylinderGeometry(0.0315, 0.031, 0.007, 28), candleGlassMat);
   candleBaseGlass.position.y = 0.0035;
@@ -3684,16 +3686,14 @@ export function mountApartmentStudio(
     new THREE.Vector2(0.014, 0.0385),
     new THREE.Vector2(0.0, 0.0378),
   ];
-  const candleWax = new THREE.Mesh(
-    new THREE.LatheGeometry(waxPts, 28),
-    new THREE.MeshPhysicalMaterial({
-      color: 0xe6d2b5,
-      emissive: 0xc96b20,
-      emissiveIntensity: 0.14,
-      roughness: 0.52,
-      clearcoat: 0.18,
-    })
-  );
+  const candleWaxMat = new THREE.MeshPhysicalMaterial({
+    color: 0xe6d2b5,
+    emissive: 0xff7b1c,
+    emissiveIntensity: 0.45,
+    roughness: 0.52,
+    clearcoat: 0.18,
+  });
+  const candleWax = new THREE.Mesh(new THREE.LatheGeometry(waxPts, 28), candleWaxMat);
   candleGroup.add(candleWax);
 
   const wickCurve = new THREE.CatmullRomCurve3([
@@ -3707,24 +3707,41 @@ export function mountApartmentStudio(
       new THREE.MeshStandardMaterial({ color: 0x161210, roughness: 0.96 })
     )
   );
-  const candleFlame = new THREE.Mesh(
-    new THREE.ConeGeometry(0.0044, 0.015, 12),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(1.48, 0.96, 0.38) })
+  const candleFlame = new THREE.Group();
+  candleFlame.position.set(0.0014, 0.047, 0.0006);
+  const candleFlameCore = new THREE.Mesh(
+    new THREE.SphereGeometry(0.0036, 12, 12),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 2.2, 0.95) })
   );
-  candleFlame.position.set(0.0014, 0.0505, 0.0006);
-  candleGroup.add(candleFlame);
-  const candleHalo = new THREE.Sprite(
-    new THREE.SpriteMaterial({
-      map: softParticleTex,
-      color: 0xffa642,
+  candleFlameCore.scale.set(0.75, 2.1, 0.75);
+  candleFlameCore.position.y = 0.0065;
+  const candleFlameOuter = new THREE.Mesh(
+    new THREE.SphereGeometry(0.0058, 12, 12),
+    new THREE.MeshBasicMaterial({
+      color: new THREE.Color(2.2, 0.85, 0.16),
       transparent: true,
-      opacity: 0.15,
+      opacity: 0.75,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     })
   );
-  candleHalo.position.y = 0.055;
-  candleHalo.scale.set(0.06, 0.06, 1);
+  candleFlameOuter.scale.set(0.82, 2.25, 0.82);
+  candleFlameOuter.position.y = 0.0075;
+  candleFlame.add(candleFlameCore, candleFlameOuter);
+  candleFlame.renderOrder = 2;
+  candleGroup.add(candleFlame);
+  const candleHaloMat = new THREE.SpriteMaterial({
+    map: softParticleTex,
+    color: 0xff9429,
+    transparent: true,
+    opacity: 0.78,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const candleHalo = new THREE.Sprite(candleHaloMat);
+  candleHalo.position.set(0.0014, 0.056, 0.0006);
+  candleHalo.scale.set(0.11, 0.11, 1);
+  candleHalo.renderOrder = 4;
   candleGroup.add(candleHalo);
   addContactShadow(candleGroup, 0.1, 0.1, 0, 0.001, 0, 0.42);
 
@@ -3756,20 +3773,27 @@ export function mountApartmentStudio(
       emissive: 0xffb35c,
       emissiveIntensity: 0.78,
       roughness: 0.86,
+      transparent: true,
+      opacity: 0.9,
       side: THREE.DoubleSide,
     })
   );
   flShade.position.set(0.36, 1.66, -0.32);
   floorLamp.add(flShade);
 
+  const flSocket = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.028, 0.048, 16), matBrass);
+  flSocket.position.set(0.36, 1.66, -0.32);
+  floorLamp.add(flSocket);
+
   const flBulbMat = new THREE.MeshStandardMaterial({
-    color: 0xfff4d6,
-    emissive: 0xffcf78,
+    color: 0xfff7e0,
+    emissive: 0xffd27a,
     emissiveIntensity: 0.05,
-    roughness: 0.2,
+    roughness: 0.16,
   });
-  const flBulb = new THREE.Mesh(new THREE.SphereGeometry(0.052, 16, 14), flBulbMat);
-  flBulb.position.set(0.36, 1.66, -0.32);
+  const flBulb = new THREE.Mesh(new THREE.SphereGeometry(0.056, 18, 16), flBulbMat);
+  flBulb.scale.set(1, 1.18, 1);
+  flBulb.position.set(0.36, 1.58, -0.32);
   floorLamp.add(flBulb);
 
   const flInnerHalo = new THREE.Sprite(
@@ -3782,8 +3806,8 @@ export function mountApartmentStudio(
       depthWrite: false,
     })
   );
-  flInnerHalo.position.set(0.36, 1.66, -0.32);
-  flInnerHalo.scale.setScalar(0.32);
+  flInnerHalo.position.set(0.36, 1.58, -0.32);
+  flInnerHalo.scale.setScalar(0.48);
   floorLamp.add(flInnerHalo);
   // Brass drop rod & 3-spoke harp joining arched stem cleanly to linen shade
   const flDrop = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.14, 10), matBrass);
@@ -3975,8 +3999,9 @@ export function mountApartmentStudio(
   deskSpot.target.position.set(0.24, 0.75, -1.52);
   deskSpot.castShadow = true;
   deskSpot.shadow.mapSize.set(shadowHeroSize, shadowHeroSize);
+  deskSpot.shadow.camera.near = 0.08;
   deskSpot.shadow.focus = 0.78;
-  deskSpot.shadow.bias = -0.00015;
+  deskSpot.shadow.bias = -0.00025;
   deskSpot.shadow.normalBias = 0.008;
   deskSpot.shadow.radius = 2.6;
   deskSpot.shadow.intensity = 0.82;
@@ -3990,8 +4015,9 @@ export function mountApartmentStudio(
   credenzaSpot.target.position.set(1.72, 0.78, -2.06);
   credenzaSpot.castShadow = true;
   credenzaSpot.shadow.mapSize.set(shadowHeroSize, shadowHeroSize);
+  credenzaSpot.shadow.camera.near = 0.08;
   credenzaSpot.shadow.focus = 0.76;
-  credenzaSpot.shadow.bias = -0.00015;
+  credenzaSpot.shadow.bias = -0.00025;
   credenzaSpot.shadow.normalBias = 0.007;
   credenzaSpot.shadow.radius = 2.6;
   credenzaSpot.shadow.intensity = 0.8;
@@ -4000,14 +4026,14 @@ export function mountApartmentStudio(
   scene.add(credenzaSpot, credenzaSpot.target);
 
   // Soft unshadowed 360° smoked-glass dome glow onto VNTU framed prints & credenza right
-  const credenzaFill = new THREE.PointLight(0xffa94d, 0.72, 2.8, 2);
-  credenzaFill.position.set(2.4, 1.04, -2.14);
+  const credenzaFill = new THREE.PointLight(0xffa94d, 0.72, 1.45, 2);
+  credenzaFill.position.set(2.4, 1.12, -2.14);
   scene.add(credenzaFill);
 
   // Warm Arched Floor Lamp: Baked-Shadow SpotLight (FAQ open notebook, pen, glasses & armchair)
-  const loungeLamp = new THREE.SpotLight(0xffb662, 7.5, 5.2, Math.PI / 2.3, 0.88, 1.6);
-  const loungeShadeGlow = new THREE.PointLight(0xffc978, 0, 3.2, 1.8);
-  loungeShadeGlow.position.set(-2.52, 1.66, 1.6);
+  const loungeLamp = new THREE.SpotLight(0xffb662, 12.0, 6.5, Math.PI / 2.2, 0.88, 1.3);
+  const loungeShadeGlow = new THREE.PointLight(0xffc978, 0, 5.5, 1.25);
+  loungeShadeGlow.position.set(-2.52, 1.58, 1.6);
   loungeShadeGlow.castShadow = false;
   scene.add(loungeShadeGlow);
 
@@ -4860,16 +4886,16 @@ export function mountApartmentStudio(
     domeFilament.visible = fullMode || isAuthors;
     domeDiffuser.visible = false;
 
-    loungeLamp.intensity = THREE.MathUtils.lerp(loungeLamp.intensity, fullMode || isFaq ? 7.5 : 0, lightDamp);
-    loungeShadeGlow.intensity = THREE.MathUtils.lerp(loungeShadeGlow.intensity, fullMode || isFaq ? 4.8 : 0, lightDamp);
-    flBulbMat.emissiveIntensity = THREE.MathUtils.lerp(flBulbMat.emissiveIntensity, fullMode || isFaq ? 3.5 : 0.05, lightDamp);
+    loungeLamp.intensity = THREE.MathUtils.lerp(loungeLamp.intensity, fullMode || isFaq ? 12.0 : 0, lightDamp);
+    loungeShadeGlow.intensity = THREE.MathUtils.lerp(loungeShadeGlow.intensity, fullMode || isFaq ? 9.5 : 0, lightDamp);
+    flBulbMat.emissiveIntensity = THREE.MathUtils.lerp(flBulbMat.emissiveIntensity, fullMode || isFaq ? 6.5 : 0.05, lightDamp);
     (flInnerHalo.material as THREE.SpriteMaterial).opacity = THREE.MathUtils.lerp(
       (flInnerHalo.material as THREE.SpriteMaterial).opacity,
-      fullMode || isFaq ? 0.65 : 0,
+      fullMode || isFaq ? 0.85 : 0,
       lightDamp
     );
     const flShadeMat = flShade.material as THREE.MeshPhysicalMaterial;
-    flShadeMat.emissiveIntensity = THREE.MathUtils.lerp(flShadeMat.emissiveIntensity, fullMode || isFaq ? 1.55 : 0.03, lightDamp);
+    flShadeMat.emissiveIntensity = THREE.MathUtils.lerp(flShadeMat.emissiveIntensity, fullMode || isFaq ? 1.85 : 0.03, lightDamp);
 
     const authorsLit = fullMode || isTeam;
     for (let i = 0; i < authorPicLights.length; i++) {
@@ -5100,9 +5126,13 @@ export function mountApartmentStudio(
       const flicker =
         1 + Math.sin(elapsed * 7.3) * 0.06 + Math.sin(elapsed * 13.7) * 0.04;
       const candleOn = fullMode || isFaq;
-      candleLight.intensity = THREE.MathUtils.lerp(candleLight.intensity, candleOn ? 1.15 * flicker : 0, lightDamp);
+      candleLight.intensity = THREE.MathUtils.lerp(candleLight.intensity, candleOn ? 1.55 * flicker : 0, lightDamp);
       candleFlame.visible = candleOn || candleLight.intensity > 0.04;
-      candleHalo.scale.setScalar(candleOn ? 0.15 * flicker : 0.001);
+      candleFlame.scale.set(1, 0.94 + (flicker - 1) * 1.4, 1);
+      candleFlame.rotation.z = Math.sin(elapsed * 5.2) * 0.05;
+      candleWaxMat.emissiveIntensity = THREE.MathUtils.lerp(candleWaxMat.emissiveIntensity, candleOn ? 0.55 * flicker : 0.02, lightDamp);
+      candleHaloMat.opacity = THREE.MathUtils.lerp(candleHaloMat.opacity, candleOn ? 0.78 * flicker : 0, lightDamp);
+      candleHalo.scale.setScalar(candleOn ? 0.14 * flicker : 0.001);
     }
 
     // Project 4 interactive anchor positions to screen space for the SVG ring + cursor guide lines
