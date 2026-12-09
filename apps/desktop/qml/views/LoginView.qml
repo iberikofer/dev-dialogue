@@ -16,7 +16,37 @@ Item {
     property string localError
     property string successMessage
     readonly property bool signUp: mode === "signup"
-    readonly property string errorText: localError !== "" ? localError : authVM.errorMessage
+    readonly property string rawErrorText: localError !== "" ? localError : authVM.errorMessage
+    readonly property string errorText: localizeError(rawErrorText)
+    readonly property string resolvedSuccessText: {
+        if (successMessage !== "") return successMessage
+        if (authVM.successMessage.startsWith("CONFIRM_EMAIL:")) {
+            const addr = authVM.successMessage.slice(14)
+            return I18n.t(
+                "Реєстрація успішна! Перевірте пошту " + addr + " і підтвердіть адресу перед входом.",
+                "Registration successful! Check " + addr + " and confirm your email before signing in."
+            )
+        }
+        return authVM.successMessage
+    }
+
+    function localizeError(raw) {
+        if (!raw || raw === "") return ""
+        const lower = raw.toLowerCase()
+        if (raw === "AUTH_NOT_CONFIGURED")
+            return I18n.t("Хмарна автентифікація не налаштована (відсутній ключ Supabase).", "Cloud authentication is not configured (missing Supabase anon key).")
+        if (lower.includes("invalid login credentials") || lower.includes("invalid_grant"))
+            return I18n.t("Неправильна електронна пошта або пароль.", "Invalid email or password.")
+        if (lower.includes("already registered") || lower.includes("user already exists"))
+            return I18n.t("Користувач із такою поштою вже зареєстрований.", "An account with this email is already registered.")
+        if (lower.includes("email not confirmed"))
+            return I18n.t("Підтвердіть електронну пошту за посиланням у листі перед входом.", "Please confirm your email address before signing in.")
+        if (lower.includes("timeout") || lower.includes("timed out") || apiClient.isWakingUp)
+            return I18n.t("Сервер прокидається або відповідає занадто довго. Спробуйте ще раз за кілька секунд.", "Server is waking up or timed out. Please try again in a few seconds.")
+        if (lower.includes("host") || lower.includes("network") || lower.includes("connection") || lower.includes("refused"))
+            return I18n.t("Немає з'єднання із сервером. Перевірте мережу або увійдіть в офлайн-режим.", "No network connection to server. Check your connection or work offline.")
+        return raw
+    }
 
     function resetMessages() {
         localError = ""
@@ -31,25 +61,25 @@ Item {
         const email = emailField.text.trim()
         const password = passwordField.text
         if (email === "" || password === "") {
-            localError = qsTr("Enter your email and password.")
+            localError = I18n.t("Введіть електронну пошту та пароль.", "Enter your email and password.")
             return
         }
         if (!validators.isValidEmail(email)) {
-            localError = qsTr("Please enter a valid email address.")
+            localError = I18n.t("Введіть коректну електронну пошту.", "Please enter a valid email address.")
             return
         }
         if (signUp) {
             const nickname = nicknameField.text.trim()
             if (!validators.isValidNickname(nickname)) {
-                localError = qsTr("Nickname must be at least 3 characters: English letters, digits or underscores.")
+                localError = I18n.t("Нікнейм: 3–20 символів (латиниця, цифри, _ або -).", "Nickname must be 3–20 characters: English letters, digits, _ or -.")
                 return
             }
             if (!validators.isValidPassword(password)) {
-                localError = qsTr("Password must be 8 to 72 characters and contain letters and digits.")
+                localError = I18n.t("Пароль має містити 8–72 символи, літери та цифри.", "Password must be 8 to 72 characters and contain letters and digits.")
                 return
             }
             if (password !== confirmField.text) {
-                localError = qsTr("Passwords do not match.")
+                localError = I18n.t("Паролі не збігаються.", "Passwords do not match.")
                 return
             }
             authVM.registerUser(email, password, nickname)
@@ -130,7 +160,7 @@ Item {
                 Layout.topMargin: 8
                 Layout.fillWidth: true
                 horizontalAlignment: Text.AlignHCenter
-                text: qsTr("Technical interview practice with an AI interviewer")
+                text: I18n.t("Симулятор технічної співбесіди з ШІ-інтерв'юером", "Technical interview practice with an AI interviewer")
                 color: Theme.zinc400
                 wrapMode: Text.WordWrap
             }
@@ -154,15 +184,16 @@ Item {
 
                     AppText {
                         Layout.fillWidth: true
-                        text: view.signUp ? qsTr("Create an account") : qsTr("Welcome back")
+                        text: view.signUp ? I18n.t("Створення акаунта", "Create an account")
+                                          : I18n.t("З поверненням", "Welcome back")
                         font.pixelSize: Typography.xl
                         font.weight: Typography.bold
                     }
                     AppText {
                         Layout.topMargin: 6
                         Layout.fillWidth: true
-                        text: view.signUp ? qsTr("Your scores and history are kept with your account.")
-                                          : qsTr("Continue where you left off.")
+                        text: view.signUp ? I18n.t("Ваші результати й історія зберігаються у хмарному акаунті.", "Your scores and history are kept with your account.")
+                                          : I18n.t("Увійдіть, щоб продовжити з місця зупинки.", "Continue where you left off.")
                         color: Theme.zinc400
                         wrapMode: Text.WordWrap
                     }
@@ -171,8 +202,8 @@ Item {
                         Layout.topMargin: 20
                         Layout.fillWidth: true
                         model: [
-                            { value: "signin", label: qsTr("Sign in") },
-                            { value: "signup", label: qsTr("Sign up") }
+                            { value: "signin", label: I18n.t("Вхід", "Sign in") },
+                            { value: "signup", label: I18n.t("Реєстрація", "Sign up") }
                         ]
                         currentValue: view.mode
                         onActivated: (value) => view.switchMode(value)
@@ -185,11 +216,11 @@ Item {
                         text: view.errorText
                     }
                     AlertBox {
-                        visible: view.successMessage !== ""
+                        visible: view.resolvedSuccessText !== ""
                         Layout.topMargin: 20
                         Layout.fillWidth: true
                         tone: "success"
-                        text: view.successMessage
+                        text: view.resolvedSuccessText
                     }
 
                     component FieldLabel: AppText {
@@ -201,17 +232,17 @@ Item {
                         font.weight: Typography.medium
                     }
 
-                    FieldLabel { visible: view.signUp; text: qsTr("Nickname") }
+                    FieldLabel { visible: view.signUp; text: I18n.t("Ім'я", "Display name") }
                     DarkTextField {
                         id: nicknameField
                         visible: view.signUp
                         Layout.fillWidth: true
                         leadingIcon: "user"
-                        placeholderText: qsTr("3+ English letters or digits")
+                        placeholderText: I18n.t("3–20 символів: латиниця, цифри, _ або -", "3–20 characters: English letters, digits, _ or -")
                         onAccepted: emailField.forceActiveFocus()
                     }
 
-                    FieldLabel { text: qsTr("Email") }
+                    FieldLabel { text: I18n.t("Електронна пошта", "Email") }
                     DarkTextField {
                         id: emailField
                         Layout.fillWidth: true
@@ -221,17 +252,17 @@ Item {
                         onAccepted: passwordField.forceActiveFocus()
                     }
 
-                    FieldLabel { text: qsTr("Password") }
+                    FieldLabel { text: I18n.t("Пароль", "Password") }
                     DarkTextField {
                         id: passwordField
                         Layout.fillWidth: true
                         leadingIcon: "lock"
                         password: true
-                        placeholderText: view.signUp ? qsTr("8–72 characters, letters and digits") : ""
+                        placeholderText: view.signUp ? I18n.t("8–72 символи, літери та цифри", "8–72 characters, letters and digits") : ""
                         onAccepted: view.signUp ? confirmField.forceActiveFocus() : view.submit()
                     }
 
-                    FieldLabel { visible: view.signUp; text: qsTr("Confirm password") }
+                    FieldLabel { visible: view.signUp; text: I18n.t("Підтвердження пароля", "Confirm password") }
                     DarkTextField {
                         id: confirmField
                         visible: view.signUp
@@ -241,10 +272,27 @@ Item {
                         onAccepted: view.submit()
                     }
 
-                    TactileButton {
-                        Layout.topMargin: 24
+                    RowLayout {
                         Layout.fillWidth: true
-                        text: view.signUp ? qsTr("Create account") : qsTr("Sign in")
+                        Layout.topMargin: 16
+                        spacing: 10
+                        AppText {
+                            Layout.fillWidth: true
+                            text: I18n.t("Запам'ятати мене на цьому пристрої", "Remember me on this device")
+                            color: Theme.zinc300
+                            font.pixelSize: Typography.xs
+                        }
+                        ToggleSwitch {
+                            checked: authVM.rememberMe
+                            onToggled: authVM.rememberMe = !authVM.rememberMe
+                        }
+                    }
+
+                    TactileButton {
+                        Layout.topMargin: 20
+                        Layout.fillWidth: true
+                        text: view.signUp ? I18n.t("Зареєструватися", "Create account")
+                                          : I18n.t("Увійти", "Sign in")
                         implicitHeight: 44
                         busy: authVM.isBusy
                         enabled: !authVM.isBusy
@@ -253,16 +301,34 @@ Item {
                 }
             }
 
-            // ----------------------------------------------- Demo access
+            // ----------------------------------------------- Offline mode
+            TactileButton {
+                Layout.topMargin: 16
+                Layout.alignment: Qt.AlignHCenter
+                variant: "ghost"
+                iconLeft: "user"
+                iconSize: 14
+                text: I18n.t("Працювати офлайн (без хмарної синхронізації)", "Work offline (without cloud sync)")
+                fontSize: Typography.xs
+                implicitHeight: 34
+                onClicked: {
+                    view.resetMessages()
+                    authVM.enterOfflineMode()
+                }
+            }
+
+            // ----------------------------------------------- Demo access (Debug only)
             AppText {
-                Layout.topMargin: 24
+                visible: authVM.demoAccessEnabled
+                Layout.topMargin: 14
                 Layout.fillWidth: true
                 horizontalAlignment: Text.AlignHCenter
-                text: qsTr("No account? Try the app with demo data:")
+                text: I18n.t("Режим розробки (демо):", "Development demo access:")
                 color: Theme.textMuted
                 font.pixelSize: Typography.xs
             }
             RowLayout {
+                visible: authVM.demoAccessEnabled
                 Layout.topMargin: 10
                 Layout.fillWidth: true
                 spacing: 10

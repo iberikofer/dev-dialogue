@@ -11,7 +11,21 @@ AuthViewModel::AuthViewModel(std::shared_ptr<services::AuthService> authService,
 
     if (m_authService) {
         connect(m_authService.get(), &services::AuthService::userChanged,
-                this, &AuthViewModel::authStateChanged);
+                this, [this]() {
+                    if (m_authService->isAuthenticated()) {
+                        m_isOfflineGuest = false;
+                        setLoginModalOpen(false);
+                    }
+                    emit authStateChanged();
+                });
+
+        connect(m_authService.get(), &services::AuthService::sessionRestoreCompleted,
+                this, [this](bool restored) {
+                    if (!restored && authEnabled() && !m_isOfflineGuest) {
+                        setLoginModalOpen(true);
+                    }
+                    emit authStateChanged();
+                });
 
         connect(m_authService.get(), &services::AuthService::authErrorOccurred,
                 this, [this](const QString& err) {
@@ -21,14 +35,18 @@ AuthViewModel::AuthViewModel(std::shared_ptr<services::AuthService> authService,
 
         connect(m_authService.get(), &services::AuthService::emailConfirmationRequired,
                 this, [this](const QString& email) {
-                    m_errorMessage = QString("Please check %1 to confirm your email address.").arg(email);
-                    emit errorOccurred(m_errorMessage);
+                    m_successMessage = QStringLiteral("CONFIRM_EMAIL:%1").arg(email);
+                    emit successMessageChanged();
                 });
     }
 }
 
 bool AuthViewModel::isAuthenticated() const {
     return m_authService && m_authService->isAuthenticated();
+}
+
+bool AuthViewModel::requiresAuth() const {
+    return authEnabled() && !isAuthenticated() && !m_isOfflineGuest;
 }
 
 bool AuthViewModel::isAdmin() const {
@@ -66,6 +84,36 @@ QString AuthViewModel::userFullName() const {
     return QString();
 }
 
+QString AuthViewModel::userNickname() const {
+    if (m_authService) {
+        auto user = m_authService->currentUser();
+        if (user.has_value() && user->nickname.has_value()) {
+            return QString::fromStdString(user->nickname.value());
+        }
+    }
+    return QString();
+}
+
+bool AuthViewModel::leaderboardOptIn() const {
+    if (m_authService) {
+        auto user = m_authService->currentUser();
+        if (user.has_value()) {
+            return user->leaderboardOptIn;
+        }
+    }
+    return false;
+}
+
+void AuthViewModel::setRememberMe(bool remember) {
+    if (m_rememberMe != remember) {
+        m_rememberMe = remember;
+        if (m_authService) {
+            m_authService->setRememberMe(remember);
+        }
+        emit rememberMeChanged();
+    }
+}
+
 void AuthViewModel::setLoginModalOpen(bool open) {
     if (open && !authEnabled()) {
         open = false;
@@ -92,6 +140,14 @@ bool AuthViewModel::googleAuthEnabled() const {
     return onlineMode();
 }
 
+bool AuthViewModel::demoAccessEnabled() const {
+#ifdef NDEBUG
+    return false;
+#else
+    return true;
+#endif
+}
+
 void AuthViewModel::applyOnlineMode(bool enabled) {
     if (!m_config) {
         return;
@@ -104,6 +160,7 @@ void AuthViewModel::applyOnlineMode(bool enabled) {
         setLoginModalOpen(false);
     }
     emit featureFlagsChanged();
+    emit authStateChanged();
 }
 
 void AuthViewModel::applyFeatureFlags(bool auth, bool registration, bool googleAuth) {
@@ -117,13 +174,20 @@ void AuthViewModel::loginWithEmail(const QString& email, const QString& password
     emit busyStateChanged();
     m_errorMessage.clear();
     emit errorOccurred(m_errorMessage);
+    if (!m_successMessage.isEmpty()) {
+        m_successMessage.clear();
+        emit successMessageChanged();
+    }
 
+    m_authService->setRememberMe(m_rememberMe);
     m_authService->loginWithEmail(email, password, [this](bool success, const QString& error) {
         m_isBusy = false;
         emit busyStateChanged();
 
         if (success) {
+            m_isOfflineGuest = false;
             setLoginModalOpen(false);
+            emit authStateChanged();
         } else {
             m_errorMessage = error;
             emit errorOccurred(m_errorMessage);
@@ -138,16 +202,24 @@ void AuthViewModel::registerUser(const QString& email, const QString& password, 
     emit busyStateChanged();
     m_errorMessage.clear();
     emit errorOccurred(m_errorMessage);
+    if (!m_successMessage.isEmpty()) {
+        m_successMessage.clear();
+        emit successMessageChanged();
+    }
 
-    m_authService->registerUser(email, password, fullName, [this](bool success, bool confirmationRequired, const QString& error) {
+    m_authService->setRememberMe(m_rememberMe);
+    m_authService->registerUser(email, password, fullName, [this, email](bool success, bool confirmationRequired, const QString& error) {
         m_isBusy = false;
         emit busyStateChanged();
 
         if (success) {
-            setLoginModalOpen(false);
             if (confirmationRequired) {
-                m_errorMessage = "Registration successful! Please confirm your email before logging in.";
-                emit errorOccurred(m_errorMessage);
+                m_successMessage = QStringLiteral("CONFIRM_EMAIL:%1").arg(email);
+                emit successMessageChanged();
+            } else {
+                m_isOfflineGuest = false;
+                setLoginModalOpen(false);
+                emit authStateChanged();
             }
         } else {
             m_errorMessage = error;
@@ -156,9 +228,36 @@ void AuthViewModel::registerUser(const QString& email, const QString& password, 
     });
 }
 
-void AuthViewModel::mockLogin(const QString& roleStr) {
-    if (!m_authService) return;
+void AuthViewModel::enterOfflineMode() {
+    m_isOfflineGuest = true;
+    m_errorMessage.clear();
+    emit errorOccurred(m_errorMessage);
+    if (!m_successMessage.isEmpty()) {
+        m_successMessage.clear();
+        emit successMessageChanged();
+    }
+    setLoginModalOpen(false);
+    emit authStateChanged();
+}
 
+void AuthViewModel::saveCloudProfile(const QString& nickname, bool leaderboardOptIn) {
+    if (!m_authService || !isAuthenticated()) {
+        return;
+    }
+    m_isProfileSaving = true;
+    emit profileBusyChanged();
+
+    m_authService->updateCloudProfile(nickname, leaderboardOptIn, [this](bool success, const QString& error) {
+        m_isProfileSaving = false;
+        emit profileBusyChanged();
+        emit cloudProfileSaved(success, error);
+    });
+}
+
+void AuthViewModel::mockLogin(const QString& roleStr) {
+    if (!m_authService || !demoAccessEnabled()) return;
+
+    m_isOfflineGuest = false;
     models::UserRole role = (roleStr.toLower() == "admin") ? models::UserRole::Admin : models::UserRole::User;
     m_authService->mockLogin(role);
     setLoginModalOpen(false);
@@ -169,9 +268,14 @@ void AuthViewModel::toggleAdminView() {
 }
 
 void AuthViewModel::logout() {
+    m_isOfflineGuest = false;
     if (m_authService) {
         m_authService->logout();
     }
+    if (authEnabled()) {
+        setLoginModalOpen(true);
+    }
+    emit authStateChanged();
 }
 
 } // namespace devdialogue::viewmodels

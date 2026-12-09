@@ -13,7 +13,7 @@ class FormValidator : public QObject {
 public:
     explicit FormValidator(QObject* parent = nullptr);
 
-    // At least 3 characters; English letters, digits and underscores only.
+    // 3 to 20 characters; English letters, digits, underscores and hyphens only.
     Q_INVOKABLE static bool isValidNickname(const QString& text);
 
     // 8 to 72 characters with at least one letter and one digit.

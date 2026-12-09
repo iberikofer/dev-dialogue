@@ -80,6 +80,11 @@ public:
     const QSet<QString>& completedInterviewDirections() const { return m_completedInterviewDirections; }
     void recordCompletedInterview(const QString& direction, int score);
 
+    // Local 5-question blitz quiz best record (never sent to server leaderboard)
+    int blitzBestScore() const { return m_blitzBestScore; }
+    int blitzBestTimeSeconds() const { return m_blitzBestTimeSeconds; }
+    void updateBlitzRecord(int score, int elapsedSeconds);
+
 signals:
     void profileChanged();
     void storeChanged();
@@ -104,6 +109,8 @@ private:
     int m_completedInterviewsCount{0};
     int m_bestInterviewScore{0};
     QSet<QString> m_completedInterviewDirections;
+    int m_blitzBestScore{0};
+    int m_blitzBestTimeSeconds{0};
 };
 
 } // namespace devdialogue::services
