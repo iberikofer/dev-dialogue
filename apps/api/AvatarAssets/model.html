@@ -520,8 +520,8 @@
       <div class="sound-volume-row">
         <span class="sound-volume-label">Швидкість вимови:</span>
         <input type="range" id="speech-speed-slider" class="sound-volume-slider" min="0.5" max="1.5" step="0.05"
-          value="0.95" oninput="setSpeechSpeed(this.value)">
-        <span id="speech-speed-label" class="sound-volume-value">0.95x</span>
+          value="1.15" oninput="setSpeechSpeed(this.value)">
+        <span id="speech-speed-label" class="sound-volume-value">1.15x</span>
       </div>
 
       <div class="sound-volume-row">
@@ -1348,7 +1348,7 @@
     };
 
     let voiceVolume = 0.85;
-    let speechSpeed = 0.95;
+    let speechSpeed = 1.15;
     let speechPitch = 1.0;
     let speechMimicScale = 1.15;
     let soundCadence = 0.19;
@@ -1537,7 +1537,21 @@
       if (btn) btn.classList.add('active');
     };
 
-    async function speakNeuralText(text, targetClip = 'Idle_Realistic') {
+    // Each new phrase gets a number; a TTS reply that arrives for an older phrase is dropped,
+    // so a new message cuts the current one off instead of playing over or after it.
+    let speechGeneration = 0;
+
+    function haltSpeechPlayback() {
+      if (neuralAudioElement) {
+        neuralAudioElement.onended = null;
+        neuralAudioElement.pause();
+        neuralAudioElement.currentTime = 0;
+      }
+      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+      speechActive = false;
+    }
+
+    async function speakNeuralText(text, targetClip = 'Idle_Realistic', generation = speechGeneration) {
       const rateStr = (speechSpeed >= 1.0 ? '+' : '') + Math.round((speechSpeed - 1.0) * 100) + '%';
       const pitchStr = (speechPitch >= 1.0 ? '+' : '') + Math.round((speechPitch - 1.0) * 50) + 'Hz';
 
@@ -1555,6 +1569,7 @@
 
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
+        if (generation !== speechGeneration) return;
         if (data.error) throw new Error(data.error);
 
         if (/\?\s*$/.test(text)) speechTone = 'question';
@@ -1603,6 +1618,7 @@
         neuralAudioElement.volume = isAvatarMuted ? 0 : voiceVolume;
         neuralAudioElement.currentTime = 0;
         await neuralAudioElement.play();
+        if (generation !== speechGeneration) return;
 
         speechActive = true;
         speechStartTime = performance.now() / 1000.0;
@@ -1617,6 +1633,7 @@
           onSpeechFinished();
         };
       } catch (err) {
+        if (generation !== speechGeneration) return;
         console.warn('Neural TTS fallback to silent/sound lip-sync:', err);
         startLipSync(text, targetClip);
       }
@@ -1666,12 +1683,8 @@
     }
 
     window.stopTextSpeech = () => {
-      if (neuralAudioElement) {
-        neuralAudioElement.pause();
-        neuralAudioElement.currentTime = 0;
-      }
-      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
-      speechActive = false;
+      speechGeneration++;
+      haltSpeechPlayback();
       const sub = document.getElementById('live-subtitles');
       if (sub) sub.classList.remove('active');
       document.getElementById('info').innerHTML = `<span>Зупинено</span><span class="badge">Idle</span>`;
@@ -1679,8 +1692,10 @@
 
     window.speakResponse = (text, targetClip = 'Idle_Realistic') => {
       if (!text) return;
+      const generation = ++speechGeneration;
+      haltSpeechPlayback();
       if (outputMode === 'voice') {
-        speakNeuralText(text, targetClip);
+        speakNeuralText(text, targetClip, generation);
       } else {
         startLipSync(text, targetClip);
       }
