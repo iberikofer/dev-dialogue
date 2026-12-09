@@ -66,6 +66,7 @@ private:
     std::shared_ptr<core::AppConfig> m_config;
 
     std::optional<models::UserProfile> m_currentUser;
+    QString m_lastProfileError;
     bool m_isRefreshing{false};
 };
 
