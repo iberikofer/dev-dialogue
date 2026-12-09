@@ -739,7 +739,7 @@ AppPage {
             }
         }
 
-        // RIGHT: Side-by-side Zoom Video Grid (always keeps both Vladyslav & your Icon visible!) + Controls Bar
+        // RIGHT: the AI interviewer stage + controls bar
         ColumnLayout {
             Layout.fillWidth: true
             Layout.minimumWidth: 320
@@ -835,70 +835,6 @@ AppPage {
                             }
                         }
                     }
-                }
-
-                // Tile 2: Candidate Self-View (Your Icon + Name)
-                Rectangle {
-                    id: candidateTile
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    Layout.preferredWidth: page.chatOpen ? 0.72 : 1
-                    radius: Theme.radiusLg
-                    color: "#0b0e14"
-                    border.width: 1
-                    border.color: !chatVM.isBusy && !chatVM.awaitingNextAction
-                        ? Theme.alpha(Theme.blue500, 0.35)
-                        : Theme.borderGlass
-                    clip: true
-
-                    Rectangle {
-                        anchors.fill: parent
-                        gradient: Gradient {
-                            GradientStop { position: 0.0; color: "#121726" }
-                            GradientStop { position: 1.0; color: "#090b10" }
-                        }
-                    }
-
-                    // User Icon + Name
-                    ColumnLayout {
-                        anchors.centerIn: parent
-                        spacing: 10
-
-                        Rectangle {
-                            Layout.alignment: Qt.AlignHCenter
-                            Layout.preferredWidth: page.chatOpen ? 78 : 92
-                            Layout.preferredHeight: page.chatOpen ? 78 : 92
-                            radius: Theme.radiusLg
-                            color: Theme.alpha(Theme.blue600, 0.14)
-                            border.width: 1.5
-                            border.color: Theme.alpha(Theme.blue500, 0.35)
-
-                            UserAvatar {
-                                anchors.centerIn: parent
-                                size: page.chatOpen ? 62 : 76
-                                glyphSize: page.chatOpen ? 30 : 36
-                                avatarUrl: settingsVM.avatarUrl
-                                highlighted: true
-                            }
-                        }
-
-                        AppText {
-                            Layout.alignment: Qt.AlignHCenter
-                            text: settingsVM.displayName
-                            font.pixelSize: page.chatOpen ? Typography.base : Typography.lg
-                            font.weight: Typography.bold
-                            color: Theme.zinc100
-                        }
-
-                        MonoText {
-                            Layout.alignment: Qt.AlignHCenter
-                            text: "%1 · %2".arg(chatVM.currentDirection.toUpperCase())
-                                          .arg(chatVM.currentLevel.charAt(0).toUpperCase() + chatVM.currentLevel.slice(1))
-                            color: Theme.zinc400
-                            font.pixelSize: Typography.xs
-                        }
-                    }
-
                 }
             }
 
