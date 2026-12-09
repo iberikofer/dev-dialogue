@@ -794,9 +794,11 @@ public static class InterviewHarness
     public static string? CodeBlockOf(string? reply)
     {
         var block = CodeFence.Match((reply ?? string.Empty).Replace("\r\n", "\n"));
+        // «COMMIT;```»: the closing ``` goes on a line of its own.
+        var text = Regex.Replace(block.Value, @"([^\n`])```$", "$1\n```");
         // Between the line that opens the block («```jsx») and the closing ```.
-        var lines = block.Value.Split('\n');
-        return block.Success && lines.Length > 2 && lines[1..^1].Any(l => l.Trim().Length > 0) ? block.Value : null;
+        var lines = text.Split('\n');
+        return block.Success && lines.Length > 2 && lines[1..^1].Any(l => l.Trim().Length > 0) ? text : null;
     }
 
     /// <summary>True when the text has code outside ``` blocks, written into the sentences.</summary>

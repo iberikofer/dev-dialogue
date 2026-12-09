@@ -600,6 +600,7 @@ public class InterviewHarnessTests
     [InlineData("```jsx\nconst v = inputRef.current.value;\n```", "```jsx\nconst v = inputRef.current.value;\n```")]
     [InlineData("Ось приклад:\n\n```sql\nCREATE INDEX ix ON users(email);\n```\n\nІ все.", "```sql\nCREATE INDEX ix ON users(email);\n```")]
     [InlineData("```\nconst v = 1;\n```", "```\nconst v = 1;\n```")]
+    [InlineData("```sql\nBEGIN;\nCOMMIT;```", "```sql\nBEGIN;\nCOMMIT;\n```")]
     [InlineData("Код тут не потрібен.", null)]
     [InlineData("```jsx\nconst v = inputRef.current", null)]
     [InlineData("```\n\n```", null)]
