@@ -887,6 +887,20 @@ public class InterviewFlowTests
     }
 
     [Fact]
+    public async Task ClarityCriterion_HasOneNameInTheAnswerAndTheReport()
+    {
+        using var host = new InterviewTestHost();
+        var start = await host.Start();
+        await host.Answer(start.InterviewId, Intro);
+        var reply = await host.Answer(start.InterviewId, "Хук useEffect запускає ефект після рендеру, а очищення прибирає підписки.");
+        var result = await host.Complete(start.InterviewId);
+
+        Assert.Contains(reply.CriteriaBreakdown!, c => c.Name == "Ясність");
+        var report = string.Join(" ", [result.Feedback.Summary, result.Feedback.TimingAnalysis, .. result.Feedback.Strengths, .. result.Feedback.Weaknesses]);
+        Assert.DoesNotContain("Структура", report);
+    }
+
+    [Fact]
     public async Task Complete_IsStricterForWrongAnswers()
     {
         using var strong = new InterviewTestHost();

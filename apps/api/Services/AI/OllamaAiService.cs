@@ -617,7 +617,7 @@ public class OllamaAiService : IAiService
         }
 
         var names = isUk
-            ? new[] { ("accuracy", "точність"), ("completeness", "повнота"), ("terminology", "термінологія"), ("clarity", "структура") }
+            ? new[] { ("accuracy", "точність"), ("completeness", "повнота"), ("terminology", "термінологія"), ("clarity", "ясність") }
             : new[] { ("accuracy", "accuracy"), ("completeness", "completeness"), ("terminology", "terminology"), ("clarity", "clarity") };
         var marks = names.Select(n => (Name: n.Item2, Mark: criteria.GetValueOrDefault(n.Item1))).ToList();
         var weakest = marks.MinBy(m => m.Mark);
@@ -644,7 +644,7 @@ public class OllamaAiService : IAiService
             new(isUk ? "Точність" : "Accuracy", criteria.GetValueOrDefault("accuracy"), WeightAccuracy),
             new(isUk ? "Повнота" : "Completeness", criteria.GetValueOrDefault("completeness"), WeightCompleteness),
             new(isUk ? "Термінологія" : "Terminology", criteria.GetValueOrDefault("terminology"), WeightTerminology),
-            new(isUk ? "Структура" : "Clarity", criteria.GetValueOrDefault("clarity"), WeightClarity)
+            new(isUk ? "Ясність" : "Clarity", criteria.GetValueOrDefault("clarity"), WeightClarity)
         };
     }
 
@@ -1151,7 +1151,7 @@ public class OllamaAiService : IAiService
             new(isUk ? "Точність" : "Accuracy", acc, WeightAccuracy),
             new(isUk ? "Повнота" : "Completeness", comp, WeightCompleteness),
             new(isUk ? "Термінологія" : "Terminology", term, WeightTerminology),
-            new(isUk ? "Структура" : "Clarity", clar, WeightClarity)
+            new(isUk ? "Ясність" : "Clarity", clar, WeightClarity)
         };
         var map = new Dictionary<string, int>
         {
@@ -2504,7 +2504,7 @@ public class OllamaAiService : IAiService
                 ("Точність", "Accuracy", avgAcc),
                 ("Повнота", "Completeness", avgComp),
                 ("Термінологія", "Terminology", avgTerm),
-                ("Структура", "Clarity", avgClar)
+                ("Ясність", "Clarity", avgClar)
             };
 
             var best = metrics.MaxBy(m => m.Val);
