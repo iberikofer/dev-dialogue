@@ -279,9 +279,30 @@ public static class InterviewHarness
         (new Regex(@"(?:(?<=[.!?])\s+|^)(?:це|ця\s+відповідь|this|that|it|your\s+answer)\s+(?:загалом\s+|в\s+цілому\s+|цілком\s+|generally\s+)?(?:правильно|вірно|добре|точно|correctly|accurately|well)\s+(?:відображає|передає|описує|розкриває|відповідає|reflects|captures|conveys|describes|covers)[^.!?]*[.!](?=\s|$)", RegexOptions.IgnoreCase), ""),
     ];
 
-    /// <summary>Takes the grade out of a sentence that states a fact: «Ви правильно описали X» becomes «Ви описали X».</summary>
+    // «Ще важливо зазначити механізм очищення…» -> «Механізм очищення…»: the prompt bans it, but the model
+    // still opens sentences with it, so the code cuts it like a verdict. Group 1 is the next letter.
+    private static readonly Regex FillerOpening = new(
+        @"(?<=^\s*|[.!?]\s+)(?:ще\s+|також\s+|і\s+|й\s+|also\s+|but\s+)?"
+        + @"(?:(?:також\s+)?(?:важливо|варто|слід)\s+(?:також\s+)?(?:зазначити|відзначити|згадати|додати|підкреслити)"
+        + @"|it(?:'s|\s+is)\s+(?:also\s+)?(?:worth\s+(?:noting|mentioning)|important\s+to\s+(?:note|mention)))"
+        + @"(?:\s*,?\s*(?:що|that)(?!\p{L}))?\s*[:,]?\s*(\p{L})",
+        RegexOptions.IgnoreCase);
+
+    /// <summary>
+    /// Takes the grade out of a sentence that states a fact («Ви правильно описали X» becomes «Ви описали X»)
+    /// and cuts filler openings like «Ще важливо зазначити».
+    /// </summary>
     public static string StripVerdicts(string text)
-        => CapitalizeFirst(VerdictFixes.Aggregate(text ?? string.Empty, (current, fix) => fix.Pattern.Replace(current, fix.Replacement)).TrimStart());
+    {
+        var result = VerdictFixes.Aggregate(text ?? string.Empty, (current, fix) => fix.Pattern.Replace(current, fix.Replacement));
+        // A Cyrillic word now opens the sentence and gets a capital; a Latin one (useEffect) stays as it is.
+        result = FillerOpening.Replace(result, m =>
+        {
+            var letter = m.Groups[1].Value[0];
+            return (letter is >= 'а' and <= 'я' or 'і' or 'ї' or 'є' or 'ґ' ? char.ToUpperInvariant(letter) : letter).ToString();
+        });
+        return CapitalizeFirst(result.TrimStart());
+    }
 
     // Latin letters that look like Cyrillic ones. H is not here: in «Hук» it stands for «Х», not «Н».
     private static readonly Dictionary<char, char> LatinLookalikes = new()
