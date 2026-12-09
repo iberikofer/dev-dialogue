@@ -165,6 +165,8 @@ public static class InterviewHarness
     private static readonly Regex RequestPhrase = new(
         @"(?:^|[.!…]\s+)а\s+(?:як|що|чому|чи|де|коли)(?!\p{L})"
         + @"|(?<!\p{L})чи\s+(?:могли|можете|можна)(?!\p{L})"
+        + @"|(?<!\p{L})варто\s+(?:уточнити|пояснити|розповісти|описати|додати|доповнити)(?!\p{L})"
+        + @"|\byou\s+(?:should|might\s+want\s+to)\s+(?:clarify|explain|elaborate|describe|add)\b"
         + @"|\b(?:could|can|would|will)\s+you\b"
         + @"|\b(?:did|have)\s+you\s+(?:consider|considered|think|thought|try|tried)\b"
         + @"|\b(?:what|how)\s+about\b"
@@ -196,6 +198,7 @@ public static class InterviewHarness
         "clearly described", "clearly explained", "well explained", "explained well", "described well",
         "that's enough", "that is enough", "understood correctly", "understood it correctly", "you correctly", "you rightly",
         "that's right", "that is right", "that's correct", "that is correct", "great", "excellent",
+        "correctly point", "correctly identif", "correctly stat", "correctly not", "stated correctly", "was accurate", "were accurate",
         "good foundation", "solid foundation", "good base", "good start", "interesting"
     ];
 
@@ -208,17 +211,59 @@ public static class InterviewHarness
         "unclear what you meant", "not sure what you meant", "not clear what you meant"
     ];
 
+    /// <summary>Phrases that call an answer wrong; a reaction to a 60+ answer that is only incomplete must not use them.</summary>
+    public static readonly IReadOnlyList<string> WrongClaimPhrases =
+    [
+        "це не так", "не зовсім так", "не зовсім правильно", "це неправильно",
+        "це хибн", "це помилк", "насправді це не",
+        "that's not quite", "that is not quite", "not quite right", "not quite accurate", "that's not right", "that's not true",
+        "that's not accurate", "isn't accurate", "is not accurate", "that's incorrect", "is incorrect", "that's not how"
+    ];
+
     private static readonly (Regex Pattern, string Replacement)[] VerdictFixes =
     [
+        // A bare «Вірно.» or «Right.» before the substance is a grade, not a reaction: the sentence goes.
+        (new Regex(@"^\s*(?:вірно|правильно|так|correct|right)[.!]\s+(?=\S)", RegexOptions.IgnoreCase), ""),
         // «Ви правильно описали» -> «Ви описали»: the fact stays, the grade goes.
         (new Regex(@"(?<!\p{L})(ви|you)\s+(правильно|вірно|чітко|добре|correctly|rightly|clearly)\s+(?=\p{L})", RegexOptions.IgnoreCase), "$1 "),
         // «…, а це правильно.» -> «….»
         (new Regex(@",?\s*(?:(?:а|і|й|and)\s+)?(?:це|that's|that\s+is)\s+(?:правильно|вірно|right|correct)(?=[.!;]|$)", RegexOptions.IgnoreCase), ""),
+        // «It correctly points out», «You stated correctly that» -> without «correctly».
+        (new Regex(@"\s+(?:correctly|rightly)(?=\s+(?:states?|stated|points?|pointed|notes?|noted|identifies|identified|describes?|described|explains?|explained|mentions?|mentioned|says?|said)\b)|(?<=\b(?:stated|noted|pointed out|identified|described|explained|mentioned|said))\s+(?:correctly|rightly)(?=\s+that\b)", RegexOptions.IgnoreCase), ""),
+        // A whole sentence that only grades: «That part was accurate.»
+        (new Regex(@"(?:(?<=[.!?])\s+|^)(?:that|this)(?:\s+part)?\s+(?:was|is)\s+(?:accurate|correct|right)\.(?=\s|$)", RegexOptions.IgnoreCase), ""),
     ];
 
     /// <summary>Takes the grade out of a sentence that states a fact: «Ви правильно описали X» becomes «Ви описали X».</summary>
     public static string StripVerdicts(string text)
-        => VerdictFixes.Aggregate(text ?? string.Empty, (current, fix) => fix.Pattern.Replace(current, fix.Replacement));
+        => CapitalizeFirst(VerdictFixes.Aggregate(text ?? string.Empty, (current, fix) => fix.Pattern.Replace(current, fix.Replacement)));
+
+    // Latin letters that look like Cyrillic ones. H is not here: in «Hук» it stands for «Х», not «Н».
+    private static readonly Dictionary<char, char> LatinLookalikes = new()
+    {
+        ['A'] = 'А', ['B'] = 'В', ['C'] = 'С', ['E'] = 'Е', ['I'] = 'І', ['K'] = 'К', ['M'] = 'М',
+        ['O'] = 'О', ['P'] = 'Р', ['T'] = 'Т', ['X'] = 'Х', ['a'] = 'а', ['c'] = 'с', ['e'] = 'е', ['i'] = 'і',
+        ['o'] = 'о', ['p'] = 'р', ['x'] = 'х', ['y'] = 'у'
+    };
+
+    private static readonly Regex MixedWord = new(@"\p{L}*(?:\p{IsCyrillic}[A-Za-z]|[A-Za-z]\p{IsCyrillic})\p{L}*", RegexOptions.Compiled);
+
+    /// <summary>
+    /// A word with Cyrillic and Latin letters together («Hук») gets its look-alike Latin letters in Cyrillic.
+    /// A word with other Latin letters is left as it is. «зі useEffect» becomes «з useEffect».
+    /// </summary>
+    public static string FixMixedScript(string text)
+    {
+        text = MixedWord.Replace(text, m =>
+            m.Value.All(c => !(c is >= 'A' and <= 'Z' or >= 'a' and <= 'z') || LatinLookalikes.ContainsKey(c))
+                ? new string(m.Value.Select(c => LatinLookalikes.TryGetValue(c, out var cyr) ? cyr : c).ToArray())
+                : m.Value);
+        return Regex.Replace(text, @"(?<!\p{L})([Зз])і(\s+)(?=[A-Za-z])", "$1$2");
+    }
+
+    /// <summary>Words outside code that still mix Cyrillic and Latin letters («Hук») after <see cref="FixMixedScript"/>.</summary>
+    public static List<string> FindMixedWords(string? text)
+        => string.IsNullOrEmpty(text) ? [] : MixedWord.Matches(CodeFence.Replace(text, " ")).Select(m => m.Value).Distinct().ToList();
 
     /// <summary>The <paramref name="phrases"/> found in a reply (each counts from the start of a word), case ignored.</summary>
     public static List<string> FindPhrases(string? text, IReadOnlyList<string> phrases)
@@ -478,6 +523,9 @@ public static class InterviewHarness
     private static readonly string[] NeutralReactionsUk = ["Зрозуміло.", "Добре, далі.", "Прийнято."];
     private static readonly string[] NeutralReactionsEn = ["Got it.", "Okay, moving on.", "Noted."];
 
+    /// <summary>Every fallback phrase, uk and en: the style report flags one on a 40–89 answer.</summary>
+    public static IReadOnlyList<string> NeutralReactions { get; } = [.. NeutralReactionsUk, .. NeutralReactionsEn];
+
     /// <summary>
     /// The reaction when the model gave none that fits: a neutral phrase with no words from the answer,
     /// the one after the last used in <paramref name="earlierReactions"/>, so the same never comes twice in a row.
@@ -605,12 +653,36 @@ public static class InterviewHarness
             {
                 break;
             }
+            if (LooseCode.IsMatch(segment))
+            {
+                // Code written into a sentence instead of a ``` block: the cleanup would mangle it («= => {»), so it goes.
+                segment = string.Join(" ", SplitSentences(segment).Where(s => !LooseCode.IsMatch(s)));
+            }
             var sentences = CleanSentences(segment, dropUnfinishedTail: i == segments.Count - 1).Take(left).ToList();
             left -= sentences.Count;
             var paragraph = JoinSentences(sentences);
             if (paragraph.Length > 0)
             {
                 output.Add(paragraph);
+            }
+        }
+        // A paragraph of one sentence among other text reads as a list of remarks: it joins the text next to it.
+        // A line that leads into code stays where it is.
+        for (var i = 0; i < output.Count; i++)
+        {
+            if (IsCodeBlock(output[i]) || SplitSentences(output[i]).Count != 1 || (i + 1 < output.Count && IsCodeBlock(output[i + 1])))
+            {
+                continue;
+            }
+            if (i > 0 && !IsCodeBlock(output[i - 1]))
+            {
+                output[i - 1] += " " + output[i];
+                output.RemoveAt(i--);
+            }
+            else if (i + 1 < output.Count && !IsCodeBlock(output[i + 1]))
+            {
+                output[i + 1] = output[i] + " " + output[i + 1];
+                output.RemoveAt(i--);
             }
         }
         // A last paragraph of one sentence (often what the sentence limit left of it) reads as cut off:
@@ -633,6 +705,15 @@ public static class InterviewHarness
         // Code alone, without a word around it, is not an explanation.
         return output.Any(p => !p.StartsWith("```", StringComparison.Ordinal)) ? string.Join("\n\n", output) : string.Empty;
     }
+
+    private static bool IsCodeBlock(string paragraph) => paragraph.StartsWith("```", StringComparison.Ordinal);
+
+    // Code in plain text: «() =>», «const x =», «<input />», «= useRef(».
+    private static readonly Regex LooseCode = new(@"=>|\b[Cc]onst\s+[\w\[\]{},\s]+?=|<\w+[^<>]*/>|=\s*use[A-Z]\w*\s*\(", RegexOptions.Compiled);
+
+    /// <summary>True when the text has code outside ``` blocks, written into the sentences.</summary>
+    public static bool HasLooseCode(string? text)
+        => !string.IsNullOrEmpty(text) && LooseCode.IsMatch(CodeFence.Replace(text, " "));
 
     private static IEnumerable<(bool, string)> Paragraphs(string text)
         => Regex.Split(text, @"\n\s*\n")
@@ -674,6 +755,7 @@ public static class InterviewHarness
         clean = Regex.Replace(clean, @"(?<!\w)\*(?!\s)|(?<!\s)\*(?!\w)", string.Empty);
         clean = Emoji.Replace(clean, string.Empty);
         clean = ScoreMention.Replace(clean, string.Empty);
+        clean = FixMixedScript(clean);
 
         // List items and line breaks become one spoken paragraph.
         var lines = clean.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);

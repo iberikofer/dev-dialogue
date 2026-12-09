@@ -130,6 +130,53 @@ public class InterviewFlowTests
     }
 
     [Fact]
+    public async Task ReactionCutOffByAStraightQuote_IsAskedForAgain_NotReplacedByAStockPhrase()
+    {
+        using var host = new InterviewTestHost();
+        host.Ollama.EvaluationScore = 63;
+        host.Ollama.ReplyWhenAskedAgain = "Про те, як прочитати значення uncontrolled поля через ref, не сказано.";
+        var start = await host.Start();
+        await host.Answer(start.InterviewId, Intro);
+        host.Ollama.FirstRawReply = "{\"reply\":\"Ви зазначили, що це \"";
+
+        var reply = await host.Answer(start.InterviewId,
+            "Головна різниця в тому, хто зберігає дані форми: стан компонента чи DOM.");
+
+        Assert.Equal("Про те, як прочитати значення uncontrolled поля через ref, не сказано.", reply.Message);
+    }
+
+    [Fact]
+    public async Task ReactionThatCallsAGoodAnswerWrong_IsAskedForAgain()
+    {
+        using var host = new InterviewTestHost();
+        host.Ollama.EvaluationScore = 74;
+        host.Ollama.Reply = "Ви зазначили, що useEffect спрацьовує на кожному етапі, а це не зовсім так. Він реагує на масив залежностей.";
+        host.Ollama.ReplyWhenAskedNotWrong = "Не вистачило масиву залежностей і функції очищення, а від них залежить, коли спрацює ефект.";
+        var start = await host.Start();
+        await host.Answer(start.InterviewId, Intro);
+
+        var reply = await host.Answer(start.InterviewId,
+            "useEffect дозволяє виконувати побічні ефекти на кожному етапі життєвого циклу.");
+
+        Assert.Equal("Не вистачило масиву залежностей і функції очищення, а від них залежить, коли спрацює ефект.", reply.Message);
+    }
+
+    [Fact]
+    public async Task ReactionThatCallsAWeakAnswerWrong_IsKept()
+    {
+        using var host = new InterviewTestHost();
+        host.Ollama.EvaluationScore = 30;
+        host.Ollama.Reply = "Це не так: useEffect не викликається на кожен рендер, якщо є масив залежностей.";
+        host.Ollama.ReplyWhenAskedNotWrong = "Інша відповідь.";
+        var start = await host.Start();
+        await host.Answer(start.InterviewId, Intro);
+
+        var reply = await host.Answer(start.InterviewId, "useEffect викликається на кожен рендер завжди.");
+
+        Assert.Equal("Це не так: useEffect не викликається на кожен рендер, якщо є масив залежностей.", reply.Message);
+    }
+
+    [Fact]
     public async Task Session_AsksExactlyTheConfiguredNumberOfQuestions_ThenOffersFinish()
     {
         using var host = new InterviewTestHost();

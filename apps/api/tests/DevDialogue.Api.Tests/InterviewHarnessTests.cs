@@ -341,8 +341,61 @@ public class InterviewHarnessTests
     [InlineData("У controlled компонентах значення керується станом React, а це правильно.", "У controlled компонентах значення керується станом React.")]
     [InlineData("You correctly stated that the value lives in state.", "You stated that the value lives in state.")]
     [InlineData("Ви згадали cleanup. Люди часто помиляються з масивом.", "Ви згадали cleanup. Люди часто помиляються з масивом.")]
+    [InlineData("Вірно. При роботі з uncontrolled доступ до значення дає ref.", "При роботі з uncontrolled доступ до значення дає ref.")]
+    [InlineData("Так. useEffect реагує на масив залежностей.", "useEffect реагує на масив залежностей.")]
+    [InlineData("Right. One uses state, the other a ref.", "One uses state, the other a ref.")]
+    [InlineData("Так, саме так. Значення живе в DOM.", "Так, саме так. Значення живе в DOM.")]
+    [InlineData("Вірно.", "Вірно.")]
+    [InlineData("It correctly points out that useEffect handles side effects.", "It points out that useEffect handles side effects.")]
+    [InlineData("It also correctly states that useEffect handles side effects.", "It also states that useEffect handles side effects.")]
+    [InlineData("The description correctly points out how useEffect works.", "The description points out how useEffect works.")]
+    [InlineData("You stated correctly that one uses state. I expected a ref.", "You stated that one uses state. I expected a ref.")]
+    [InlineData("You stated where data is stored. That part was accurate. I expected a ref.", "You stated where data is stored. I expected a ref.")]
+    [InlineData("The input works correctly only with a ref.", "The input works correctly only with a ref.")]
     public void StripVerdicts_KeepsTheFact_DropsTheGrade(string text, string expected)
         => Assert.Equal(expected, InterviewHarness.StripVerdicts(text));
+
+    [Theory]
+    [InlineData("Цей Hук запускає ефект.", new[] { "Hук" })]
+    [InlineData("Хук useEffect і Reactу.", new[] { "Reactу" })]
+    [InlineData("Хук useEffect, React-у, ref.", new string[0])]
+    public void FindMixedWords_FindsWordsWithLatinAndCyrillicLetters(string text, string[] expected)
+        => Assert.Equal(expected, InterviewHarness.FindMixedWords(text));
+
+    [Theory]
+    [InlineData("Цe пoтік даних.", "Це потік даних.")]
+    [InlineData("Функцію повернете зі useEffect.", "Функцію повернете з useEffect.")]
+    [InlineData("Зі useState простіше.", "З useState простіше.")]
+    [InlineData("Беріть зі списку.", "Беріть зі списку.")]
+    [InlineData("Цей Hук запускає ефект.", "Цей Hук запускає ефект.")]
+    public void FixMixedScript_FixesLookalikeLetters_AndZiBeforeLatin(string text, string expected)
+        => Assert.Equal(expected, InterviewHarness.FixMixedScript(text));
+
+    [Fact]
+    public void FindPhrases_CatchesWrongClaims()
+    {
+        Assert.Equal(["це не так"], InterviewHarness.FindPhrases("Ви сказали, що ефект на кожному етапі, а це не так.", InterviewHarness.WrongClaimPhrases));
+        Assert.Contains("not quite right", InterviewHarness.FindPhrases("That's not quite right: it reacts to dependencies.", InterviewHarness.WrongClaimPhrases));
+        Assert.Empty(InterviewHarness.FindPhrases("Про масив залежностей не сказано.", InterviewHarness.WrongClaimPhrases));
+    }
+
+    [Fact]
+    public void HumanizeLong_DropsCodeWrittenIntoSentences()
+    {
+        var text = InterviewHarness.HumanizeLong(
+            "Controlled бере значення зі стану. Uncontrolled читає його через ref.\n\nВибирайте controlled для валідації. Controlled: const [name, setName] = useState(''); <input value={name} />.", 10);
+
+        Assert.Equal("Controlled бере значення зі стану. Uncontrolled читає його через ref. Вибирайте controlled для валідації.", text);
+        Assert.True(InterviewHarness.HasLooseCode("Приклад: const MyComponent = () => { useEffect(() => {}, []); }"));
+        Assert.False(InterviewHarness.HasLooseCode("Порожній масив запускає ефект один раз.\n\n```\nuseEffect(() => {}, []);\n```"));
+    }
+
+    [Fact]
+    public void HumanizeLong_JoinsParagraphsOfOneSentence()
+        => Assert.Equal(
+            "Ви згадали етапи компонента. Ще ви сказали, що useEffect спрацьовує на кожному з них. Я чекав масив залежностей і cleanup.",
+            InterviewHarness.HumanizeLong(
+                "Ви згадали етапи компонента.\n\nЩе ви сказали, що useEffect спрацьовує на кожному з них.\n\nЯ чекав масив залежностей і cleanup.", 10));
 
     [Fact]
     public void HumanizeLong_TurnsAParagraphOfQuotedCode_IntoACodeBlock()
@@ -396,6 +449,8 @@ public class InterviewHarnessTests
     [InlineData("You mentioned cleanup. Could you say more about the dependency array.", "Could you")]
     [InlineData("Did you consider the dependency array?", "?")]
     [InlineData("You mentioned cleanup. Explain how the dependency array works.", "Explain")]
+    [InlineData("Ви згадали ефекти на кожному етапі. Варто уточнити, як масив залежностей впливає на хук.", "Варто уточнити")]
+    [InlineData("You should clarify how the dependency array works.", "You should clarify")]
     public void FindQuestion_CatchesQuestionsAndRequests(string text, string expected)
         => Assert.Contains(expected, InterviewHarness.FindQuestion(text));
 

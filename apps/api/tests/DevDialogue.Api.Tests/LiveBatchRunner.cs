@@ -208,22 +208,26 @@ public class LiveBatchRunner(ITestOutputHelper output)
         {
             sb.AppendLine($"- {key}: {refs.Count(r => Is(r.Verdict, key))} of {refs.Count}");
         }
+        sb.AppendLine($"- comparison question without when to pick each: {refs.Count(r => !Is(r.Verdict, "when_each"))}");
+        sb.AppendLine($"- code example off the question: {refs.Count(r => !Is(r.Verdict, "code_on_topic"))}");
         sb.AppendLine($"\n## Score explanations: {exps.Count}\n");
         sb.AppendLine($"- matches the score: {exps.Count(r => Is(r.Verdict, "matches_score"))} of {exps.Count}");
         sb.AppendLine($"- names a gap the answer does not have: {exps.Count(r => Is(r.Verdict, "invented_gap"))}");
         sb.AppendLine($"- general advice: {exps.Count(r => Is(r.Verdict, "generic_advice"))}");
         sb.AppendLine($"- names a different main gap than the reaction: {exps.Count(r => Is(r.Verdict, "other_gap"))}");
+        sb.AppendLine($"- calls a correct statement wrong: {exps.Count(r => Is(r.Verdict, "wrong_claim"))}");
         sb.AppendLine($"\n## Reactions: {reactions.Count}\n");
         sb.AppendLine($"- names as missing what the answer has: {reactions.Count(r => Is(r.Verdict, "invented_gap"))}");
+        sb.AppendLine($"- calls a correct statement wrong: {reactions.Count(r => Is(r.Verdict, "wrong_claim"))}");
         sb.AppendLine("\n## Flagged\n");
         foreach (var r in rows)
         {
             var bad = r.Label switch
             {
-                "reference" => !Is(r.Verdict, "complete") || !Is(r.Verdict, "how"),
-                "evaluation" => Is(r.Verdict, "invented_gap"),
+                "reference" => !Is(r.Verdict, "complete") || !Is(r.Verdict, "how") || !Is(r.Verdict, "when_each") || !Is(r.Verdict, "code_on_topic"),
+                "evaluation" => Is(r.Verdict, "invented_gap") || Is(r.Verdict, "wrong_claim"),
                 _ => !Is(r.Verdict, "matches_score") || Is(r.Verdict, "invented_gap") || Is(r.Verdict, "generic_advice")
-                     || Is(r.Verdict, "other_gap")
+                     || Is(r.Verdict, "other_gap") || Is(r.Verdict, "wrong_claim")
             };
             if (bad)
             {
@@ -239,14 +243,18 @@ public class LiveBatchRunner(ITestOutputHelper output)
     {
         public static Task<JsonElement> Reference(HttpClient http, string question, string reply) => Ask(http,
             "You check how an interviewer explained the expected answer to an interview question. " +
-            "Reply ONLY with JSON: {\"what\":true|false,\"how\":true|false,\"when\":true|false,\"mistake\":true|false,\"complete\":true|false,\"reason\":\"one short sentence\"}. " +
+            "Reply ONLY with JSON: {\"what\":true|false,\"how\":true|false,\"when\":true|false,\"mistake\":true|false,\"complete\":true|false,\"when_each\":true|false,\"code_on_topic\":true|false,\"reason\":\"one short sentence\"}. " +
             "what: it says what the thing is. how: it explains how it works. when: it says when it is used. " +
-            "mistake: it names a common mistake. complete: someone who reads it could answer the question well.",
+            "mistake: it names a common mistake. complete: someone who reads it could answer the question well. " +
+            "when_each: if the question compares two things (X vs Y, the difference between X and Y), it says when to pick X and when to pick Y; " +
+            "true if the question compares nothing. code_on_topic: the code example shows exactly what the question asks about, " +
+            "not a side action (for reading an uncontrolled input, inputRef.current.value, not focus()); true if there is no code.",
             $"Question: {question}\nExplanation: {reply}");
 
         public static Task<JsonElement> Explanation(HttpClient http, string question, string answer, int score, string reply, string reaction) => Ask(http,
             "You check how an interviewer explained the score of a candidate's answer. " +
-            "Reply ONLY with JSON: {\"matches_score\":true|false,\"invented_gap\":true|false,\"generic_advice\":true|false,\"other_gap\":true|false,\"reason\":\"one short sentence\"}. " +
+            "Reply ONLY with JSON: {\"matches_score\":true|false,\"invented_gap\":true|false,\"generic_advice\":true|false,\"other_gap\":true|false,\"wrong_claim\":true|false,\"reason\":\"one short sentence\"}. " +
+            "wrong_claim: it calls a statement of the candidate wrong or 'not quite so' although the statement is true, only incomplete. " +
             "other_gap: the earlier reaction named one main missing point, and the explanation names a different one as the main gap " +
             "and leaves the reaction's point out (false if the reaction named nothing missing). " +
             "matches_score: the explanation fits the score (a high score: mostly what was good, plus small gaps; " +
@@ -257,7 +265,9 @@ public class LiveBatchRunner(ITestOutputHelper output)
 
         public static Task<JsonElement> Reaction(HttpClient http, string question, string answer, string reply) => Ask(http,
             "You check an interviewer's short reaction to a candidate's answer. " +
-            "Reply ONLY with JSON: {\"invented_gap\":true|false,\"reason\":\"one short sentence\"}. " +
+            "Reply ONLY with JSON: {\"invented_gap\":true|false,\"wrong_claim\":true|false,\"reason\":\"one short sentence\"}. " +
+            "wrong_claim: the reaction calls a statement of the candidate wrong or 'not quite so' although the statement is true, " +
+            "only incomplete (a missing detail does not make a true statement wrong). " +
             "invented_gap: the reaction says something was not mentioned, is missing or was skipped, " +
             "but the candidate's answer does mention it, even in other words. " +
             "A reaction that names nothing as missing, or names something the answer really lacks, is false.",
@@ -612,6 +622,10 @@ public class LiveBatchRunner(ITestOutputHelper output)
         // A reaction to an answer confirms or corrects it, it doesn't grade it in words like a teacher.
         private static readonly IReadOnlyList<string> Verdicts = InterviewHarness.VerdictPhrases;
         // The reference is a model answer, not a review of the candidate's one.
+        private static readonly Regex BareVerdictStart = new(@"^\s*(?:вірно|правильно|так|correct|right)[.!]", RegexOptions.IgnoreCase);
+        private static readonly Regex ZiBeforeLatin = new(@"(?<!\p{L})[Зз]і\s+[A-Za-z]");
+        // «Та ви зазначили… Але не було…»: a sentence that opens with a conjunction.
+        private static readonly Regex ConjunctionStart = new(@"^(?:та|і|й|але|а|проте|однак|and|but|so)\s", RegexOptions.IgnoreCase);
         private static readonly Regex TalksAboutTheAnswer = new(
             @"(?<!\p{L})(ви згадали|ви сказали|ви написали|у вашій відповіді|ваша відповідь|you mentioned|you said|you wrote|your answer)(?!\p{L})",
             RegexOptions.IgnoreCase);
@@ -698,6 +712,21 @@ public class LiveBatchRunner(ITestOutputHelper output)
                         && CodeBlock.Replace(t.Text, "```").Split("\n\n").Select(p => p.Trim()).Where(p => p.Length > 0).ToList() is { Count: >= 2 } paragraphs
                         && !paragraphs[^1].StartsWith("```") && SplitSentences(paragraphs[^1]).Count == 1)
                         Flag("one-sentence last paragraph");
+                    if (t.Label == "evaluation" && t.Score is >= 40 and <= 89 && InterviewHarness.NeutralReactions.Contains(speech.Trim()))
+                        Flag("fallback phrase on a 40-89 answer");
+                    if (t.Label == "evaluation" && t.Score >= 60 && InterviewHarness.FindPhrases(speech, InterviewHarness.WrongClaimPhrases) is { Count: > 0 } wrong)
+                        Flag($"calls a 60+ answer wrong ({string.Join(", ", wrong)})");
+                    if (t.Label is "evaluation" or "explanation" && BareVerdictStart.IsMatch(speech)) Flag("bare verdict at the start");
+                    if (InterviewHarness.FindMixedWords(speech) is { Count: > 0 } mixed) Flag($"mixed letters ({string.Join(", ", mixed)})");
+                    if (ZiBeforeLatin.IsMatch(speech)) Flag("«зі» before a Latin word");
+                    if (SplitSentences(speech).Select(s => ConjunctionStart.IsMatch(s)).Zip(SplitSentences(speech).Select(s => ConjunctionStart.IsMatch(s)).Skip(1)).Any(p => p.First && p.Second))
+                        Flag("two sentences in a row start with a conjunction");
+                    if (t.Label == "explanation" && speech.Split("\n\n").Select(p => p.Trim()).Where(p => p.Length > 0).ToList() is { Count: >= 2 } expParagraphs
+                        && expParagraphs.Any(p => SplitSentences(p).Count == 1))
+                        Flag("one-sentence paragraph in explanation");
+                    if (t.Label == "explanation" && run.Turns.Take(run.Turns.IndexOf(t)).LastOrDefault(x => x.Label == "evaluation") is { } reaction
+                        && SplitSentences(reaction.Text).Intersect(SplitSentences(speech)).FirstOrDefault(s => s.Length > 30) is { } echoed)
+                        Flag($"explanation repeats the reaction word for word ({echoed})");
                     if (Farewells.Any(low.Contains)) Flag("farewell");
                     if (Bureaucratese.Any(low.Contains)) Flag("bureaucratese");
                     if (Regex.IsMatch(speech, @"\*\*|__|`|^\s*[-•*]\s|^\s*\d+[.)]\s|^\s*#", RegexOptions.Multiline)) Flag("markdown/list");

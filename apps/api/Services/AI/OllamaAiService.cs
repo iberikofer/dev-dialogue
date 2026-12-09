@@ -878,6 +878,19 @@ public class OllamaAiService : IAiService
             }
         }
 
+        // Incomplete is not wrong: a 60+ answer is right in substance, so the reaction must not deny it.
+        var wrongClaim = evaluation.TotalScore >= 60 ? InterviewHarness.FindPhrases(reply, InterviewHarness.WrongClaimPhrases) : [];
+        if (wrongClaim.Count > 0)
+        {
+            DebugTraceLog.Add("AI Reaction", $"calls a {evaluation.TotalScore} answer wrong ({string.Join(", ", wrongClaim)}) -> asking the model again");
+            var stricter = systemPrompt + "\n" + _prompts.Text("corrections", $"{lang} not wrong", ("words", string.Join(", ", wrongClaim.Distinct())));
+            var (second, _) = await GenerateReplyAsync(stricter, userPrompt, isUk, cancellationToken, numPredict: 250, temperature: 0.3);
+            if (!string.IsNullOrWhiteSpace(second) && InterviewHarness.FindQuestion(second).Count == 0)
+            {
+                reply = second;
+            }
+        }
+
         var echoedUser = !string.IsNullOrWhiteSpace(reply)
             && !string.IsNullOrWhiteSpace(userAnswer)
             && (reply.Trim().Equals(userAnswer.Trim(), StringComparison.OrdinalIgnoreCase)
@@ -888,6 +901,7 @@ public class OllamaAiService : IAiService
             return (AppendCameraFeedbackIfActive(InterviewHarness.StripVerdicts(reply), visualContext, isUk), null);
         }
 
+        DebugTraceLog.Add("AI Reaction", echoedUser ? $"echoes the answer -> template: \"{TruncateSnippet(reply, 80)}\"" : "empty reply -> template");
         // No words from the reference or the answer: glued together they read as nonsense.
         var neutral = InterviewHarness.NeutralReaction(isUk, earlierReactions ?? []);
         return (AppendCameraFeedbackIfActive(neutral, visualContext, isUk), null);
@@ -1322,10 +1336,10 @@ public class OllamaAiService : IAiService
             return (string.Empty, null, true);
         }
         var reply = Clean(json);
-        if (longForm && reply.Length == 0)
+        if (reply.Length == 0)
         {
-            // A long reply that came back empty (cut off, a failed call): one more try.
-            DebugTraceLog.Add("AI Reply", "empty long reply -> asking the model again");
+            // A reply that came back empty or cut off (a straight quote inside the JSON ends it early): one more try.
+            DebugTraceLog.Add("AI Reply", "empty or cut-off reply -> asking the model again");
             (json, timedOut) = await CallModelAsync(systemPrompt + "\n" + _prompts.Text("corrections", $"{Lang(isUk)} quotes"),
                 userPrompt, cancellationToken, numPredict, temperature, limit);
             if (timedOut)
@@ -1333,6 +1347,41 @@ public class OllamaAiService : IAiService
                 return (string.Empty, null, true);
             }
             reply = Clean(json);
+        }
+
+        // Code written into the sentences of a long reply is dropped by the cleanup: ask once for a proper ``` block.
+        if (longForm && InterviewHarness.HasLooseCode(ExtractJsonString(json, field)))
+        {
+            DebugTraceLog.Add("AI Reply", "code inside the text -> asking the model again");
+            var (again, againTimedOut) = await CallModelAsync(systemPrompt + "\n" + _prompts.Text("corrections", $"{Lang(isUk)} code block"),
+                userPrompt, cancellationToken, numPredict, temperature, limit);
+            if (againTimedOut)
+            {
+                return (string.Empty, null, true);
+            }
+            if (!InterviewHarness.HasLooseCode(ExtractJsonString(again, field)) && Clean(again) is { Length: > 0 } cleaned)
+            {
+                (json, reply) = (again, cleaned);
+            }
+        }
+
+        // «Hук»: a word with a Latin letter in the middle of Cyrillic ones. Ask once more; if it stays, the first reply stays.
+        var mixed = InterviewHarness.FindMixedWords(reply);
+        if (mixed.Count > 0)
+        {
+            DebugTraceLog.Add("AI Script", $"mixed letters ({string.Join(", ", mixed)}) -> asking the model again");
+            (json, timedOut) = await CallModelAsync(
+                systemPrompt + "\n" + _prompts.Text("corrections", $"{Lang(isUk)} mixed script", ("words", string.Join(", ", mixed))),
+                userPrompt, cancellationToken, numPredict, temperature, limit);
+            if (timedOut)
+            {
+                return (string.Empty, null, true);
+            }
+            var again = Clean(json);
+            if (again.Length > 0 && InterviewHarness.FindMixedWords(again).Count == 0)
+            {
+                reply = again;
+            }
         }
 
         // The interviewer never reproaches the candidate («ви заплуталися»): ask once more, then the caller's template.

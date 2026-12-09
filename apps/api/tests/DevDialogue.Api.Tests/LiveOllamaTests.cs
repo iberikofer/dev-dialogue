@@ -121,51 +121,86 @@ public class LiveOllamaTests(ITestOutputHelper output)
             log.AppendLine($"**{lang} · Кандидат:** {text}\n\n**Агент ({(accepted ? "прийняв" : "ПОВТОР")}):** {reply.Message.Split("\n\n")[0]}\n");
         }
 
+        // The reported interview: the lifecycle question, then controlled vs uncontrolled, with the candidate's answers.
         foreach (var lang in new[] { "uk", "en" })
         {
-            var uk = lang == "uk";
-            using var host = new InterviewTestHost(technicalQuestions: 1, liveOllamaUrl: "http://127.0.0.1:11434");
-            await OnlyControlledComponentsQuestion(host);
-            log.AppendLine($"\n## The reported interview, {lang}\n");
-            var start = await host.Start("frontend", "junior", lang);
-            log.AppendLine($"**Агент:** {start.FirstQuestion}\n");
-            var intro = uk ? "Доброго дня, досвіду не має, на веб дизайнера" : "Hi, no experience yet, I want to be a web designer";
-            log.AppendLine($"**Кандидат:** {intro}\n");
-            var afterIntro = await host.Answer(start.InterviewId, intro);
-            log.AppendLine($"**Агент:** {afterIntro.Message}\n");
-            var answer = uk
-                ? "У controlled компонентах значення керується станом React і змінюється через onChange. У uncontrolled значення зберігається в самому DOM."
-                : "In controlled components the value is driven by React state and changes through onChange. In uncontrolled ones the value lives in the DOM itself.";
-            log.AppendLine($"**Кандидат:** {answer}\n");
-            var scored = await host.Answer(start.InterviewId, answer);
-            log.AppendLine($"**Агент [реакція, бал {scored.LastScore}]:** {scored.Message}\n");
-            log.AppendLine($"**Агент [еталон]:** {(await host.Act(start.InterviewId, "explain_reference")).Message}\n");
-            log.AppendLine($"**Агент [чому такий бал]:** {(await host.Act(start.InterviewId, "explain_answer")).Message}\n");
+            for (var run = 1; run <= 2; run++)
+            {
+                var uk = lang == "uk";
+                using var host = new InterviewTestHost(technicalQuestions: 2, liveOllamaUrl: "http://127.0.0.1:11434");
+                await OnlyFrontendQuestion(host, "lifecycle");
+                log.AppendLine($"\n## The reported interview, {lang}, run {run}\n");
+                var start = await host.Start("frontend", "junior", lang);
+                var intro = uk ? "Доброго дня, досвіду не має, на веб дизайнера" : "Hi, no experience yet, I want to be a web designer";
+                log.AppendLine($"**Кандидат:** {intro}\n");
+                var afterIntro = await host.Answer(start.InterviewId, intro);
+                log.AppendLine($"**Агент:** {afterIntro.Message}\n");
+
+                var lifecycle = uk
+                    ? "Компонент проходить монтування, оновлення і розмонтування. useEffect дозволяє виконувати побічні ефекти на кожному з цих етапів. Раніше в класових компонентах для цього використовували componentDidMount, componentDidUpdate, componentWillUnmount. У сучасному React один хук useEffect об'єднує всі ці можливості."
+                    : "A component goes through mounting, updating and unmounting. useEffect lets you run side effects at each of these stages. Class components used componentDidMount, componentDidUpdate and componentWillUnmount for this. In modern React one useEffect hook combines all of these.";
+                await AnswerAndExplain(host, start.InterviewId, lifecycle, log);
+
+                await OnlyFrontendQuestion(host, "controlled");
+                var next = await host.Act(start.InterviewId, "next_question");
+                log.AppendLine($"**Агент:** {next.Message}\n");
+                var controlled = uk
+                    ? "Головна різниця в тому, хто зберігає та контролює дані форми: стан (state) самого компонента чи DOM-дерево браузера."
+                    : "The main difference is who stores and controls the form data: the component's own state or the browser's DOM tree.";
+                await AnswerAndExplain(host, start.InterviewId, controlled, log);
+            }
         }
 
         await File.WriteAllTextAsync(outPath, log.ToString(), System.Text.Encoding.UTF8);
         output.WriteLine(log.ToString());
     }
 
-    /// <summary>Leaves only the controlled vs uncontrolled components question among the frontend ones.</summary>
-    private static async Task OnlyControlledComponentsQuestion(InterviewTestHost host)
+    private static async Task AnswerAndExplain(InterviewTestHost host, Guid interviewId, string answer, System.Text.StringBuilder log)
+    {
+        log.AppendLine($"**Кандидат:** {answer}\n");
+        var scored = await host.Answer(interviewId, answer);
+        log.AppendLine($"**Агент [реакція, бал {scored.LastScore}]:** {scored.Message}\n");
+        log.AppendLine($"**Агент [еталон]:** {(await host.Act(interviewId, "explain_reference")).Message}\n");
+        log.AppendLine($"**Агент [чому такий бал]:** {(await host.Act(interviewId, "explain_answer")).Message}\n");
+    }
+
+    /// <summary>
+    /// Leaves one frontend question active: "lifecycle" (component lifecycle and useEffect)
+    /// or "controlled" (controlled vs uncontrolled components), in Ukrainian and in English.
+    /// </summary>
+    private static async Task OnlyFrontendQuestion(InterviewTestHost host, string which)
     {
         using var scope = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.CreateScope(host.Services);
         var db = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions
             .GetRequiredService<DevDialogue.Api.Data.AppDbContext>(scope.ServiceProvider);
+        // The seeded bank has Ukrainian questions only; English ones come from a built-in list at random.
+        if (!db.QuestionsBank.Any(q => q.QuestionText.StartsWith("What is the difference between controlled")))
+        {
+            db.QuestionsBank.AddRange(
+                new DevDialogue.Api.Models.Entities.QuestionBank
+                {
+                    Direction = "frontend",
+                    Level = "junior",
+                    Topic = "React Components & State",
+                    QuestionText = "What is the difference between controlled and uncontrolled components in React forms?",
+                    ExpectedAnswer = "Controlled components store value in React state updated via onChange; uncontrolled components keep value in the DOM accessed via ref."
+                },
+                new DevDialogue.Api.Models.Entities.QuestionBank
+                {
+                    Direction = "frontend",
+                    Level = "junior",
+                    Topic = "React Lifecycle & Hooks",
+                    QuestionText = "Tell me about the React component lifecycle and how the useEffect hook relates to it.",
+                    ExpectedAnswer = "The lifecycle covers mounting, updating and unmounting; useEffect runs side effects after render, reacts to its dependency array and returns a cleanup function that runs before the next effect and on unmount."
+                });
+            await db.SaveChangesAsync();
+        }
         foreach (var q in db.QuestionsBank.Where(q => q.Direction == "frontend").ToList())
         {
-            q.IsActive = q.QuestionText.Contains("controlled", StringComparison.OrdinalIgnoreCase);
+            q.IsActive = which == "controlled"
+                ? q.QuestionText.Contains("controlled", StringComparison.OrdinalIgnoreCase)
+                : q.QuestionText.Contains("життєвий цикл", StringComparison.OrdinalIgnoreCase) || q.QuestionText.Contains("lifecycle", StringComparison.OrdinalIgnoreCase);
         }
-        // The seeded bank has Ukrainian questions only; English ones come from a built-in list at random.
-        db.QuestionsBank.Add(new DevDialogue.Api.Models.Entities.QuestionBank
-        {
-            Direction = "frontend",
-            Level = "junior",
-            Topic = "React Components & State",
-            QuestionText = "What is the difference between controlled and uncontrolled components in React forms?",
-            ExpectedAnswer = "Controlled components store value in React state updated via onChange; uncontrolled components keep value in the DOM accessed via ref."
-        });
         await db.SaveChangesAsync();
     }
 

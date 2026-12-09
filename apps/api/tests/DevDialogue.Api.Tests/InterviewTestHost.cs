@@ -30,6 +30,12 @@ public sealed class FakeOllamaHandler : HttpMessageHandler
     public string? ReplyWhenAskedNoQuestion { get; set; }
     /// <summary>Reply to the second request after a reply reproached the candidate; null means the same <see cref="Reply"/>.</summary>
     public string? ReplyWhenAskedNoReproach { get; set; }
+    /// <summary>Reply to the second request after a reaction called a 60+ answer wrong; null means the same <see cref="Reply"/>.</summary>
+    public string? ReplyWhenAskedNotWrong { get; set; }
+    /// <summary>Reply to the second request after a reply came back cut off or with mixed letters; null means the same <see cref="Reply"/>.</summary>
+    public string? ReplyWhenAskedAgain { get; set; }
+    /// <summary>The raw JSON of the first ordinary reply, for example cut off by a straight quote; null means a normal one.</summary>
+    public string? FirstRawReply { get; set; }
     /// <summary>The first long reply (reference, explanation) comes back cut off, as invalid JSON.</summary>
     public bool BreakFirstLongReply { get; set; }
     /// <summary>How long a long reply (reference, explanation) takes; the request may be cancelled meanwhile.</summary>
@@ -75,6 +81,16 @@ public sealed class FakeOllamaHandler : HttpMessageHandler
         {
             content = JsonSerializer.Serialize(new { reply = ReplyWhenAskedNoReproach, emotion = "thinking" });
         }
+        else if (ReplyWhenAskedNotWrong != null && (system.Contains("вірне у відповіді не заперечуй", StringComparison.Ordinal)
+                                                    || system.Contains("don't deny what is true in the answer", StringComparison.Ordinal)))
+        {
+            content = JsonSerializer.Serialize(new { reply = ReplyWhenAskedNotWrong, emotion = "thinking" });
+        }
+        else if (ReplyWhenAskedAgain != null && (system.Contains("Цитати бери тільки в лапки «»", StringComparison.Ordinal)
+                                                 || system.Contains("змішано кирилицю й латиницю", StringComparison.Ordinal)))
+        {
+            content = JsonSerializer.Serialize(new { reply = ReplyWhenAskedAgain, emotion = "thinking" });
+        }
         else if (ReplyWhenAskedNoQuestion != null && (system.Contains("Напиши заново без жодного питання", StringComparison.Ordinal)
                                                       || system.Contains("Write it again with no question", StringComparison.Ordinal)))
         {
@@ -83,6 +99,11 @@ public sealed class FakeOllamaHandler : HttpMessageHandler
         else if (ReplyWhenAskedForVy != null && system.Contains("Напиши заново тільки на «ви»", StringComparison.Ordinal))
         {
             content = JsonSerializer.Serialize(new { reply = ReplyWhenAskedForVy, emotion = "thinking" });
+        }
+        else if (FirstRawReply != null && !system.Contains("Привітайся", StringComparison.Ordinal))
+        {
+            content = FirstRawReply;
+            FirstRawReply = null;
         }
         else
         {

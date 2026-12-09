@@ -8,7 +8,13 @@
   Якщо й друга спроба з питанням, код бере свою нейтральну фразу.
 - «reproach» — репліка дорікнула кандидату («ви заплуталися», «you made a mistake»); {words} — знайдені слова.
   Якщо й друга спроба з докором, код бере свій шаблон.
-- «quotes» — довга репліка (еталон, розбір бала) прийшла порожньою або обрізаною.
+- «not wrong» — реакція на відповідь з балом 60+ назвала її хибною («це не так», «не зовсім так»), хоча
+  твердження кандидата вірне, просто неповне; {words} — знайдені слова. Друга спроба лишається як є.
+- «mixed script» — у слові змішано кирилицю й латиницю («Hук»), і код не зміг це виправити сам; {words} — ці слова.
+  Якщо й друга спроба така, лишається перша.
+- «code block» — довга репліка (еталон, розбір) вписала код у речення, а не окремим блоком. Якщо й друга спроба така,
+  лишається перша, а речення з кодом код прибирає.
+- «quotes» — репліка прийшла порожньою або обрізаною (часто через прямі лапки всередині JSON).
 
 На фразу «Напиши заново тільки на «ви»» спирається тестовий фейк Ollama (InterviewTestHost.cs).
 
@@ -31,6 +37,30 @@ In the previous attempt you asked the candidate something or asked them to clari
 ## en reproach
 
 In the previous attempt you reproached the candidate ({words}). Don't: write it again without reproach, ignore typos and casual words, talk only about the substance.
+
+## uk not wrong
+
+У попередній спробі ти назвав хибним те, що кандидат сказав вірно ({words}). Неповне — не те саме, що неправильне. Напиши заново: вірне у відповіді не заперечуй, а скажи як факт, чого саме бракує.
+
+## en not wrong
+
+In the previous attempt you called wrong what the candidate said correctly ({words}). Incomplete is not wrong. Write it again: don't deny what is true in the answer, state as a fact what exactly is missing.
+
+## uk mixed script
+
+У попередній спробі в словах змішано кирилицю й латиницю ({words}). Напиши заново: українські слова тільки кирилицею, назви з коду (useEffect, ref) латиницею як у коді.
+
+## en mixed script
+
+In the previous attempt some words mix Cyrillic and Latin letters ({words}). Write it again: every word in Latin letters only.
+
+## uk code block
+
+У попередній спробі код був усередині речень. Код пиши тільки окремим блоком між ``` у самому кінці, після всіх абзаців; у реченнях коду не має бути.
+
+## en code block
+
+In the previous attempt the code was inside the sentences. Put code only in a separate block between ``` at the very end, after all paragraphs; no code inside sentences.
 
 ## uk quotes
 
