@@ -1928,6 +1928,8 @@ TEST_F(ViewModelTest, VoiceNoiseAfterAnAnswer_DoesNotMoveToTheNextQuestion) {
     NavigationViewModel navigation;
     ChatViewModel chat(interviewService, &navigation);
     chat.beginSession("interview-voice", "frontend", "junior", "uk", "First question", false);
+    // Before a score there are no actions, so no buttons and no hint in the subtitles.
+    EXPECT_TRUE(chat.voiceCommandWords().isEmpty());
 
     // Noise instead of an answer is not sent at all.
     EXPECT_EQ(chat.handleVoiceInput(QStringLiteral("Е-е.")), QString());
@@ -1938,6 +1940,8 @@ TEST_F(ViewModelTest, VoiceNoiseAfterAnAnswer_DoesNotMoveToTheNextQuestion) {
     ASSERT_TRUE(waitUntil([&]() { return !chat.isBusy(); }));
     ASSERT_TRUE(chat.awaitingNextAction());
     EXPECT_TRUE(chat.voiceNotice().isEmpty());
+    // The hint under the buttons in the subtitles names the same words.
+    EXPECT_EQ(chat.voiceCommandWords(), QString::fromUtf8("«далі», «еталон», «поясни бал»"));
 
     // Noise or unrelated words while the buttons are shown change nothing.
     chat.handleVoiceInput(QStringLiteral("мм"));

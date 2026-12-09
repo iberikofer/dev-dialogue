@@ -959,48 +959,130 @@ AppPage {
                         // Subtitles: the interviewer's current line, or what speech recognition heard from the candidate.
                         // The avatar is a native window over avatarSlot, so they sit right under it, never over the face.
                         // Hidden while the chat is open: the same text is there.
+                        // Once an answer is scored, the chat's follow-up buttons show on the right too,
+                        // so the interview goes on without opening the chat.
                         Rectangle {
                             id: subtitles
                             readonly property bool uk: chatVM.sessionLanguage === "uk"
                             Layout.fillWidth: true
                             readonly property bool candidate: page.heldAnswer !== ""
-                            visible: !page.chatOpen && (chatVM.subtitleText !== "" || candidate)
-                            implicitHeight: subtitleCol.implicitHeight + 16
+                            readonly property bool actions: chatVM.awaitingNextAction && chatVM.suggestedActions.length > 0
+                            visible: !page.chatOpen && (chatVM.subtitleText !== "" || candidate || actions)
+                            implicitHeight: Math.max(subtitleCol.implicitHeight, actions ? subtitleActions.implicitHeight : 0) + 16
                             radius: Theme.radiusMd
                             color: Theme.alpha("#000000", 0.6)
                             border.width: 1
                             border.color: Theme.borderFaint
 
-                            ColumnLayout {
-                                id: subtitleCol
-                                anchors.left: parent.left
-                                anchors.right: parent.right
-                                anchors.verticalCenter: parent.verticalCenter
+                            RowLayout {
+                                anchors.fill: parent
                                 anchors.leftMargin: 14
-                                anchors.rightMargin: 14
-                                spacing: 2
+                                anchors.rightMargin: subtitles.actions ? 8 : 14
+                                anchors.topMargin: 8
+                                anchors.bottomMargin: 8
+                                spacing: 12
 
-                                AppText {
-                                    id: subtitleLine
+                                ColumnLayout {
+                                    id: subtitleCol
                                     Layout.fillWidth: true
-                                    text: subtitles.candidate
-                                        ? (subtitles.uk ? "Ви: " : "You: ") + page.heldAnswer
-                                        : chatVM.subtitleText
-                                    color: subtitles.candidate ? Theme.blue200 : Theme.zinc100
-                                    font.pixelSize: Typography.sm
-                                    lineHeight: Typography.leadingRelaxed
-                                    horizontalAlignment: Text.AlignHCenter
-                                    wrapMode: Text.WordWrap
-                                    maximumLineCount: 3
-                                    elide: Text.ElideRight
+                                    Layout.alignment: Qt.AlignVCenter
+                                    spacing: 2
+
+                                    AppText {
+                                        id: subtitleLine
+                                        Layout.fillWidth: true
+                                        text: subtitles.candidate
+                                            ? (subtitles.uk ? "Ви: " : "You: ") + page.heldAnswer
+                                            : chatVM.subtitleText
+                                        color: subtitles.candidate ? Theme.blue200 : Theme.zinc100
+                                        font.pixelSize: Typography.sm
+                                        lineHeight: Typography.leadingRelaxed
+                                        horizontalAlignment: Text.AlignHCenter
+                                        wrapMode: Text.WordWrap
+                                        maximumLineCount: 3
+                                        elide: Text.ElideRight
+                                    }
+                                    AppText {
+                                        Layout.fillWidth: true
+                                        visible: subtitleLine.truncated
+                                        text: subtitles.uk ? "Повністю — у чаті" : "Full text in the chat"
+                                        color: Theme.zinc400
+                                        font.pixelSize: Typography.tiny
+                                        horizontalAlignment: Text.AlignHCenter
+                                    }
                                 }
-                                AppText {
-                                    Layout.fillWidth: true
-                                    visible: subtitleLine.truncated
-                                    text: subtitles.uk ? "Повністю — у чаті" : "Full text in the chat"
-                                    color: Theme.zinc400
-                                    font.pixelSize: Typography.tiny
-                                    horizontalAlignment: Text.AlignHCenter
+
+                                // The same actions and the same availability as the chat's action card.
+                                ColumnLayout {
+                                    id: subtitleActions
+                                    visible: subtitles.actions
+                                    Layout.alignment: Qt.AlignVCenter
+                                    // The buttons fill this column; without these the column would stretch over the text too.
+                                    Layout.fillWidth: false
+                                    Layout.preferredWidth: 196
+                                    Layout.maximumWidth: 196
+                                    spacing: 4
+
+                                    TactileButton {
+                                        visible: chatVM.suggestedActions.indexOf("explain_reference") >= 0
+                                        Layout.fillWidth: true
+                                        variant: "secondary"
+                                        text: (subtitles.uk ? "Поясни еталонну відповідь" : "Explain reference answer")
+                                        iconLeft: "book-open"
+                                        iconSize: 12
+                                        fontSize: Typography.tiny
+                                        implicitHeight: 28
+                                        enabled: !chatVM.isBusy && !chatVM.isCompleting
+                                        onClicked: chatVM.triggerFollowUpAction("explain_reference")
+                                    }
+                                    TactileButton {
+                                        visible: chatVM.suggestedActions.indexOf("explain_answer") >= 0
+                                        Layout.fillWidth: true
+                                        variant: "secondary"
+                                        text: (subtitles.uk ? "Поясни мою відповідь і бал" : "Explain my answer & score")
+                                        iconLeft: "info"
+                                        iconSize: 12
+                                        fontSize: Typography.tiny
+                                        implicitHeight: 28
+                                        enabled: !chatVM.isBusy && !chatVM.isCompleting
+                                        onClicked: chatVM.triggerFollowUpAction("explain_answer")
+                                    }
+                                    TactileButton {
+                                        visible: chatVM.suggestedActions.indexOf("next_question") >= 0
+                                        Layout.fillWidth: true
+                                        variant: "primary"
+                                        text: (subtitles.uk ? "Наступне питання" : "Next question")
+                                        iconRight: "arrow-right"
+                                        iconSize: 12
+                                        fontSize: Typography.tiny
+                                        implicitHeight: 28
+                                        enabled: !chatVM.isBusy && !chatVM.isCompleting
+                                        onClicked: chatVM.triggerFollowUpAction("next_question")
+                                    }
+                                    TactileButton {
+                                        visible: chatVM.suggestedActions.indexOf("finish") >= 0
+                                        Layout.fillWidth: true
+                                        variant: "success"
+                                        text: chatVM.isCompleting
+                                            ? (subtitles.uk ? "Формуємо звіт..." : "Generating...")
+                                            : (subtitles.uk ? "Завершити" : "Finish")
+                                        iconLeft: chatVM.isCompleting ? "" : "circle-check-big"
+                                        busy: chatVM.isCompleting
+                                        iconSize: 12
+                                        fontSize: Typography.tiny
+                                        implicitHeight: 28
+                                        enabled: !chatVM.isBusy && !chatVM.isCompleting
+                                        onClicked: chatVM.triggerFollowUpAction("finish")
+                                    }
+                                    AppText {
+                                        Layout.fillWidth: true
+                                        visible: chatVM.voiceCommandWords !== ""
+                                        text: (subtitles.uk ? "або скажіть: " : "or say: ") + chatVM.voiceCommandWords
+                                        color: Theme.zinc400
+                                        font.pixelSize: Typography.tiny
+                                        horizontalAlignment: Text.AlignHCenter
+                                        wrapMode: Text.WordWrap
+                                    }
                                 }
                             }
                         }

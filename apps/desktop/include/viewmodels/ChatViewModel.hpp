@@ -40,6 +40,8 @@ class ChatViewModel : public QObject, public support::BackendAware {
     // True after the interviewer scores an answer and offers follow-up choices instead of free text.
     Q_PROPERTY(bool awaitingNextAction READ awaitingNextAction NOTIFY actionStateChanged)
     Q_PROPERTY(QStringList suggestedActions READ suggestedActions NOTIFY actionStateChanged)
+    // The spoken words for the actions shown now: «далі», «еталон», «поясни бал», «завершити».
+    Q_PROPERTY(QString voiceCommandWords READ voiceCommandWords NOTIFY actionStateChanged)
     // Server-run progress: 0 = intro, 1..total = technical question; -1 when the server does not track it.
     Q_PROPERTY(int questionNumber READ questionNumber NOTIFY progressChanged)
     Q_PROPERTY(int totalQuestions READ totalQuestions NOTIFY progressChanged)
@@ -85,6 +87,7 @@ public:
     // «завершити»), or empty when it is not a command.
     static QString voiceCommand(const QString& text);
     QString voiceNotice() const { return m_voiceNotice; }
+    QString voiceCommandWords() const;
     QString subtitleText() const;
     bool subtitleFromCandidate() const;
 

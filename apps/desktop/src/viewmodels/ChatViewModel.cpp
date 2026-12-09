@@ -799,6 +799,16 @@ QString ChatViewModel::handleVoiceInput(const QString& text) {
     }
     // Not a command: say which words work instead of guessing an action.
     const bool uk = m_language == QLatin1String("uk");
+    setVoiceNotice(uk
+        ? QString::fromUtf8("Розпізнано: «%1». Це не команда: скажіть %2 або натисніть кнопку.")
+              .arg(heard, voiceCommandWords())
+        : QStringLiteral("Heard: “%1”. That is not a command: say %2 or press a button.")
+              .arg(heard, voiceCommandWords()));
+    return {};
+}
+
+QString ChatViewModel::voiceCommandWords() const {
+    const bool uk = m_language == QLatin1String("uk");
     QStringList words;
     if (m_suggestedActions.contains(QStringLiteral("next_question"))) {
         words << (uk ? QString::fromUtf8("«далі»") : QStringLiteral("“next”"));
@@ -812,12 +822,7 @@ QString ChatViewModel::handleVoiceInput(const QString& text) {
     if (m_suggestedActions.contains(QStringLiteral("finish"))) {
         words << (uk ? QString::fromUtf8("«завершити»") : QStringLiteral("“finish”"));
     }
-    setVoiceNotice(uk
-        ? QString::fromUtf8("Розпізнано: «%1». Це не команда: скажіть %2 або натисніть кнопку.")
-              .arg(heard, words.join(QStringLiteral(", ")))
-        : QStringLiteral("Heard: “%1”. That is not a command: say %2 or press a button.")
-              .arg(heard, words.join(QStringLiteral(", "))));
-    return {};
+    return words.join(QStringLiteral(", "));
 }
 
 QString ChatViewModel::handleDictation(const QString& text) {
