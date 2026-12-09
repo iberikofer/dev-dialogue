@@ -31,9 +31,10 @@ Item {
         let html = ""
         for (let i = 0; i < parts.length; ++i) {
             if (i % 2 === 1) {
-                // The first line of a block may name the language ("js").
+                // The first line of a block may name the language ("js"). Long lines wrap
+                // instead of being cut off at the bubble's edge.
                 const code = parts[i].replace(/^[\w+#.-]*\n/, "").replace(/\n+$/, "")
-                html += "<pre style=\"font-family:'" + Theme.fontMono + "'; background-color:" + Theme.zinc900 + "\">"
+                html += "<pre style=\"white-space:pre-wrap; font-family:'" + Theme.fontMono + "'; background-color:" + Theme.zinc900 + "\">"
                         + escape(code) + "</pre>"
             } else {
                 let part = parts[i]
