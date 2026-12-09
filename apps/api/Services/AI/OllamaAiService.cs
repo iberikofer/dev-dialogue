@@ -1015,53 +1015,6 @@ public class OllamaAiService : IAiService
         return BuildNonsenseFallbackCommentStyled(userAnswer, isUk, retryMode, retryAttempt, recentAssistantReplies, styleIdx);
     }
 
-    private async Task<string> GenerateNextQuestionLeadInAsync(
-        List<InterviewMessageDto> transcript,
-        string nextTopic,
-        bool isUk,
-        CancellationToken cancellationToken)
-    {
-        int? lastScore = null;
-        for (int i = transcript.Count - 1; i >= 0; i--)
-        {
-            if (transcript[i].Role == "assistant" && transcript[i].Criteria is { Count: > 0 } crit && crit.TryGetValue("total", out var t))
-            {
-                lastScore = t;
-                break;
-            }
-            var m = Regex.Match(transcript[i].Content, @"(?:Оцінка|Score)\s*:\s*(\d{1,3})\s*/\s*100", RegexOptions.IgnoreCase);
-            if (m.Success && int.TryParse(m.Groups[1].Value, out var parsed))
-            {
-                lastScore = parsed;
-                break;
-            }
-        }
-
-        var systemPrompt = isUk
-            ? "Ти — Владислав, живий український IT-інтерв'ювер. Напиши ОДНЕ коротке природне речення-перехід (до 12 слів) до наступного технічного запитання, враховуючи бал попередньої відповіді. Без привітань, закінчуй двокрапкою. Тільки JSON: {\"lead\":\"...\"}."
-            : "You are Vladyslav, a technical interviewer. Write ONE short natural transition phrase (under 12 words, ending with a colon) to the next topic based on the previous score. Return ONLY JSON: {\"lead\":\"...\"}.";
-
-        var userPrompt = isUk
-            ? $"Попередній бал: {(lastScore.HasValue ? $"{lastScore}/100" : "невідомо")}\nНаступна тема: {nextTopic}"
-            : $"Previous score: {(lastScore.HasValue ? $"{lastScore}/100" : "unknown")}\nNext topic: {nextTopic}";
-
-        var json = await TryCallOllamaJsonAsync(systemPrompt, userPrompt, cancellationToken, numPredict: 80, temperature: 0.4);
-        var lead = ExtractJsonString(json, "lead")?.Trim();
-
-        if (!string.IsNullOrWhiteSpace(lead) && lead.Length <= 110)
-        {
-            return lead.EndsWith(':') || lead.EndsWith('.') ? lead : lead + ":";
-        }
-
-        if (isUk)
-        {
-            return lastScore is <= 15
-                ? "Гаразд, рухаємось далі до наступного питання:"
-                : "Добре, переходимо до наступної теми:";
-        }
-        return "Alright, moving on to the next question:";
-    }
-
     private static CriteriaEvaluationResult BuildCriteriaResult(
         int acc,
         int comp,
