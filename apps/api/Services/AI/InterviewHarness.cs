@@ -790,6 +790,15 @@ public static class InterviewHarness
     // Code in plain text: «() =>», «const x =», «<input />», «= useRef(».
     private static readonly Regex LooseCode = new(@"=>|\b[Cc]onst\s+[\w\[\]{},\s]+?=|<\w+[^<>]*/>|=\s*use[A-Z]\w*\s*\(", RegexOptions.Compiled);
 
+    /// <summary>The first finished ``` block with some code in it, or null: a code example asked for on its own.</summary>
+    public static string? CodeBlockOf(string? reply)
+    {
+        var block = CodeFence.Match((reply ?? string.Empty).Replace("\r\n", "\n"));
+        // Between the line that opens the block («```jsx») and the closing ```.
+        var lines = block.Value.Split('\n');
+        return block.Success && lines.Length > 2 && lines[1..^1].Any(l => l.Trim().Length > 0) ? block.Value : null;
+    }
+
     /// <summary>True when the text has code outside ``` blocks, written into the sentences.</summary>
     public static bool HasLooseCode(string? text)
         => !string.IsNullOrEmpty(text) && LooseCode.IsMatch(CodeFence.Replace(text, " "));

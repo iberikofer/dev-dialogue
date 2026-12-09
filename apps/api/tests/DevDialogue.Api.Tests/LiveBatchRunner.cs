@@ -215,7 +215,10 @@ public class LiveBatchRunner(ITestOutputHelper output)
             sb.AppendLine($"- {key}: {refs.Count(r => Is(r.Verdict, key))} of {refs.Count}");
         }
         sb.AppendLine($"- comparison question without when to pick each: {refs.Count(r => !Is(r.Verdict, "when_each"))}");
-        sb.AppendLine($"- code example off the question: {refs.Count(r => !Is(r.Verdict, "code_on_topic"))}");
+        // The judge often says false for a reply without code, although it is told to say true: only replies with code count.
+        var withCode = refs.Where(r => r.Text.Contains("```")).ToList();
+        sb.AppendLine($"- code example off the question: {withCode.Count(r => !Is(r.Verdict, "code_on_topic"))} of {withCode.Count} with code");
+        sb.AppendLine($"- no code example (pm not counted): {refs.Count(r => !r.File.Contains("-pm-") && !r.Text.Contains("```"))} of {refs.Count(r => !r.File.Contains("-pm-"))}");
         sb.AppendLine($"\n## Score explanations: {exps.Count}\n");
         sb.AppendLine($"- matches the score: {exps.Count(r => Is(r.Verdict, "matches_score"))} of {exps.Count}");
         sb.AppendLine($"- names a gap the answer does not have: {exps.Count(r => Is(r.Verdict, "invented_gap"))}");
@@ -239,7 +242,8 @@ public class LiveBatchRunner(ITestOutputHelper output)
             var bad = r.Label switch
             {
                 _ when r.Label.StartsWith("language: ") => Is(r.Verdict, "grammar_error") || Is(r.Verdict, "russian_word") || Is(r.Verdict, "officialese"),
-                "reference" => !Is(r.Verdict, "complete") || !Is(r.Verdict, "how") || !Is(r.Verdict, "when_each") || !Is(r.Verdict, "code_on_topic"),
+                "reference" => !Is(r.Verdict, "complete") || !Is(r.Verdict, "how") || !Is(r.Verdict, "when_each") || (r.Text.Contains("```") && !Is(r.Verdict, "code_on_topic"))
+                               || (!r.File.Contains("-pm-") && !r.Text.Contains("```")),
                 "evaluation" => Is(r.Verdict, "invented_gap") || Is(r.Verdict, "invented_mention") || Is(r.Verdict, "wrong_claim")
                                 || (r.Score >= 70 && !Is(r.Verdict, "names_gap")),
                 _ => !Is(r.Verdict, "matches_score") || Is(r.Verdict, "invented_gap") || Is(r.Verdict, "generic_advice")
@@ -263,8 +267,9 @@ public class LiveBatchRunner(ITestOutputHelper output)
             "what: it says what the thing is. how: it explains how it works. when: it says when it is used. " +
             "mistake: it names a common mistake. complete: someone who reads it could answer the question well. " +
             "when_each: if the question compares two things (X vs Y, the difference between X and Y), it says when to pick X and when to pick Y; " +
-            "true if the question compares nothing. code_on_topic: the code example shows exactly what the question asks about, " +
-            "not a side action (for reading an uncontrolled input, inputRef.current.value, not focus()); true if there is no code.",
+            "true if the question compares nothing. code_on_topic: the code example shows exactly what the question asks about, in use, " +
+            "not a side action and not only a declaration or setup (for uncontrolled inputs it reads inputRef.current.value; " +
+            "focus() or a bare ref={inputRef} is off topic); for a comparison it shows both options; true if there is no code.",
             $"Question: {question}\nExplanation: {reply}");
 
         public static Task<JsonElement> Explanation(HttpClient http, string question, string answer, int score, string reply, string reaction) => Ask(http,

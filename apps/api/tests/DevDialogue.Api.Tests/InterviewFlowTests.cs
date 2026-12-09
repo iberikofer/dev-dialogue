@@ -291,6 +291,61 @@ public class InterviewFlowTests
         Assert.NotNull(explanation.LastScore);
     }
 
+    private const string ReferenceText =
+        "Uncontrolled поле тримає своє значення в DOM, а не в стані React. Значення читають через ref тоді, коли воно потрібне.\n\n" +
+        "Так роблять у простих формах, де значення потрібне лише при відправці. Часта помилка — читати ref до монтування.";
+
+    [Theory]
+    [InlineData("frontend", true)]
+    [InlineData("pm", false)]
+    public async Task ReferenceWithoutCode_GetsACodeBlockAskedForSeparately_ExceptInPm(string direction, bool expectCode)
+    {
+        using var host = new InterviewTestHost();
+        host.Ollama.CodeReply = "{\"reply\":\"```jsx\\nconst value = inputRef.current.value;\\n```\"}";
+        var start = await host.Start(direction);
+        await host.Answer(start.InterviewId, Intro);
+        await host.Answer(start.InterviewId, "Значення лежить у DOM, а читають його через ref, коли треба відправити форму.");
+        host.Ollama.Reply = ReferenceText;
+
+        var reference = await host.Act(start.InterviewId, "explain_reference");
+
+        Assert.StartsWith(ReferenceText, reference.Message);
+        Assert.Equal(expectCode, reference.Message.EndsWith("\n\n```jsx\nconst value = inputRef.current.value;\n```"));
+        Assert.Equal(expectCode, host.Ollama.Requests.Any(r => r.System.Contains("Дай тільки короткий приклад коду")));
+    }
+
+    [Theory]
+    [InlineData("{\"reply\":\"\"}")]
+    [InlineData("{\"reply\":\"Код тут не потрібен.\"}")]
+    public async Task ReferenceWithoutCode_StaysAsItIs_WhenTheModelGivesNoCodeBlock(string codeReply)
+    {
+        using var host = new InterviewTestHost();
+        host.Ollama.CodeReply = codeReply;
+        var start = await host.Start();
+        await host.Answer(start.InterviewId, Intro);
+        await host.Answer(start.InterviewId, "Значення лежить у DOM, а читають його через ref, коли треба відправити форму.");
+        host.Ollama.Reply = ReferenceText;
+
+        var reference = await host.Act(start.InterviewId, "explain_reference");
+
+        Assert.Equal(ReferenceText, reference.Message);
+    }
+
+    [Fact]
+    public async Task ReferenceWithCode_IsNotAskedForMoreCode()
+    {
+        using var host = new InterviewTestHost();
+        var start = await host.Start();
+        await host.Answer(start.InterviewId, Intro);
+        await host.Answer(start.InterviewId, "Значення лежить у DOM, а читають його через ref, коли треба відправити форму.");
+        host.Ollama.Reply = ReferenceText + "\n\n```jsx\nconst value = inputRef.current.value;\n```";
+
+        var reference = await host.Act(start.InterviewId, "explain_reference");
+
+        Assert.Equal(host.Ollama.Reply, reference.Message);
+        Assert.DoesNotContain(host.Ollama.Requests, r => r.System.Contains("Дай тільки короткий приклад коду"));
+    }
+
     [Fact]
     public async Task UkrainianInterviewer_AddressesTheCandidateOnVy_InEveryReply()
     {

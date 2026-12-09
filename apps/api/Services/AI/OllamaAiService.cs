@@ -436,6 +436,21 @@ public class OllamaAiService : IAiService
             return SlowModelOutcome(progress, totalQuestions, isUk);
         }
 
+        // Half the technical references came without a code example. Asking for the whole reference again doubles
+        // the wait, so only a code block is asked for and added at the end. PM topics are processes: no code there.
+        if (!string.IsNullOrWhiteSpace(explanation) && !explanation.Contains("```")
+            && !string.Equals(interview.Direction, "pm", StringComparison.OrdinalIgnoreCase))
+        {
+            var (codeJson, codeTimedOut) = await CallModelAsync(_prompts.Text("reference", $"{lang} code system"), userPrompt,
+                cancellationToken, numPredict: 250, temperature: 0.3, _replyLimit);
+            var code = codeTimedOut ? null : InterviewHarness.CodeBlockOf(ExtractJsonString(codeJson, "reply"));
+            DebugTraceLog.Add("AI Reference", code == null ? "no code block, none given when asked" : "no code block -> added the one asked for");
+            if (code != null)
+            {
+                explanation += "\n\n" + code;
+            }
+        }
+
         if (string.IsNullOrWhiteSpace(explanation))
         {
             explanation = !string.IsNullOrWhiteSpace(expected)

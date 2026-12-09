@@ -596,6 +596,17 @@ public class InterviewHarnessTests
     public void Humanize_FixesRussianWords()
         => Assert.Equal("Це значення читається через ref.", InterviewHarness.Humanize("Это значення читається через ref."));
 
+    [Theory]
+    [InlineData("```jsx\nconst v = inputRef.current.value;\n```", "```jsx\nconst v = inputRef.current.value;\n```")]
+    [InlineData("Ось приклад:\n\n```sql\nCREATE INDEX ix ON users(email);\n```\n\nІ все.", "```sql\nCREATE INDEX ix ON users(email);\n```")]
+    [InlineData("```\nconst v = 1;\n```", "```\nconst v = 1;\n```")]
+    [InlineData("Код тут не потрібен.", null)]
+    [InlineData("```jsx\nconst v = inputRef.current", null)]
+    [InlineData("```\n\n```", null)]
+    [InlineData("", null)]
+    public void CodeBlockOf_ReturnsTheFirstFinishedCodeBlock(string reply, string? expected)
+        => Assert.Equal(expected, InterviewHarness.CodeBlockOf(reply));
+
     private static readonly string[] Greetings =
         ["Добрий день, я Владислав.", "Вітаю, мене звати Владислав.", "Вітаю на співбесіді, я Владислав."];
 
