@@ -868,6 +868,37 @@ public class InterviewFlowTests
     }
 
     [Fact]
+    public async Task DemoMode_CountsAnswers_MovesToQuestions_AndEndsInAReport_WithoutPraiseOrQuestions()
+    {
+        using var host = new InterviewTestHost(technicalQuestions: 2, mock: true);
+        var start = await host.Start();
+
+        var afterIntro = await host.Answer(start.InterviewId, Intro);
+        Assert.Equal(1, afterIntro.QuestionNumber);
+        var question = afterIntro.Message.Split("\n\n").Last();
+
+        var first = await host.Answer(start.InterviewId, await host.ReferenceFor(question));
+        Assert.Equal(1, first.AnsweredQuestions);
+        Assert.True(first.AwaitingNextAction);
+        Assert.NotNull(first.LastScore);
+
+        var second = await host.Act(start.InterviewId, InterviewHarness.Actions.NextQuestion);
+        Assert.Equal(2, second.QuestionNumber);
+        var last = await host.Answer(start.InterviewId, "Я не знаю.");
+        Assert.Equal(2, last.AnsweredQuestions);
+        Assert.Contains(InterviewHarness.Actions.Finish, last.SuggestedActions!);
+
+        foreach (var reaction in new[] { first.Message, last.Message })
+        {
+            Assert.DoesNotContain("?", reaction);
+            Assert.Empty(InterviewHarness.FindPhrases(reaction, ["чудово", "відмінно", "гарне пояснення", "дякую за відповідь"]));
+        }
+
+        var report = await host.Complete(start.InterviewId);
+        Assert.Equal(2, report.Feedback.QuestionScores.Count);
+    }
+
+    [Fact]
     public async Task OfflineDemoMode_StillRunsAnInterviewToItsReport_WithCameraDataIgnored()
     {
         using var host = new InterviewTestHost(mock: true);

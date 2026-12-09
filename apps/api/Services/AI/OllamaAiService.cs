@@ -1420,6 +1420,13 @@ public class OllamaAiService : IAiService
         double temperature,
         TimeSpan limit)
     {
+        // Demo mode: no model at all. Every reply falls back to the harness's own templates and heuristics,
+        // so the interview still runs to its report the same way, only without the model's words.
+        if (_aiMode?.IsMock == true)
+        {
+            return (null, false);
+        }
+
         using var timer = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timer.CancelAfter(limit);
         JsonElement? json = null;

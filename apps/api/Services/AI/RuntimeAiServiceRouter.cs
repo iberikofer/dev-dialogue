@@ -4,27 +4,20 @@ using DevDialogue.Api.Models.Entities;
 namespace DevDialogue.Api.Services.AI;
 
 /// <summary>
-/// Routes IAiService calls dynamically according to AiRuntimeModeState:
-/// - "Cloud" / "Ollama" -> full interviewer harness (OllamaAiService)
-/// - "Mock" -> deterministic offline MockAiService
+/// Routes IAiService calls to the interviewer harness (OllamaAiService) in every mode.
+/// In "Mock" (demo) mode the harness calls no model and uses its own templates, so a demo interview
+/// counts answers, moves through its stages and ends in a report like a real one.
 /// </summary>
 public sealed class RuntimeAiServiceRouter : IAiService
 {
-    private readonly AiRuntimeModeState _modeState;
     private readonly OllamaAiService _harnessService;
-    private readonly MockAiService _mockService;
 
-    public RuntimeAiServiceRouter(
-        AiRuntimeModeState modeState,
-        OllamaAiService harnessService,
-        MockAiService mockService)
+    public RuntimeAiServiceRouter(OllamaAiService harnessService)
     {
-        _modeState = modeState;
         _harnessService = harnessService;
-        _mockService = mockService;
     }
 
-    private IAiService ActiveService => _modeState.IsMock ? _mockService : _harnessService;
+    private IAiService ActiveService => _harnessService;
 
     public string? FirstMessageKind => ActiveService.FirstMessageKind;
 

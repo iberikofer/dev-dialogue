@@ -165,7 +165,7 @@ public sealed class InterviewTestHost : IDisposable
     /// <param name="liveOllamaUrl">Talk to a real Ollama at this address instead of the fake one.</param>
     /// <param name="liveClient">A new HttpClient for the real Ollama (for example with a time limit per request); the service sets its address, so it cannot be shared.</param>
     /// <param name="longReplyTimeoutSeconds">Time limit for a long reply (the service's default is 180 s).</param>
-    /// <param name="mock">Run the offline demo mode (MockAiService) through the same router as the API.</param>
+    /// <param name="mock">Run the offline demo mode (no model, the harness's templates) through the same router as the API.</param>
     public InterviewTestHost(int technicalQuestions = 5, string? liveOllamaUrl = null, HttpClient? liveClient = null,
         double? longReplyTimeoutSeconds = null, double? replyTimeoutSeconds = null, bool mock = false)
     {
@@ -203,7 +203,7 @@ public sealed class InterviewTestHost : IDisposable
             NullLogger<OllamaAiService>.Instance,
             mode,
             Profile);
-        _service = new RuntimeAiServiceRouter(mode, _ai, new MockAiService(Services.GetRequiredService<IServiceScopeFactory>()));
+        _service = new RuntimeAiServiceRouter(_ai);
         if (liveClient != null)
         {
             // The service sets a 60 s limit on its client; the given client has its own limit per request and a retry.
