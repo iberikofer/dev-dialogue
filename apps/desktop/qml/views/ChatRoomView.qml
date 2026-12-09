@@ -8,7 +8,7 @@ import DevDialogue.App
 // Zoom-style Interview Room:
 // - When Chat is closed: Sidebar visible on left; 50/50 Zoom tiles (Vladyslav + You).
 // - When Chat is opened: Sidebar hides (Main.qml), Chat Drawer opens on the LEFT
-//   for maximum space, and BOTH Video Tiles (Vladyslav + your icon/webcam) stay visible.
+//   for maximum space, and BOTH Tiles (Vladyslav + your icon) stay visible.
 AppPage {
     id: page
 
@@ -58,39 +58,6 @@ AppPage {
         if (settingsVM.micMode === "hold" && micService.recording) {
             micService.stopAndTranscribe()
         }
-    }
-
-    function triggerCameraAction() {
-        if (webcamService.active) {
-            webcamService.setActive(false)
-            return
-        }
-        if (!webcamService.permissionGranted || !webcamService.osPermissionAllowed) {
-            deviceSettings.pendingAction = "cam"
-            deviceSettings.open = true
-            return
-        }
-        webcamService.setActive(true)
-    }
-
-    function visualHeatColor(score) {
-        const s = Math.max(0, Math.min(100, score))
-        if (s >= 50) {
-            const t = (s - 50) / 50.0
-            return Qt.rgba(
-                0.96 + (0.06 - 0.96) * t,
-                0.62 + (0.73 - 0.62) * t,
-                0.04 + (0.51 - 0.04) * t,
-                1.0
-            )
-        }
-        const t = s / 50.0
-        return Qt.rgba(
-            0.94 + (0.96 - 0.94) * t,
-            0.27 + (0.62 - 0.27) * t,
-            0.27 + (0.04 - 0.27) * t,
-            1.0
-        )
     }
 
     function activeSoundShortName() {
@@ -143,9 +110,6 @@ AppPage {
 
     active: active_
     onActiveChanged: {
-        if (!active && webcamService.active) {
-            webcamService.setActive(false)
-        }
         if (!active) {
             micService.cancelRecording()
             micService.stopMicTest()
@@ -154,8 +118,7 @@ AppPage {
             input.area.forceActiveFocus()
         }
         if (active && !page.devicePromptShownThisRun &&
-                (!micService.permissionGranted || !webcamService.permissionGranted ||
-                 !micService.osPermissionAllowed || !webcamService.osPermissionAllowed)) {
+                (!micService.permissionGranted || !micService.osPermissionAllowed)) {
             page.devicePromptShownThisRun = true
             Qt.callLater(() => {
                 deviceSettings.pendingAction = ""
@@ -188,23 +151,10 @@ AppPage {
                 micService.toggleMuted()
             }
         }
-        function onCameraToggleTriggered() {
-            if (page.active_ && !deviceSettings.open) {
-                page.triggerCameraAction()
-            }
-        }
         function onAiMuteTriggered() {
             if (page.active_) {
                 chatVM.toggleAvatarMute()
             }
-        }
-    }
-
-    Connections {
-        target: webcamService
-        function onPermissionRequired() {
-            deviceSettings.pendingAction = "cam"
-            deviceSettings.open = true
         }
     }
 
@@ -786,7 +736,7 @@ AppPage {
             }
         }
 
-        // RIGHT: Side-by-side Zoom Video Grid (always keeps both Vladyslav & your Icon/Webcam visible!) + Controls Bar
+        // RIGHT: Side-by-side Zoom Video Grid (always keeps both Vladyslav & your Icon visible!) + Controls Bar
         ColumnLayout {
             Layout.fillWidth: true
             Layout.minimumWidth: 320
@@ -884,7 +834,7 @@ AppPage {
                     }
                 }
 
-                // Tile 2: Candidate Self-View (Your Icon + Name, or Live Webcam when enabled)
+                // Tile 2: Candidate Self-View (Your Icon + Name)
                 Rectangle {
                     id: candidateTile
                     Layout.fillWidth: true
@@ -893,11 +843,9 @@ AppPage {
                     radius: Theme.radiusLg
                     color: "#0b0e14"
                     border.width: 1
-                    border.color: webcamService.active && webcamService.hasFrame
-                        ? Theme.alpha(Theme.emerald500, 0.45)
-                        : (!chatVM.isBusy && !chatVM.awaitingNextAction
-                            ? Theme.alpha(Theme.blue500, 0.35)
-                            : Theme.borderGlass)
+                    border.color: !chatVM.isBusy && !chatVM.awaitingNextAction
+                        ? Theme.alpha(Theme.blue500, 0.35)
+                        : Theme.borderGlass
                     clip: true
 
                     Rectangle {
@@ -908,134 +856,9 @@ AppPage {
                         }
                     }
 
-                    // Live mirrored webcam feed when activated
-                    Image {
-                        id: webcamPreview
-                        anchors.fill: parent
-                        anchors.margins: 2
-                        visible: webcamService.active && webcamService.hasFrame
-                        source: webcamService.active ? ("image://webcam/frame?" + webcamService.frameRevision) : ""
-                        cache: false
-                        fillMode: Image.PreserveAspectCrop
-                        smooth: true
-                        transform: Scale { origin.x: webcamPreview.width / 2; xScale: -1 }
-                    }
-
-                    // Overlay top label & status when camera is on or errored
-                    RowLayout {
-                        anchors.top: parent.top
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.margins: 10
-                        spacing: 6
-
-                        Badge {
-                            visible: webcamService.active
-                            tone: "emerald"
-                            dot: true
-                            mono: true
-                            text: qsTr("LIVE")
-                            fontSize: Typography.micro
-                        }
-
-                        Item { Layout.fillWidth: true }
-
-                        Badge {
-                            visible: webcamService.statusText !== "" && !(webcamService.active && webcamService.hasFrame)
-                            tone: webcamService.active ? "amber" : "red"
-                            mono: true
-                            text: webcamService.statusText
-                            fontSize: Typography.micro
-                        }
-
-                        // Minimal green-to-red privacy & live visual score + emotion + scoring toggle pill
-                        Rectangle {
-                            id: camPrivacyPill
-                            visible: webcamService.active && webcamService.hasFrame
-                            readonly property color scoreColor: page.visualHeatColor(webcamService.visualScore)
-                            implicitWidth: camPrivacyRow.implicitWidth + 16
-                            implicitHeight: 24
-                            radius: 12
-                            color: Theme.alpha("#090b10", 0.82)
-                            border.width: 1
-                            border.color: Theme.alpha(scoreColor, 0.60)
-
-                            MouseArea {
-                                id: camPrivacyClick
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: webcamService.includeInScore = !webcamService.includeInScore
-                            }
-
-                            RowLayout {
-                                id: camPrivacyRow
-                                anchors.centerIn: parent
-                                spacing: 5
-
-                                Rectangle {
-                                    implicitWidth: 8
-                                    implicitHeight: 8
-                                    radius: 4
-                                    color: camPrivacyPill.scoreColor
-                                    Behavior on color { ColorAnimation { duration: 220 } }
-                                }
-
-                                MonoText {
-                                    text: webcamService.visualScore
-                                    color: Theme.zinc100
-                                    font.pixelSize: Typography.micro
-                                    font.weight: Typography.bold
-                                }
-
-                                AppText {
-                                    text: "· " + webcamService.detectedEmotionLabel
-                                    color: Theme.zinc300
-                                    font.pixelSize: Typography.micro
-                                }
-
-                                Icon {
-                                    name: webcamService.includeInScore ? "shield-check" : "eye"
-                                    size: 11
-                                    color: webcamService.includeInScore ? camPrivacyPill.scoreColor : Theme.zinc400
-                                }
-                            }
-
-                            AppToolTip {
-                                visible: camPrivacyClick.containsMouse
-                                text: chatVM.sessionLanguage === "uk"
-                                    ? "Локальний аналіз (%1 FPS + %2): кадри не виходять за межі ПК\nЗагалом: %3/100 (%9) · Наявність: %4 · Руки: %5 · Світло: %6 · Вигляд: %7 · Постава: %8 · Емоції: %10\nВрахування камери в балі відповіді: %11 (натисніть щоб перемкнути)"
-                                        .arg(webcamService.visionFps)
-                                        .arg(webcamService.visionModelName)
-                                        .arg(webcamService.visualScore)
-                                        .arg(webcamService.presenceScore)
-                                        .arg(webcamService.handsScore)
-                                        .arg(webcamService.lightingScore)
-                                        .arg(webcamService.appearanceScore)
-                                        .arg(webcamService.postureScore)
-                                        .arg(webcamService.detectedEmotionLabel)
-                                        .arg(webcamService.emotionScore)
-                                        .arg(webcamService.includeInScore ? "УВІМК. (15%)" : "ВИМК.")
-                                    : qsTr("Local privacy-first analysis (%1 FPS + %2): frames stay on device\nOverall: %3/100 (%9) · Presence: %4 · Hands: %5 · Light: %6 · Look: %7 · Posture: %8 · Emotion: %10\nInclude camera in answer score: %11 (click to toggle)")
-                                        .arg(webcamService.visionFps)
-                                        .arg(webcamService.visionModelName)
-                                        .arg(webcamService.visualScore)
-                                        .arg(webcamService.presenceScore)
-                                        .arg(webcamService.handsScore)
-                                        .arg(webcamService.lightingScore)
-                                        .arg(webcamService.appearanceScore)
-                                        .arg(webcamService.postureScore)
-                                        .arg(webcamService.detectedEmotionLabel)
-                                        .arg(webcamService.emotionScore)
-                                        .arg(webcamService.includeInScore ? "ON (15%)" : "OFF")
-                            }
-                        }
-                    }
-
-                    // User Icon + Name (always visible cleanly when webcam is off!)
+                    // User Icon + Name
                     ColumnLayout {
                         anchors.centerIn: parent
-                        visible: !(webcamService.active && webcamService.hasFrame)
                         spacing: 10
 
                         Rectangle {
@@ -1073,32 +896,10 @@ AppPage {
                         }
                     }
 
-                    // Minimal floating name badge when live webcam is visible
-                    Rectangle {
-                        visible: webcamService.active && webcamService.hasFrame
-                        anchors.bottom: parent.bottom
-                        anchors.left: parent.left
-                        anchors.margins: 10
-                        implicitWidth: camNameLabel.implicitWidth + 16
-                        implicitHeight: 26
-                        radius: Theme.radiusSm
-                        color: Theme.alpha("#090b10", 0.72)
-                        border.width: 1
-                        border.color: Theme.borderFaint
-
-                        AppText {
-                            id: camNameLabel
-                            anchors.centerIn: parent
-                            text: settingsVM.displayName
-                            font.pixelSize: Typography.xs
-                            font.weight: Typography.medium
-                            color: Theme.zinc100
-                        }
-                    }
                 }
             }
 
-            // Zoom Bottom Toolbar (Mute / Stop / VOL / Sound Mode + Sound Cycler / Webcam / Open Chat)
+            // Zoom Bottom Toolbar (Mute / Stop / VOL / Sound Mode + Sound Cycler / Devices / Open Chat)
             Rectangle {
                 Layout.fillWidth: true
                 implicitHeight: 52
@@ -1297,26 +1098,8 @@ AppPage {
                     }
 
                     TactileButton {
-                        id: webcamBtn
-                        variant: webcamService.active ? "success" : "secondary"
-                        iconLeft: webcamService.active ? "video" : "video-off"
-                        iconSize: 15
-                        text: chatVM.sessionLanguage === "uk" ? "Камера" : qsTr("Camera")
-                        fontSize: Typography.xs
-                        leftPadding: 12
-                        rightPadding: 12
-                        implicitHeight: 34
-                        onClicked: page.triggerCameraAction()
-                        AppToolTip {
-                            visible: webcamBtn.hovered
-                            text: (webcamService.selectedCameraName.length > 0 ? webcamService.selectedCameraName : (chatVM.sessionLanguage === "uk" ? "Веб-камера" : qsTr("Webcam"))) + " · " + settingsVM.cameraToggleShortcut
-                        }
-                    }
-
-                    TactileButton {
                         id: devicesBtn
-                        variant: (!micService.permissionGranted || !webcamService.permissionGranted ||
-                                  !micService.osPermissionAllowed || !webcamService.osPermissionAllowed)
+                        variant: (!micService.permissionGranted || !micService.osPermissionAllowed)
                             ? "soft"
                             : "secondary"
                         iconLeft: "sliders-horizontal"
@@ -1333,8 +1116,8 @@ AppPage {
                         AppToolTip {
                             visible: devicesBtn.hovered
                             text: chatVM.sessionLanguage === "uk"
-                                ? "Вибір мікрофона, камери та дозволи (Meet / Teams)"
-                                : qsTr("Select microphone, webcam and permissions")
+                                ? "Вибір мікрофона та дозволи"
+                                : qsTr("Select microphone and permissions")
                         }
                     }
 
@@ -1366,11 +1149,6 @@ AppPage {
             if (!open) {
                 pendingAction = ""
                 micService.stopMicTest()
-            }
-        }
-        onApprovedAction: (action) => {
-            if (action === "cam") {
-                page.triggerCameraAction()
             }
         }
     }

@@ -153,7 +153,6 @@ void ChatViewModel::sendAnswer(const QString& text) {
 
     const int token = m_sessionToken;
     QPointer<ChatViewModel> self(this);
-    const auto liveVisualContext = m_visualContextProbe ? m_visualContextProbe() : std::nullopt;
     showThinking();
     m_interviewService->sendMessage(
         m_interviewId, answer,
@@ -192,9 +191,7 @@ void ChatViewModel::sendAnswer(const QString& text) {
                 emit self->sessionChanged();
             }
             self->scheduleFallbackReply(answersBefore);
-        },
-        QString(),
-        liveVisualContext);
+        });
 }
 
 void ChatViewModel::triggerFollowUpAction(const QString& action) {
@@ -311,7 +308,6 @@ void ChatViewModel::completeInterview() {
         finish(-1);
         return;
     }
-    const auto visual = m_visualAssessmentProbe ? m_visualAssessmentProbe() : std::nullopt;
     const int token = m_sessionToken;
     m_interviewService->completeInterview(
         interviewId,
@@ -334,8 +330,7 @@ void ChatViewModel::completeInterview() {
             self->setErrorMessage(message);
             self->setCompleting(false);
             self->m_clock.start();
-        },
-        visual);
+        });
 }
 
 void ChatViewModel::resetSession(const QString& interviewId, const QString& direction, const QString& level,
@@ -404,13 +399,6 @@ void ChatViewModel::recordLocalInterview() const {
     interview.createdAt = m_startedAt;
     interview.updatedAt = support::nowIso();
     interview.transcript = m_messages.messages();
-    if (m_visualAssessmentProbe) {
-        if (const auto vis = m_visualAssessmentProbe(); vis.has_value()) {
-            models::InterviewFeedbackReport rep = demo::reportFromTranscript(m_direction, interview.transcript, m_language);
-            rep.visualAssessment = vis;
-            interview.feedback = rep;
-        }
-    }
     demo::recordFinishedInterview(interview);
 }
 

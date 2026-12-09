@@ -42,14 +42,12 @@ public:
         const QString& id,
         const QString& content,
         network::ApiCallback<models::SendMessageResponse> callback,
-        const QString& action = QString(),
-        const std::optional<models::VisualContext>& visualContext = std::nullopt
+        const QString& action = QString()
     );
 
     void completeInterview(
         const QString& id,
-        network::ApiCallback<models::CompleteInterviewResponse> callback,
-        const std::optional<models::VisualAssessment>& visualAssessment = std::nullopt
+        network::ApiCallback<models::CompleteInterviewResponse> callback
     );
 
     void getStats(

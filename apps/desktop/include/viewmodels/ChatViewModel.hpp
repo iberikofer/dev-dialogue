@@ -146,12 +146,6 @@ public:
     // Milliseconds before a scripted demo reply appears (tests shorten it).
     void setFallbackReplyDelay(int milliseconds) { m_fallbackReplyDelayMs = milliseconds; }
 
-    using VisualAssessmentProbe = std::function<std::optional<models::VisualAssessment>()>;
-    void setVisualAssessmentProbe(VisualAssessmentProbe probe) { m_visualAssessmentProbe = std::move(probe); }
-
-    using VisualContextProbe = std::function<std::optional<models::VisualContext>()>;
-    void setVisualContextProbe(VisualContextProbe probe) { m_visualContextProbe = std::move(probe); }
-
     void setEnsureServicesProbe(std::function<void()> probe) { m_ensureServicesProbe = std::move(probe); }
     void setLocalModelReadyProbe(std::function<bool()> probe) { m_localModelReadyProbe = std::move(probe); }
 
@@ -215,8 +209,6 @@ private:
 
     std::shared_ptr<services::InterviewService> m_interviewService;
     NavigationViewModel* m_navigation;
-    VisualAssessmentProbe m_visualAssessmentProbe;
-    VisualContextProbe m_visualContextProbe;
     std::function<void()> m_ensureServicesProbe;
     std::function<bool()> m_localModelReadyProbe;
     MessageListModel m_messages;

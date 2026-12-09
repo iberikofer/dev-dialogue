@@ -100,36 +100,6 @@ struct RecommendationItem {
     std::string resource;
 };
 
-struct VisualAssessment {
-    int overallScore{0};
-    int presenceScore{0};
-    int handsScore{0};
-    int lightingScore{0};
-    int appearanceScore{0};
-    int postureScore{0};
-    int emotionScore{75};
-    std::string dominantEmotion{"neutral"};
-    bool includedInScore{true};
-    std::string summary;
-    std::string model;
-    int samplesAnalyzed{0};
-};
-
-struct VisualContext {
-    bool cameraActive{false};
-    bool includeInScore{true};
-    bool personPresent{true};
-    int visualScore{0};
-    int presenceScore{0};
-    int handsScore{0};
-    int lightingScore{0};
-    int appearanceScore{0};
-    int postureScore{0};
-    int emotionScore{75};
-    std::string emotion{"neutral"};
-    std::string summary;
-};
-
 struct InterviewFeedbackReport {
     std::string summary;
     int score{0};
@@ -140,7 +110,6 @@ struct InterviewFeedbackReport {
     int averageResponseSeconds{0};
     int totalDurationSeconds{0};
     std::string timingAnalysis;
-    std::optional<VisualAssessment> visualAssessment;
 };
 
 struct InterviewSummary {
@@ -193,7 +162,6 @@ struct CreateInterviewResponse {
 struct SendMessageRequest {
     std::string content;
     std::optional<std::string> action;
-    std::optional<VisualContext> visualContext;
 };
 
 struct CriterionScore {
@@ -635,79 +603,6 @@ inline void from_json(const nlohmann::json& j, RecommendationItem& r) {
     if (j.contains("resource")) j.at("resource").get_to(r.resource);
 }
 
-inline void to_json(nlohmann::json& j, const VisualAssessment& v) {
-    j = nlohmann::json{
-        {"overall_score", v.overallScore},
-        {"presence_score", v.presenceScore},
-        {"hands_score", v.handsScore},
-        {"lighting_score", v.lightingScore},
-        {"appearance_score", v.appearanceScore},
-        {"posture_score", v.postureScore},
-        {"emotion_score", v.emotionScore},
-        {"dominant_emotion", v.dominantEmotion},
-        {"included_in_score", v.includedInScore},
-        {"summary", v.summary},
-        {"model", v.model},
-        {"samples_analyzed", v.samplesAnalyzed}
-    };
-}
-
-inline void from_json(const nlohmann::json& j, VisualAssessment& v) {
-    auto readInt = [&](const char* snake, const char* camel, int& target) {
-        if (j.contains(snake) && j[snake].is_number()) j.at(snake).get_to(target);
-        else if (j.contains(camel) && j[camel].is_number()) j.at(camel).get_to(target);
-    };
-    readInt("overall_score", "overallScore", v.overallScore);
-    readInt("presence_score", "presenceScore", v.presenceScore);
-    readInt("hands_score", "handsScore", v.handsScore);
-    readInt("lighting_score", "lightingScore", v.lightingScore);
-    readInt("appearance_score", "appearanceScore", v.appearanceScore);
-    readInt("posture_score", "postureScore", v.postureScore);
-    readInt("emotion_score", "emotionScore", v.emotionScore);
-    readInt("samples_analyzed", "samplesAnalyzed", v.samplesAnalyzed);
-    if (j.contains("dominant_emotion") && j["dominant_emotion"].is_string()) j.at("dominant_emotion").get_to(v.dominantEmotion);
-    else if (j.contains("dominantEmotion") && j["dominantEmotion"].is_string()) j.at("dominantEmotion").get_to(v.dominantEmotion);
-    if (j.contains("included_in_score") && j["included_in_score"].is_boolean()) j.at("included_in_score").get_to(v.includedInScore);
-    else if (j.contains("includedInScore") && j["includedInScore"].is_boolean()) j.at("includedInScore").get_to(v.includedInScore);
-    if (j.contains("summary") && j["summary"].is_string()) j.at("summary").get_to(v.summary);
-    if (j.contains("model") && j["model"].is_string()) j.at("model").get_to(v.model);
-}
-
-inline void to_json(nlohmann::json& j, const VisualContext& c) {
-    j = nlohmann::json{
-        {"camera_active", c.cameraActive},
-        {"include_in_score", c.includeInScore},
-        {"person_present", c.personPresent},
-        {"visual_score", c.visualScore},
-        {"presence_score", c.presenceScore},
-        {"hands_score", c.handsScore},
-        {"lighting_score", c.lightingScore},
-        {"appearance_score", c.appearanceScore},
-        {"posture_score", c.postureScore},
-        {"emotion_score", c.emotionScore},
-        {"emotion", c.emotion},
-        {"summary", c.summary}
-    };
-}
-
-inline void from_json(const nlohmann::json& j, VisualContext& c) {
-    if (j.contains("camera_active") && j["camera_active"].is_boolean()) j.at("camera_active").get_to(c.cameraActive);
-    else if (j.contains("cameraActive") && j["cameraActive"].is_boolean()) j.at("cameraActive").get_to(c.cameraActive);
-    if (j.contains("include_in_score") && j["include_in_score"].is_boolean()) j.at("include_in_score").get_to(c.includeInScore);
-    else if (j.contains("includeInScore") && j["includeInScore"].is_boolean()) j.at("includeInScore").get_to(c.includeInScore);
-    if (j.contains("person_present") && j["person_present"].is_boolean()) j.at("person_present").get_to(c.personPresent);
-    else if (j.contains("personPresent") && j["personPresent"].is_boolean()) j.at("personPresent").get_to(c.personPresent);
-    if (j.contains("visual_score") && j["visual_score"].is_number()) j.at("visual_score").get_to(c.visualScore);
-    if (j.contains("presence_score") && j["presence_score"].is_number()) j.at("presence_score").get_to(c.presenceScore);
-    if (j.contains("hands_score") && j["hands_score"].is_number()) j.at("hands_score").get_to(c.handsScore);
-    if (j.contains("lighting_score") && j["lighting_score"].is_number()) j.at("lighting_score").get_to(c.lightingScore);
-    if (j.contains("appearance_score") && j["appearance_score"].is_number()) j.at("appearance_score").get_to(c.appearanceScore);
-    if (j.contains("posture_score") && j["posture_score"].is_number()) j.at("posture_score").get_to(c.postureScore);
-    if (j.contains("emotion_score") && j["emotion_score"].is_number()) j.at("emotion_score").get_to(c.emotionScore);
-    if (j.contains("emotion") && j["emotion"].is_string()) j.at("emotion").get_to(c.emotion);
-    if (j.contains("summary") && j["summary"].is_string()) j.at("summary").get_to(c.summary);
-}
-
 inline void to_json(nlohmann::json& j, const InterviewFeedbackReport& r) {
     j = nlohmann::json{
         {"summary", r.summary},
@@ -720,9 +615,6 @@ inline void to_json(nlohmann::json& j, const InterviewFeedbackReport& r) {
         {"totalDurationSeconds", r.totalDurationSeconds},
         {"timingAnalysis", r.timingAnalysis}
     };
-    if (r.visualAssessment.has_value()) {
-        j["visual_assessment"] = *r.visualAssessment;
-    }
 }
 
 inline void from_json(const nlohmann::json& j, InterviewFeedbackReport& r) {
@@ -737,12 +629,6 @@ inline void from_json(const nlohmann::json& j, InterviewFeedbackReport& r) {
     else if (j.contains("total_duration_seconds") && j["total_duration_seconds"].is_number()) j.at("total_duration_seconds").get_to(r.totalDurationSeconds);
     if (j.contains("timingAnalysis") && j["timingAnalysis"].is_string()) j.at("timingAnalysis").get_to(r.timingAnalysis);
     else if (j.contains("timing_analysis") && j["timing_analysis"].is_string()) j.at("timing_analysis").get_to(r.timingAnalysis);
-
-    if (j.contains("visual_assessment") && j["visual_assessment"].is_object()) {
-        r.visualAssessment = j.at("visual_assessment").get<VisualAssessment>();
-    } else if (j.contains("visualAssessment") && j["visualAssessment"].is_object()) {
-        r.visualAssessment = j.at("visualAssessment").get<VisualAssessment>();
-    }
 
     // Support both camelCase ("questionScores") and ASP.NET Core snake_case ("question_scores")
     if (j.contains("questionScores") && j["questionScores"].is_array()) {
@@ -859,16 +745,11 @@ inline void to_json(nlohmann::json& j, const SendMessageRequest& r) {
     if (r.action.has_value() && !r.action->empty()) {
         j["action"] = *r.action;
     }
-    if (r.visualContext.has_value()) {
-        j["visual_context"] = *r.visualContext;
-    }
 }
 
 inline void from_json(const nlohmann::json& j, SendMessageRequest& r) {
     if (j.contains("content")) j.at("content").get_to(r.content);
     if (j.contains("action") && !j.at("action").is_null()) r.action = j.at("action").get<std::string>();
-    if (j.contains("visual_context") && j.at("visual_context").is_object()) r.visualContext = j.at("visual_context").get<VisualContext>();
-    else if (j.contains("visualContext") && j.at("visualContext").is_object()) r.visualContext = j.at("visualContext").get<VisualContext>();
 }
 
 inline void to_json(nlohmann::json& j, const CriterionScore& c) {
