@@ -20,6 +20,21 @@ AppPage {
     // Which mic started the recording: "input" (chat field) dictates into the answer box,
     // "send" (panel or shortcut with the chat closed) sends the answer at once.
     property string micTarget: "send"
+    // Last voice result for the panel status: what was recognised, or what went wrong. Clears after a few seconds.
+    property string voiceResult: ""
+    property bool voiceResultIsProblem: false
+
+    function showVoiceResult(text, problem) {
+        voiceResult = text
+        voiceResultIsProblem = problem
+        voiceResultTimer.restart()
+    }
+
+    Timer {
+        id: voiceResultTimer
+        interval: 6000
+        onTriggered: page.voiceResult = ""
+    }
 
     function syncAvatarViewport() {
         if (!avatarAllowed || !active_ || deviceSettings.open || avatarSlot.width <= 10 || avatarSlot.height <= 10) {
@@ -188,6 +203,11 @@ AppPage {
         }
         function onTranscriptionReady(text) {
             chatVM.stopAvatarSpeech()
+            if (chatVM.isFillerSpeech(text)) {
+                page.showVoiceResult(chatVM.sessionLanguage === "uk" ? "Слів не чути" : "No words heard", true)
+            } else {
+                page.showVoiceResult((chatVM.sessionLanguage === "uk" ? "Розпізнано: " : "Heard: ") + text.trim(), false)
+            }
             if (page.micTarget === "input" && input.enabled) {
                 // Dictation: the text lands in the field and waits for the candidate to fix and send it.
                 const dictated = chatVM.handleDictation(text)
@@ -210,11 +230,18 @@ AppPage {
             }
         }
         function onNoSpeechDetected() {
+            page.showVoiceResult(chatVM.sessionLanguage === "uk" ? "Слів не чути" : "No words heard", true)
             page.chatOpen = true
             chatVM.showVoiceNotice("no_speech")
         }
+        function onStatusChanged() {
+            if (micService.statusCode === "too_short") {
+                page.showVoiceResult(chatVM.sessionLanguage === "uk" ? "Запис закороткий: тримайте кнопку, поки говорите" : "Too short: hold the button while you speak", true)
+            }
+        }
         function onTranscriptionError(err) {
             console.warn("STT error:", err)
+            page.showVoiceResult(chatVM.sessionLanguage === "uk" ? "Не вдалося розпізнати мову" : "Speech recognition failed", true)
             page.chatOpen = true
             chatVM.showVoiceNotice("error")
         }
@@ -1087,7 +1114,62 @@ AppPage {
                         }
                     }
 
-                    Item { Layout.fillWidth: true }
+                    // Voice status: listening with the input level, recognising, then the recognised text
+                    // or the problem. Empty when nothing happens; it takes the free room, so the panel never jumps.
+                    Item {
+                        id: voiceStatus
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        implicitWidth: 0
+                        clip: true
+                        readonly property bool uk: chatVM.sessionLanguage === "uk"
+                        readonly property string text: micService.recording
+                            ? (uk ? "Слухаю…" : "Listening…")
+                            : (micService.transcribing ? (uk ? "Розпізнаю…" : "Recognising…") : page.voiceResult)
+
+                        RowLayout {
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.leftMargin: 6
+                            spacing: 8
+
+                            PulseDot {
+                                visible: micService.recording
+                                color: Theme.red500
+                                pingColor: Theme.red400
+                            }
+                            Spinner {
+                                visible: micService.transcribing
+                                size: 14
+                            }
+                            AppText {
+                                Layout.fillWidth: !micService.recording
+                                text: voiceStatus.text
+                                color: !micService.recording && !micService.transcribing && page.voiceResultIsProblem
+                                    ? Theme.amber400 : Theme.zinc300
+                                font.pixelSize: Typography.xs
+                                elide: Text.ElideRight
+                                maximumLineCount: 1
+                            }
+                            // Input level while listening: shows the mic hears you.
+                            Rectangle {
+                                visible: micService.recording
+                                Layout.preferredWidth: 56
+                                Layout.preferredHeight: 6
+                                radius: 3
+                                color: Theme.zinc800
+                                Rectangle {
+                                    width: Math.max(4, Math.min(1, micService.inputLevel) * parent.width)
+                                    height: parent.height
+                                    radius: 3
+                                    color: Theme.emerald500
+                                    Behavior on width { NumberAnimation { duration: 80 } }
+                                }
+                            }
+                            Item { visible: micService.recording; Layout.fillWidth: true }
+                        }
+                    }
 
                     TactileButton {
                         id: micToolbarBtn

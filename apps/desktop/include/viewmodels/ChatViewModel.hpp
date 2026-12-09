@@ -80,7 +80,7 @@ public:
     // a very short opening («Бал 72.») takes the next sentence along.
     static QString firstSentence(const QString& text);
     // True when recognised speech holds no content, only fillers and noise («е-е», «ну, так», «Yeah, um.»).
-    static bool isFillerSpeech(const QString& text);
+    Q_INVOKABLE static bool isFillerSpeech(const QString& text);
     // The follow-up action a short spoken phrase asks for («далі», «еталон», «поясни бал»,
     // «завершити»), or empty when it is not a command.
     static QString voiceCommand(const QString& text);
