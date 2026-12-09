@@ -288,6 +288,16 @@ public static class InterviewHarness
         + @"(?:\s*,?\s*(?:що|that)(?!\p{L}))?\s*[:,]?\s*(\p{L})",
         RegexOptions.IgnoreCase);
 
+    // The interviewer talks about the candidate, not himself: «Мені потрібно було чіткіше проговорити» ->
+    // «Вам варто було…». «Мені треба було почути» is the interviewer's own wish and stays.
+    private static readonly (Regex Pattern, string Replacement)[] FirstPersonFixes =
+    [
+        (new Regex(@"(?<!\p{L})мені\s+(?:потрібно|треба|варто|слід)\s+було(?!\p{L})(?!\s+(?:почути|чути|побачити|дізнатися|знати))", RegexOptions.IgnoreCase), "вам варто було"),
+        (new Regex(@"(?<!\p{L})я\s+(?:мав|мала|мусив|мусила)\s+би(?!\p{L})(?!\s+(?:почути|побачити|дізнатися))", RegexOptions.IgnoreCase), "варто було"),
+        (new Regex(@"(?<!\p{L})I\s+(?:needed|had)\s+to(?!\p{L})(?!\s+(?:hear|see|know|learn))"), "you needed to"),
+        (new Regex(@"(?<!\p{L})I\s+should\s+have(?!\p{L})(?!\s+(?:heard|seen))"), "you could have"),
+    ];
+
     /// <summary>
     /// Takes the grade out of a sentence that states a fact («Ви правильно описали X» becomes «Ви описали X»)
     /// and cuts filler openings like «Ще важливо зазначити».
@@ -295,6 +305,9 @@ public static class InterviewHarness
     public static string StripVerdicts(string text)
     {
         var result = VerdictFixes.Aggregate(text ?? string.Empty, (current, fix) => fix.Pattern.Replace(current, fix.Replacement));
+        // A replacement that opens a sentence gets a capital: «Мені…» -> «Вам…», «…, мені…» -> «…, вам…».
+        result = FirstPersonFixes.Aggregate(result, (current, fix) => fix.Pattern.Replace(current, m =>
+            StartsSentence(current, m.Index) ? char.ToUpperInvariant(fix.Replacement[0]) + fix.Replacement[1..] : fix.Replacement));
         // A Cyrillic word now opens the sentence and gets a capital; a Latin one (useEffect) stays as it is.
         result = FillerOpening.Replace(result, m =>
         {
@@ -778,6 +791,16 @@ public static class InterviewHarness
     }
 
     // "useEffect" at the start is a name from code, not a word to capitalize.
+    private static bool StartsSentence(string text, int index)
+    {
+        var i = index - 1;
+        while (i >= 0 && char.IsWhiteSpace(text[i]))
+        {
+            i--;
+        }
+        return i < 0 || text[i] is '.' or '!' or '?';
+    }
+
     private static string CapitalizeFirst(string text)
         => text.Length > 0 && !Regex.IsMatch(text, @"^\p{Ll}\w*\p{Lu}") ? char.ToUpper(text[0]) + text[1..] : text;
 

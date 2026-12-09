@@ -391,6 +391,13 @@ public class InterviewHarnessTests
     [InlineData("Ви назвали фази. Важливо зазначити, що useEffect повертає cleanup.", "Ви назвали фази. useEffect повертає cleanup.")]
     [InlineData("Також варто зазначити: ключі мають бути стабільними.", "Ключі мають бути стабільними.")]
     [InlineData("It's also worth noting that cleanup runs on unmount.", "Cleanup runs on unmount.")]
+    [InlineData("Мені потрібно було чіткіше проговорити роль cleanup.", "Вам варто було чіткіше проговорити роль cleanup.")]
+    [InlineData("Ви назвали фази. Мені треба було назвати залежності.", "Ви назвали фази. Вам варто було назвати залежності.")]
+    [InlineData("Я мав би пояснити залежності.", "Варто було пояснити залежності.")]
+    [InlineData("You named the phases. I needed to explain the dependency array.", "You named the phases. You needed to explain the dependency array.")]
+    [InlineData("I should have mentioned cleanup.", "You could have mentioned cleanup.")]
+    [InlineData("Мені треба було почути про очищення.", "Мені треба було почути про очищення.")]
+    [InlineData("I needed to hear about cleanup.", "I needed to hear about cleanup.")]
     [InlineData("Не вистачило того, що важливо зазначити в документації.", "Не вистачило того, що важливо зазначити в документації.")]
     public void StripVerdicts_KeepsTheFact_DropsTheGrade(string text, string expected)
         => Assert.Equal(expected, InterviewHarness.StripVerdicts(text));
