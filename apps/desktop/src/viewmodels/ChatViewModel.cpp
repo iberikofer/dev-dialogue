@@ -734,7 +734,7 @@ bool ChatViewModel::isFillerSpeech(const QString& text) {
     static const QRegularExpression wordSplit(QStringLiteral("[^\\p{L}\\p{N}]+"),
                                               QRegularExpression::UseUnicodePropertiesOption);
     static const QRegularExpression filler(
-        QStringLiteral("^(е+|е+м+|а+|у+|о+|м+|г+м+|х+м+|ну|e+|eh+|uh+|um+|erm*|ah+|oh+|hm+|mm+)$"),
+        QStringLiteral("^(е+|е+м+|а+|у+|о+|м+|г+м+|х+м+|ну|так|ага|ок|окей|e+|eh+|uh+|um+|erm*|ah+|oh+|hm+|mm+|yeah|yep|yes|ok|okay|so|well)$"),
         QRegularExpression::UseUnicodePropertiesOption);
     const QStringList words = text.toLower().split(wordSplit, Qt::SkipEmptyParts);
     for (const QString& word : words) {

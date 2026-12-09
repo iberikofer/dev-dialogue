@@ -1864,10 +1864,12 @@ TEST_F(ViewModelTest, ReferenceAndScoreExplanationAreSpokenShort_TheChatKeepsThe
 }
 
 TEST_F(ViewModelTest, VoiceFillerAndNoiseAreNotSpeech) {
-    for (const char* noise : {"", "  ", "...", "Е.", "е-е", "Еее, мм…", "Ну, е.", "Гм", "uh", "Um, hmm.", "Мм-м"}) {
+    for (const char* noise : {"", "  ", "...", "Е.", "е-е", "Еее, мм…", "Ну, е.", "Гм", "uh", "Um, hmm.", "Мм-м",
+                              "Yeah, um.", "Okay.", "OK, uh", "Ну, так.", "Так", "Ага, гм"}) {
         EXPECT_TRUE(ChatViewModel::isFillerSpeech(QString::fromUtf8(noise))) << noise;
     }
-    for (const char* words : {"Не знаю", "Так", "далі", "useEffect", "Е-е, хук запускає ефект після рендеру"}) {
+    for (const char* words : {"Не знаю", "далі", "useEffect", "Е-е, хук запускає ефект після рендеру",
+                              "Так, стан живе в React", "Yeah, um, the hook runs after render", "I don't know"}) {
         EXPECT_FALSE(ChatViewModel::isFillerSpeech(QString::fromUtf8(words))) << words;
     }
 }
