@@ -1010,7 +1010,8 @@ public static class InterviewHarness
     {
         var result = string.Join(" ", sentences.Where(s => s.Length > 0));
         result = Regex.Replace(result, @"\s+", " ").Trim();
-        result = result.Replace("!", ".");
+        // «!important» and «!=» are code: only an exclamation mark that ends a sentence becomes a full stop.
+        result = Regex.Replace(result, @"!(?![A-Za-z_=(])", ".");
         result = Regex.Replace(result, @"\.{2,}", ".");
         return CapitalizeFirst(result);
     }
@@ -1041,7 +1042,8 @@ public static class InterviewHarness
         var lines = clean.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         clean = string.Join(" ", lines.Select(l => Regex.IsMatch(l, @"[.!?:;,…]$") ? l : l + "."));
         clean = Regex.Replace(clean, @"\s+", " ").Trim();
-        clean = Regex.Replace(clean, @"\s+([.,!?;:])", "$1");
+        // The space stays before «!important», «.item» or «.NET».
+        clean = Regex.Replace(clean, @"\s+([,?;:]|[.!](?![A-Za-z_=(]))", "$1");
         clean = Regex.Replace(clean, @"!{2,}", "!");
         // Brackets a removed score left empty; «useRef()» in a sentence keeps its brackets.
         clean = Regex.Replace(clean, @"(?<!\w)\(\s*\)", string.Empty);

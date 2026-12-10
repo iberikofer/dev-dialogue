@@ -194,6 +194,17 @@ public class InterviewHarnessTests
     }
 
     [Theory]
+    [InlineData("Правило з !important перемагає. Добре!", "Правило з !important перемагає. Добре.")]
+    [InlineData("Ви назвали важливість !important над специфічністю.", "Ви назвали важливість !important над специфічністю.")]
+    [InlineData("Клас .item сильніший за тег, а в .NET інакше.", "Клас .item сильніший за тег, а в .NET інакше.")]
+    [InlineData("Порівняння a != b тут зайве !", "Порівняння a != b тут зайве.")]
+    public void Humanize_KeepsCodeThatStartsWithAnExclamationMarkOrADot(string reply, string expected)
+    {
+        Assert.Equal(expected, InterviewHarness.Humanize(reply));
+        Assert.Equal(expected, InterviewHarness.HumanizeLong(reply, 10));
+    }
+
+    [Theory]
     [InlineData("Var має функціональну область видимості і завжди", true)]
     [InlineData("Var has function scope and is always ", true)]
     [InlineData("Var має функціональну область видимості.", false)]
