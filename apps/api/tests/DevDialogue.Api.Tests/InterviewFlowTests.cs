@@ -288,6 +288,23 @@ public class InterviewFlowTests
         Assert.Equal(LongAnswer, Assert.Single(opened.Feedback!.QuestionScores).UserAnswer);
     }
 
+    private static InterviewFeedbackDto FeedbackWithScores(params int[] scores) => new(
+        "", 0, [], [], [], scores.Select((s, i) => new QuestionScoreDto(
+            $"Питання {i}: чим відрізняються контрольовані й неконтрольовані поля і що обрати для великої форми з валідацією?",
+            s, "", 129, "відповідь")).ToList(), 129);
+
+    [Fact]
+    public void Report_CallsStrongOnlyFrom75_AndListsAsGapsOnlyBelow70()
+    {
+        var report = OllamaAiService.RefreshFacts(FeedbackWithScores(75, 74, 70, 69), isUk: true);
+
+        Assert.Contains("75/100", Assert.Single(report.Strengths));
+        Assert.Contains("69/100", Assert.Single(report.Weaknesses));
+        Assert.EndsWith("для великої форми з валідацією?»", report.Strengths[0]);
+        Assert.Contains("за 2 хв 9 с", report.Strengths[0]);
+        Assert.Contains("2 хв 9 с", report.TimingAnalysis);
+    }
+
     [Fact]
     public async Task TimesFromTheDatabase_AreMarkedAsUtc()
     {

@@ -2489,7 +2489,7 @@ public class OllamaAiService : IAiService
 
     /// <summary>
     /// The parts of a stored report that follow from its scores (strengths, gaps, pace), built again by today's rules:
-    /// an older report cut the questions with «...».
+    /// an older report cut the questions with «...» and called 68/100 a strong answer.
     /// </summary>
     public static InterviewFeedbackDto RefreshFacts(InterviewFeedbackDto feedback, bool isUk)
     {
@@ -2560,6 +2560,10 @@ public class OllamaAiService : IAiService
                    : ".");
     }
 
+    // A strong answer is 75 or more, a gap is below 70; what lies between goes to neither list.
+    private const int StrongFrom = 75;
+    private const int GapBelow = 70;
+
     private static (List<string> Strengths, List<string> Weaknesses) BuildFactualStrengthsAndWeaknesses(
         List<QuestionScoreDto> scores,
         int avgScore,
@@ -2568,7 +2572,7 @@ public class OllamaAiService : IAiService
         var strengths = new List<string>();
         var weaknesses = new List<string>();
 
-        foreach (var q in scores.Where(s => s.Score >= 65).OrderByDescending(s => s.Score).Take(3))
+        foreach (var q in scores.Where(s => s.Score >= StrongFrom).OrderByDescending(s => s.Score).Take(3))
         {
             strengths.Add(isUk
                 ? $"Впевнена відповідь ({q.Score}/100 за {FormatSeconds(q.ResponseSeconds, true)}): «{q.Question}»"
@@ -2594,13 +2598,13 @@ public class OllamaAiService : IAiService
             var best = metrics.MaxBy(m => m.Val);
             var worst = metrics.MinBy(m => m.Val);
 
-            if (best.Val >= 60 && strengths.Count < 3)
+            if (best.Val >= StrongFrom && strengths.Count < 3)
             {
                 strengths.Add(isUk
                     ? $"Найсильніший критерій сесії — {best.LabelUk} ({best.Val}/100)"
                     : $"Strongest criterion across session: {best.LabelEn} ({best.Val}/100)");
             }
-            if (worst.Val < 70)
+            if (worst.Val < GapBelow)
             {
                 weaknesses.Add(isUk
                     ? $"Найслабший критерій — {worst.LabelUk} ({worst.Val}/100)"
@@ -2608,7 +2612,7 @@ public class OllamaAiService : IAiService
             }
         }
 
-        foreach (var q in scores.Where(s => s.Score < 60).OrderBy(s => s.Score).Take(3))
+        foreach (var q in scores.Where(s => s.Score < GapBelow).OrderBy(s => s.Score).Take(3))
         {
             weaknesses.Add(isUk
                 ? $"Прогалина ({q.Score}/100 за {FormatSeconds(q.ResponseSeconds, true)}): «{q.Question}»"
