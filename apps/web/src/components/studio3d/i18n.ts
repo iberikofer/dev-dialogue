@@ -12,6 +12,10 @@ export interface StudioUiCopy {
   downloadStartedPrefix: string;
   downloadStartedSuffix: string;
   dateLocale: string;
+  lightsHintTitle: string;
+  lightsHintBody: string;
+  lightsHintTurnOn: string;
+  returnTopHint: string;
 }
 
 export const STUDIO_UI_COPY: Record<StudioLocale, StudioUiCopy> = {
@@ -19,23 +23,33 @@ export const STUDIO_UI_COPY: Record<StudioLocale, StudioUiCopy> = {
     loading: 'Завантаження...',
     canvasAria: 'Інтерактивна 3D-квартира Dev Dialogue',
     navAria: 'Навігація по 3D-кімнаті',
-    releaseVersion: 'Версія релізу',
-    loadingVersions: 'Отримуємо список версій...',
+    releaseVersion: 'Актуальна версія',
+    loadingVersions: 'Отримуємо останню версію...',
     latest: 'Остання',
     downloadStartedPrefix: 'Завантаження',
     downloadStartedSuffix: 'розпочато',
     dateLocale: 'uk-UA',
+    lightsHintTitle: 'Еко-режим освітлення',
+    lightsHintBody:
+      'За замовчуванням кімната увімкнена в режимі економії FPS — світло й частинки активуються лише для вибраної зони. Перемикач на стіні вмикає повне освітлення та ефекти.',
+    lightsHintTurnOn: 'Увімкнути світло',
+    returnTopHint: 'Натисніть ↑ або Esc, щоб повернутися на початок',
   },
   en: {
     loading: 'Loading...',
     canvasAria: 'Interactive 3D Dev Dialogue studio',
     navAria: '3D room navigation',
-    releaseVersion: 'Release version',
-    loadingVersions: 'Fetching releases...',
+    releaseVersion: 'Latest release',
+    loadingVersions: 'Fetching latest release...',
     latest: 'Latest',
     downloadStartedPrefix: 'Download of',
     downloadStartedSuffix: 'started',
     dateLocale: 'en-US',
+    lightsHintTitle: 'Eco Lighting Mode',
+    lightsHintBody:
+      'The room starts in performance-friendly mode — lights and particles focus on the active zone only. Use the wall switch anytime for full lighting and effects.',
+    lightsHintTurnOn: 'Turn lights on',
+    returnTopHint: 'Press ↑ or Esc to return to the top',
   },
 };
 
@@ -125,24 +139,25 @@ const EN_INTENTS: Record<StudioIntentId, LocalizedIntentPatch> = {
       'A lightweight native C++20 and Qt 6 installer sets up the app with the 3D avatar in seconds. Pick and download a local AI model (Lite / Balanced / Pro) in 1 click inside the app with automatic hardware matching.',
   },
   team: {
-    label: 'Authors',
-    hoverLabel: 'Authors',
+    label: 'Developers',
+    hoverLabel: 'Developers',
     title: 'Development Team',
     description:
       'Dev Dialogue is built by students of Vinnytsia National Technical University (IPZ FITKI).',
+    primaryActionLabel: 'More about the team',
   },
   authors: {
     label: 'Contact',
     hoverLabel: 'Contact',
-    title: 'Feedback & Support',
+    title: 'Open Source & Feedback',
     description:
-      'Found a bug, have an idea, or want to contribute? Reach out to us on GitHub.',
+      'Found a bug, have an idea, want to explore the code, or want to contribute? Reach out to us on GitHub.',
     team: [
       {
-        name: 'Development Team',
-        role: 'VNTU IPZ FITKI · Desktop (Qt 6), Backend (.NET 9), 3D',
-        contactLabel: 'GitHub profile',
-        contactHref: 'https://github.com/iberikofer',
+        name: 'Public Project Repository',
+        role: 'Qt 6 Desktop · .NET 9 API · Next.js · 3D',
+        contactLabel: 'GitHub repo',
+        contactHref: 'https://github.com/iberikofer/dev-dialogue',
       },
       {
         name: 'Report a Bug',
@@ -167,24 +182,104 @@ const EN_INTENTS: Record<StudioIntentId, LocalizedIntentPatch> = {
       'Everything you need to know about offline models, PC requirements, data privacy, and running the Windows installer.',
     faq: [
       {
-        question: 'Does the app work without internet and API keys?',
+        question: 'How is this different from just chatting with ChatGPT?',
         answer:
-          'Yes. After installing, choose one of 3 local Ollama model tiers under Profile → Model — from Lite (~1 GB for modest PCs) to Pro (~5.5 GB). The "Detect model" button recommends the best fit for your hardware.',
+          'You get a full interview simulation with a 3D interviewer, pacing, voice input, 4-criteria scoring, a final PDF report, and a personal study plan.',
+      },
+      {
+        question: 'Do I need a webcam and microphone to use the app?',
+        answer:
+          'No. Voice and camera make practice feel like a real call, but you can type your answers in chat and run interviews without a camera anytime.',
+      },
+      {
+        question: 'Will a modest laptop handle the local AI model and 3D scene?',
+        answer:
+          'Yes. You can pick a lighter local setup, connect an external API key for zero local load, or monitor CPU/RAM live with Shift+Alt+X.',
+      },
+      {
+        question: 'Do I need internet after installation?',
+        answer:
+          'Offline mode with a local model, flashcards, study plan, library, and progress tracking works without internet. You only need it for initial model download, updates, or cloud APIs.',
+      },
+      {
+        question: 'Does anyone see my camera video or voice recordings?',
+        answer:
+          'No. Camera and microphone are processed locally on your PC — nothing is recorded or sent to third-party servers.',
+      },
+      {
+        question: 'Which languages are supported for interviews?',
+        answer:
+          'Both Ukrainian and English are supported for the interface and the interview itself.',
+      },
+      {
+        question: 'I am not sure whether I am Junior or Middle — where should I start?',
+        answer:
+          'Try one short baseline interview or open the Preparation tab — the app highlights weak topics and suggests what to focus on next.',
+      },
+      {
+        question: 'What if I forget a term or freeze during an answer?',
+        answer:
+          'Explain it in your own words just like on a real interview. The AI evaluates your reasoning and shows missing terms in the breakdown.',
+      },
+      {
+        question: 'Can I pause an interview mid-way and resume later?',
+        answer:
+          'Yes, your progress is saved — you can pause or finish early and still review the interim breakdown.',
+      },
+      {
+        question: 'How much disk space does the app take with a local model?',
+        answer:
+          'The app itself takes a few hundred MB, and local offline models typically need an extra ~1.5 to ~5 GB of free space.',
+      },
+      {
+        question: 'What if my microphone is noisy or not picking up speech?',
+        answer:
+          'Open Device Settings before starting, pick the right mic, and check input levels — or switch to text input anytime.',
+      },
+      {
+        question: 'How is the final interview score calculated?',
+        answer:
+          'Each answer is scored on 4 criteria (Accuracy, Completeness, Terminology, Clarity), plus 15% for non-verbal delivery when the camera is enabled.',
+      },
+      {
+        question: 'Why use Daily Quizzes when full interviews exist?',
+        answer:
+          'A full interview takes 15–30 minutes, while the Daily Quiz is a quick 2-minute warmup to keep your skills sharp.',
+      },
+      {
+        question: 'Can I export interview results to share with a mentor?',
+        answer:
+          'Yes. Every session is saved in History & Analytics and can be exported to a clean PDF report in one click.',
+      },
+      {
+        question: 'Will my achievements, notes, and history survive app updates?',
+        answer:
+          'Yes. All user data is stored locally separate from app binaries, so updates never overwrite your profile.',
       },
       {
         question: 'Why might Windows SmartScreen show a warning?',
         answer:
-          'Open-source student builds are not signed with a paid code-signing certificate. Click "More info" → "Run anyway", or inspect the build workflow in GitHub Actions.',
+          'It is an open-source student project without a paid code-signing certificate. Click "More info" → "Run anyway", or inspect the build on GitHub.',
       },
       {
-        question: 'Where is my interview history stored and does it survive updates?',
+        question: 'Can I use my own API key instead of a local model?',
         answer:
-          'All data, interview history, achievements, and your profile are stored locally in an encrypted SQLite database (SQLCipher AES-256) in %LocalAppData%\\DevDialogue\\data — completely preserved across auto-updates.',
+          'Yes, you can connect a compatible API key in settings for faster responses with zero local hardware load.',
       },
       {
-        question: 'Is the project free?',
+        question: 'Is the app useful for QA or PM roles, not just coding?',
         answer:
-          'Completely free and open-source on GitHub — no subscriptions and no paid API keys.',
+          'Yes. Alongside Frontend and Backend, there are dedicated tracks for QA, DevOps, and Project Management.',
+      },
+      {
+        question: 'Where can I see what changed in the latest update?',
+        answer:
+          'All changelogs and releases are published on the GitHub Releases page.',
+      },
+      {
+        question: 'I found a bug or want to suggest a question — where do I write?',
+        answer:
+          'Open an Issue on the public GitHub repository or reach out directly via the contacts in the Developers section.',
       },
     ],
   },
