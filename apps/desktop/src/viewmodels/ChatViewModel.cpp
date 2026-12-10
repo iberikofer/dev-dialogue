@@ -270,10 +270,10 @@ void ChatViewModel::triggerFollowUpAction(const QString& action) {
                 }
                 self->setActionState(reply->awaitingNextAction, actions);
                 // The reference and the score explanation are long: the avatar says the first
-                // sentence, the whole text stays in the chat.
+                // few sentences, the whole text stays in the chat.
                 const bool longReply = trimmed == QLatin1String("explain_reference")
                                        || trimmed == QLatin1String("explain_answer");
-                self->applyAvatarResponse(longReply ? firstSentence(speechText(replyText)) : replyText,
+                self->applyAvatarResponse(longReply ? spokenPart(speechText(replyText)) : replyText,
                                           QString::fromStdString(reply->emotion),
                                           reply->actionsSequence, reply->uiCommands);
                 self->setBusy(false);
@@ -856,24 +856,37 @@ void ChatViewModel::setVoiceNotice(const QString& notice) {
     }
 }
 
-QString ChatViewModel::firstSentence(const QString& text) {
-    // A sentence ends at . ! ? or … followed by a space and a capital letter, a digit or a quote;
-    // dots in «React.js», «18.2» or «т. д.» do not end one.
-    static const QRegularExpression end(QStringLiteral("[.!?…]+(?=\\s+[\\p{Lu}\\d«\"'])"));
-    constexpr int ShortOpening = 25;
+QString ChatViewModel::spokenPart(const QString& text) {
+    // A sentence ends at . ! ? or … after a word, followed by a space and a capital letter, a digit or a quote.
+    // Dots in «React.js», «18.2», a bare «?.» or an abbreviation like «напр.» do not end one.
+    static const QRegularExpression end(
+        QStringLiteral("(?<=[\\p{L}\\p{N}»”\"')\\]%])(?<!\\bнапр)(?<!\\bдив)(?<!\\bангл)(?<!\\bvs)(?<!\\be\\.g)(?<!\\bi\\.e)"
+                       "[.!?…]+[»”\"')]*(?=\\s+[\\p{Lu}\\d«“\"'])"),
+        QRegularExpression::UseUnicodePropertiesOption);
+    static const QRegularExpression letter(QStringLiteral("\\p{L}"));
+    constexpr int MinSentences = 2;
+    constexpr int MaxSentences = 3;
+    constexpr int MaxLength = 300;
     const QString clean = text.trimmed();
-    int from = 0;
-    for (int taken = 0; taken < 2; ++taken) {
+    qsizetype taken = 0;
+    qsizetype from = 0;
+    for (int sentences = 0; sentences < MaxSentences;) {
         const QRegularExpressionMatch m = end.match(clean, from);
-        if (!m.hasMatch()) {
-            return clean;
+        const qsizetype next = m.hasMatch() ? m.capturedEnd() : clean.size();
+        if (sentences >= MinSentences && next > MaxLength) {
+            break;
         }
-        from = m.capturedEnd();
-        if (from >= ShortOpening) {
+        // A list number («1.») is not a sentence of its own.
+        if (clean.mid(taken, next - taken).contains(letter)) {
+            ++sentences;
+            taken = next;
+        }
+        from = next;
+        if (!m.hasMatch()) {
             break;
         }
     }
-    return clean.left(from).trimmed();
+    return clean.left(taken).trimmed();
 }
 
 QString ChatViewModel::speechText(const QString& message) {

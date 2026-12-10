@@ -78,9 +78,9 @@ public:
 
     // Text for the avatar's voice: ``` code blocks stay in the chat only, markdown marks are dropped.
     static QString speechText(const QString& message);
-    // What the avatar says for a long reply (reference, score explanation): its first sentence;
-    // a very short opening («Бал 72.») takes the next sentence along.
-    static QString firstSentence(const QString& text);
+    // What the avatar says for a long reply (reference, score explanation): its first two sentences,
+    // and a third while that stays within 300 characters. Always whole sentences.
+    static QString spokenPart(const QString& text);
     // True when recognised speech holds no content, only fillers and noise («е-е», «ну, так», «Yeah, um.»).
     Q_INVOKABLE static bool isFillerSpeech(const QString& text);
     // The follow-up action a short spoken phrase asks for («далі», «еталон», «поясни бал»,

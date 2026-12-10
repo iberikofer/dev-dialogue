@@ -1800,19 +1800,38 @@ TEST_F(ViewModelTest, ChatSpeechLeavesCodeBlocksInTheChatOnly) {
     EXPECT_EQ(ChatViewModel::speechText(QStringLiteral("```\nlet a = 1;\n```")), QString());
 }
 
-TEST_F(ViewModelTest, LongRepliesAreSpokenByTheirFirstSentenceOnly) {
-    EXPECT_EQ(ChatViewModel::firstSentence(QStringLiteral(
-                  "Неконтрольований компонент зберігає значення в DOM. Його читають через ref.current.value. Друге.")),
-              QString("Неконтрольований компонент зберігає значення в DOM."));
-    // Dots inside words, numbers and lowercase abbreviations do not end a sentence.
-    EXPECT_EQ(ChatViewModel::firstSentence(QStringLiteral(
-                  "У React.js 18.2 є хуки, напр. useEffect, і т. д. Далі інше.")),
-              QString("У React.js 18.2 є хуки, напр. useEffect, і т. д."));
-    // A very short opening is too little to say on its own, so the next sentence joins it.
-    EXPECT_EQ(ChatViewModel::firstSentence(QStringLiteral("Бал 72. Бракує прикладу з кодом! Решта тексту.")),
+TEST_F(ViewModelTest, LongRepliesAreSpokenByTwoOrThreeWholeSentences) {
+    // Three short sentences fit; the fourth stays in the chat.
+    EXPECT_EQ(ChatViewModel::spokenPart(QStringLiteral(
+                  "Неконтрольований компонент зберігає значення в DOM. Його читають через ref.current.value. Третє речення. Четверте.")),
+              QString("Неконтрольований компонент зберігає значення в DOM. Його читають через ref.current.value. Третє речення."));
+
+    // A third sentence that goes over 300 characters is left out whole, never cut in the middle.
+    const QString first = QStringLiteral("Ви визначили важливість оцінки бізнес-втрат та встановлення RPO/RTO.");
+    const QString second = QStringLiteral("Однак, вам варто було б розширити цю відповідь і сказати, хто вмикає резервний регіон.");
+    const QString third = QStringLiteral(
+        "Я чекав від вас більш конкретного обговорення того, як саме ви плануєте маршрутизувати трафік у разі відмови "
+        "основного регіону, і які інструменти для цього візьмете.");
+    EXPECT_EQ(ChatViewModel::spokenPart(first + " " + second + " " + third), first + " " + second);
+
+    // Two sentences are said even when they are long, so the thought is complete.
+    const QString longOne = QStringLiteral("Слово ").repeated(40).trimmed() + ".";
+    EXPECT_EQ(ChatViewModel::spokenPart(longOne + " " + longOne + " Кінець."), longOne + " " + longOne);
+
+    // Dots inside words, numbers, operators and abbreviations do not end a sentence.
+    EXPECT_EQ(ChatViewModel::spokenPart(QStringLiteral(
+                  "У React.js 18.2 є хуки, напр. Suspense, стан і т. д. в одному місці. Оператор ?. Array не змінює. Третє. Четверте.")),
+              QString("У React.js 18.2 є хуки, напр. Suspense, стан і т. д. в одному місці. Оператор ?. Array не змінює. Третє."));
+    // List numbers are not sentences.
+    EXPECT_EQ(ChatViewModel::spokenPart(QStringLiteral("Є три кроки. 1. Рендер. 2. Коміт. 3. Ефекти.")),
+              QString("Є три кроки. 1. Рендер. 2. Коміт."));
+
+    // A short reply is spoken whole.
+    EXPECT_EQ(ChatViewModel::spokenPart(QStringLiteral("Бал 72. Бракує прикладу з кодом!")),
               QString("Бал 72. Бракує прикладу з кодом!"));
-    EXPECT_EQ(ChatViewModel::firstSentence(QStringLiteral("Одне речення без крапки")),
+    EXPECT_EQ(ChatViewModel::spokenPart(QStringLiteral("Одне речення без крапки")),
               QString("Одне речення без крапки"));
+    EXPECT_EQ(ChatViewModel::spokenPart(QString()), QString());
 }
 
 TEST_F(ViewModelTest, ReferenceAndScoreExplanationAreSpokenShort_TheChatKeepsTheFullText) {
@@ -1856,8 +1875,10 @@ TEST_F(ViewModelTest, ReferenceAndScoreExplanationAreSpokenShort_TheChatKeepsThe
     ASSERT_GE(spoken.size(), 3);
     // A reaction is short already and is spoken whole.
     EXPECT_EQ(spoken.at(spoken.size() - 3), QString("Бракує того, як читати значення поля. Решта правильна."));
-    EXPECT_EQ(spoken.at(spoken.size() - 2), QString("Неконтрольований компонент зберігає значення в самому DOM."));
-    EXPECT_EQ(spoken.last(), QString("Бал 72. Бракує прикладу з кодом."));
+    EXPECT_EQ(spoken.at(spoken.size() - 2),
+              QString("Неконтрольований компонент зберігає значення в самому DOM. "
+                      "Обирайте його для простих форм, а контрольований — коли треба перевіряти ввід."));
+    EXPECT_EQ(spoken.last(), QString("Бал 72. Бракує прикладу з кодом. Решта відповіді точна."));
     // The chat keeps the whole reference, code included.
     const int rows = chat.messagesModel()->rowCount();
     EXPECT_TRUE(cell(chat.messagesModel(), rows - 3, MessageListModel::ContentRole).contains("inputRef.current.value"));
