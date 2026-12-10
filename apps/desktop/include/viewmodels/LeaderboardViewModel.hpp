@@ -46,6 +46,8 @@ class LeaderboardViewModel : public QObject {
     Q_PROPERTY(int blitzBestScore READ blitzBestScore NOTIFY blitzChanged)
     Q_PROPERTY(int blitzBestTimeSeconds READ blitzBestTimeSeconds NOTIFY blitzChanged)
     Q_PROPERTY(QVariantMap currentBlitzQuestion READ currentBlitzQuestion NOTIFY blitzChanged)
+    Q_PROPERTY(QStringList puzzleSelectedSlots READ puzzleSelectedSlots NOTIFY blitzChanged)
+    Q_PROPERTY(QString puzzleFeedback READ puzzleFeedback NOTIFY blitzChanged)
 
 public:
     static constexpr int DefaultPageSize = 20;
@@ -97,6 +99,8 @@ public:
     int blitzBestScore() const { return m_blitzBestScore; }
     int blitzBestTimeSeconds() const { return m_blitzBestTimeSeconds; }
     QVariantMap currentBlitzQuestion() const;
+    QStringList puzzleSelectedSlots() const { return m_puzzleSelectedSlots; }
+    QString puzzleFeedback() const { return m_puzzleFeedback; }
 
     Q_INVOKABLE void loadOptions();
     Q_INVOKABLE void refresh();
@@ -104,6 +108,9 @@ public:
 
     Q_INVOKABLE void startBlitz();
     Q_INVOKABLE void answerBlitz(int optionIndex);
+    Q_INVOKABLE void placePuzzleTag(const QString& tag);
+    Q_INVOKABLE void clearPuzzleSlot(int slotIndex);
+    Q_INVOKABLE void advancePuzzleRound();
     Q_INVOKABLE void tickBlitzSecond();
     Q_INVOKABLE void resetBlitz();
 
@@ -115,13 +122,19 @@ signals:
     void blitzChanged();
 
 private:
-    struct BlitzItem {
-        QString promptEn;
-        QString promptUk;
-        QStringList optionsEn;
-        QStringList optionsUk;
-        int correctIndex{0};
+    struct PuzzleSide {
+        QString prompt;
+        QStringList tokens;
+        QStringList correctTerms;
+        QStringList tagPool;
     };
+
+    struct BlitzItem {
+        PuzzleSide en;
+        PuzzleSide uk;
+    };
+
+    void initCurrentRoundSlots();
 
     void rebuildOptions();
     bool isUk() const;
@@ -166,6 +179,8 @@ private:
     int m_blitzBestScore{0};
     int m_blitzBestTimeSeconds{0};
     QVector<BlitzItem> m_blitzItems;
+    QStringList m_puzzleSelectedSlots;
+    QString m_puzzleFeedback;
 };
 
 } // namespace devdialogue::viewmodels

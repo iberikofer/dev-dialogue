@@ -70,8 +70,11 @@ void AuthService::loginWithEmail(
                     m_apiClient->setTokens(access, refresh);
 
                     // Fetch user profile from ASP.NET backend
-                    fetchCurrentUserProfile([callback](bool ok) {
-                        if (callback) callback(ok, ok ? "" : "Failed to load user profile");
+                    fetchCurrentUserProfile([this, callback](bool ok) {
+                        const QString err = m_lastProfileError.isEmpty()
+                            ? QStringLiteral("Failed to load user profile")
+                            : QStringLiteral("Failed to load user profile: %1").arg(m_lastProfileError);
+                        if (callback) callback(ok, ok ? QString() : err);
                     });
                     return;
                 }
@@ -138,8 +141,11 @@ void AuthService::registerUser(
                         std::string refresh = j.value("refresh_token", "");
                         m_apiClient->setTokens(access, refresh);
 
-                        fetchCurrentUserProfile([callback](bool ok) {
-                            if (callback) callback(ok, false, ok ? "" : "Failed to load user profile");
+                        fetchCurrentUserProfile([this, callback](bool ok) {
+                            const QString err = m_lastProfileError.isEmpty()
+                                ? QStringLiteral("Failed to load user profile")
+                                : QStringLiteral("Failed to load user profile: %1").arg(m_lastProfileError);
+                            if (callback) callback(ok, false, ok ? QString() : err);
                         });
                     } else {
                         // Email confirmation required (no session returned)
@@ -272,6 +278,7 @@ void AuthService::fetchCurrentUserProfile(std::function<void(bool success)> call
     m_apiClient->get<models::AuthMeResponse>(endpoints::api::AuthMe,
         [this, callback](const std::variant<models::AuthMeResponse, models::ApiError>& res) {
             if (std::holds_alternative<models::AuthMeResponse>(res)) {
+                m_lastProfileError.clear();
                 const auto& me = std::get<models::AuthMeResponse>(res);
                 models::UserProfile profile;
                 profile.id = me.id;
@@ -286,6 +293,8 @@ void AuthService::fetchCurrentUserProfile(std::function<void(bool success)> call
                 emit userChanged();
                 if (callback) callback(true);
             } else {
+                const auto& err = std::get<models::ApiError>(res);
+                m_lastProfileError = QString::fromStdString(err.message);
                 if (callback) callback(false);
             }
         });
@@ -313,6 +322,7 @@ void AuthService::updateCloudProfile(
         req,
         [this, callback](const std::variant<models::AuthMeResponse, models::ApiError>& res) {
             if (std::holds_alternative<models::AuthMeResponse>(res)) {
+                m_lastProfileError.clear();
                 const auto& me = std::get<models::AuthMeResponse>(res);
                 if (m_currentUser.has_value()) {
                     m_currentUser->nickname = me.nickname;

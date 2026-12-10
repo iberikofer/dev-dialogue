@@ -62,6 +62,7 @@ QNetworkRequest ApiClient::createApiRequest(const QString& endpoint) {
     QNetworkRequest req{QUrl(baseUrl + path)};
     req.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
     req.setRawHeader("Accept", "application/json");
+    req.setRawHeader("User-Agent", "DevDialogue-Desktop/1.0");
 
     if (!m_accessToken.empty()) {
         const QString bearer = QString("Bearer %1").arg(QString::fromStdString(m_accessToken));
@@ -259,7 +260,18 @@ void ApiClient::sendWithTimeoutAndRetry(
                     apiErr = models::ApiError::fromJson(j, statusCode);
                 } else {
                     apiErr.statusCode = statusCode;
-                    apiErr.message = responseData.isEmpty() ? reply->errorString().toStdString() : responseData.toStdString();
+                    const QString rawText = QString::fromUtf8(responseData).trimmed();
+                    const bool isHtml = rawText.startsWith(QLatin1String("<!DOCTYPE"), Qt::CaseInsensitive)
+                                        || rawText.startsWith(QLatin1String("<html"), Qt::CaseInsensitive);
+                    if (responseData.isEmpty()) {
+                        apiErr.message = QStringLiteral("HTTP %1: %2").arg(statusCode).arg(reply->errorString()).toStdString();
+                    } else if (isHtml) {
+                        apiErr.message = QStringLiteral("HTTP %1: Server is restarting or temporarily unavailable. Please try again in a few seconds.")
+                                             .arg(statusCode)
+                                             .toStdString();
+                    } else {
+                        apiErr.message = responseData.toStdString();
+                    }
                     apiErr.rawPayload = responseData.toStdString();
                 }
             } catch (...) {

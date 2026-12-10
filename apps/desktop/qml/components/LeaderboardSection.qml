@@ -5,7 +5,7 @@ import DevDialogue.App
 
 // Leaderboard tab inside AccountView: podium for top 3, animated score
 // count-up, pinned "My position", filters, pagination, and a lightweight local
-// 5-question timed blitz quiz mini-game.
+// 5-round timed "Term Debug" fill-in-the-blank word-puzzle mini-game.
 ColumnLayout {
     id: root
 
@@ -50,7 +50,7 @@ ColumnLayout {
                     Layout.fillWidth: true
                     text: !authVM.onlineMode
                         ? I18n.t("Офлайн-режим: хмарний рейтинг вимкнено. Ви можете тренуватися в міні-грі нижче.",
-                                 "Offline mode: cloud leaderboard is disabled. You can still play the blitz quiz below.")
+                                 "Offline mode: cloud leaderboard is disabled. You can still play the Term Debug puzzle below.")
                         : I18n.t("Увійдіть у свій акаунт, щоб переглядати рейтинг кандидатів та змагатися з іншими.",
                                  "Sign in to your account to view the candidate leaderboard and compare progress.")
                     color: Theme.zinc400
@@ -482,7 +482,7 @@ ColumnLayout {
         }
     }
 
-    // ------------------------------------------------------ Local Blitz Quiz Mini-Game (5 questions, no AI)
+    // ------------------------------------------------------ Local "Term Debug" Word-Puzzle Mini-Game
     DarkCard {
         Layout.fillWidth: true
         padding: 20
@@ -492,6 +492,17 @@ ColumnLayout {
             repeat: true
             running: root.animationsRunning && leaderboardVM.blitzActive && !leaderboardVM.blitzCompleted
             onTriggered: leaderboardVM.tickBlitzSecond()
+        }
+
+        Timer {
+            id: puzzleAdvanceTimer
+            interval: leaderboardVM.puzzleFeedback === "correct" ? 750 : 1400
+            repeat: false
+            running: root.animationsRunning
+                     && leaderboardVM.blitzActive
+                     && !leaderboardVM.blitzCompleted
+                     && leaderboardVM.puzzleFeedback !== ""
+            onTriggered: leaderboardVM.advancePuzzleRound()
         }
 
         ColumnLayout {
@@ -508,15 +519,19 @@ ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 2
                     AppText {
-                        text: I18n.t("Міні-гра: Бліц-квіз (5 питань на час)", "Mini-game: Timed Blitz Quiz (5 questions)")
+                        text: I18n.t("Міні-гра: Дебаг термінів (5 завдань на час)",
+                                     "Mini-game: Term Debug Puzzle (5 rounds)")
                         font.pixelSize: Typography.base
                         font.weight: Typography.semibold
+                        wrapMode: Text.WordWrap
                     }
                     AppText {
-                        text: I18n.t("Локальна розминка з банку питань без ШІ — не впливає на серверний рейтинг.",
-                                     "Local warm-up from the question bank without AI — stays local to your profile.")
+                        Layout.fillWidth: true
+                        text: I18n.t("Заповніть пропущені технічні терміни в еталонній відповіді — локально, без ШІ.",
+                                     "Patch the missing technical terms in the reference answer — stays local to your profile.")
                         color: Theme.zinc400
                         font.pixelSize: Typography.xs
+                        wrapMode: Text.WordWrap
                     }
                 }
                 Badge {
@@ -536,7 +551,7 @@ ColumnLayout {
                 TactileButton {
                     variant: "primary"
                     iconLeft: "arrow-right"
-                    text: I18n.t("Почати бліц-квіз", "Start blitz quiz")
+                    text: I18n.t("Почати дебаг термінів", "Start Term Debug")
                     fontSize: Typography.xs
                     implicitHeight: 36
                     onClicked: leaderboardVM.startBlitz()
@@ -546,14 +561,14 @@ ColumnLayout {
             ColumnLayout {
                 visible: leaderboardVM.blitzActive && !leaderboardVM.blitzCompleted
                 Layout.fillWidth: true
-                spacing: 10
+                spacing: 12
 
                 RowLayout {
                     Layout.fillWidth: true
                     Badge {
                         tone: "blue"
                         mono: true
-                        text: I18n.t("Питання %1 з %2", "Question %1 of %2")
+                        text: I18n.t("Завдання %1 з %2", "Round %1 of %2")
                             .arg(leaderboardVM.blitzIndex + 1)
                             .arg(leaderboardVM.blitzTotal)
                         fontSize: Typography.tiny
@@ -566,25 +581,152 @@ ColumnLayout {
                     }
                 }
 
+                // Question context
                 AppText {
                     Layout.fillWidth: true
                     text: leaderboardVM.currentBlitzQuestion.prompt || ""
-                    font.pixelSize: Typography.sm
+                    color: Theme.zinc400
+                    font.pixelSize: Typography.xs
+                    wrapMode: Text.WordWrap
+                }
+
+                // Reference answer with inline interactive slots
+                Rectangle {
+                    Layout.fillWidth: true
+                    implicitHeight: sentenceFlow.implicitHeight + 24
+                    radius: Theme.radiusMd
+                    color: Theme.zinc900
+                    border.width: 1
+                    border.color: leaderboardVM.puzzleFeedback === "correct"
+                                      ? Theme.emerald500
+                                      : (leaderboardVM.puzzleFeedback === "wrong" ? Theme.red500 : Theme.zinc800)
+
+                    Flow {
+                        id: sentenceFlow
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.margins: 12
+                        spacing: 6
+
+                        Repeater {
+                            model: leaderboardVM.currentBlitzQuestion.tokens || []
+                            delegate: Loader {
+                                required property var modelData
+                                readonly property string tok: String(modelData)
+                                readonly property bool isSlot: tok.indexOf("__SLOT_") === 0
+                                readonly property int slotIdx: isSlot ? parseInt(tok.slice(7, tok.length - 2)) : -1
+
+                                sourceComponent: isSlot ? slotComponent : wordComponent
+
+                                Component {
+                                    id: wordComponent
+                                    AppText {
+                                        height: 28
+                                        verticalAlignment: Text.AlignVCenter
+                                        text: tok
+                                        font.pixelSize: Typography.sm
+                                        color: Theme.zinc200
+                                    }
+                                }
+
+                                Component {
+                                    id: slotComponent
+                                    Rectangle {
+                                        readonly property string placed: (slotIdx >= 0 && slotIdx < leaderboardVM.puzzleSelectedSlots.length)
+                                                                             ? String(leaderboardVM.puzzleSelectedSlots[slotIdx])
+                                                                             : ""
+                                        readonly property bool filled: placed.length > 0
+
+                                        implicitWidth: Math.max(82, slotLabel.implicitWidth + 20)
+                                        height: 28
+                                        radius: Theme.radiusSm
+                                        color: {
+                                            if (leaderboardVM.puzzleFeedback === "correct") return Qt.rgba(0.06, 0.72, 0.50, 0.20)
+                                            if (leaderboardVM.puzzleFeedback === "wrong") return Qt.rgba(0.94, 0.27, 0.27, 0.20)
+                                            return filled ? Qt.rgba(0.23, 0.51, 0.96, 0.22) : Theme.zinc800
+                                        }
+                                        border.width: 1
+                                        border.color: {
+                                            if (leaderboardVM.puzzleFeedback === "correct") return Theme.emerald400
+                                            if (leaderboardVM.puzzleFeedback === "wrong") return Theme.red400
+                                            return filled ? Theme.blue400 : Theme.zinc600
+                                        }
+
+                                        MonoText {
+                                            id: slotLabel
+                                            anchors.centerIn: parent
+                                            text: filled ? placed : ("[" + (slotIdx + 1) + "]")
+                                            font.pixelSize: Typography.xs
+                                            font.weight: Typography.semibold
+                                            color: filled ? Theme.zinc50 : Theme.zinc400
+                                        }
+
+                                        MouseArea {
+                                            anchors.fill: parent
+                                            enabled: filled && leaderboardVM.puzzleFeedback === ""
+                                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                            onClicked: leaderboardVM.clearPuzzleSlot(slotIdx)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Wrong-answer hint showing the exact expected terms
+                AppText {
+                    visible: leaderboardVM.puzzleFeedback === "wrong"
+                    Layout.fillWidth: true
+                    text: I18n.t("Правильно: ", "Expected: ")
+                          + ((leaderboardVM.currentBlitzQuestion.correctTerms || []).join("  •  "))
+                    color: Theme.emerald400
+                    font.pixelSize: Typography.xs
                     font.weight: Typography.medium
                     wrapMode: Text.WordWrap
                 }
 
-                Repeater {
-                    model: leaderboardVM.currentBlitzQuestion.options || []
-                    TactileButton {
-                        required property var modelData
-                        required property int index
-                        Layout.fillWidth: true
-                        variant: "secondary"
-                        text: String(modelData)
-                        fontSize: Typography.xs
-                        implicitHeight: 42
-                        onClicked: leaderboardVM.answerBlitz(index)
+                // Tag pills pool (4-6 short chips)
+                Flow {
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    Repeater {
+                        model: leaderboardVM.currentBlitzQuestion.tagPool || []
+                        delegate: Rectangle {
+                            required property var modelData
+                            readonly property string tagText: String(modelData)
+                            readonly property bool usedInSlot: leaderboardVM.puzzleSelectedSlots.indexOf(tagText) >= 0
+
+                            implicitWidth: tagLabel.implicitWidth + 24
+                            implicitHeight: 34
+                            radius: Theme.radiusMd
+                            opacity: usedInSlot ? 0.35 : 1.0
+                            color: tagMouse.containsMouse && !usedInSlot ? Theme.zinc700 : Theme.zinc800
+                            border.width: 1
+                            border.color: tagMouse.containsMouse && !usedInSlot ? Theme.blue400 : Theme.zinc700
+
+                            Behavior on opacity { NumberAnimation { duration: 120 } }
+
+                            MonoText {
+                                id: tagLabel
+                                anchors.centerIn: parent
+                                text: tagText
+                                font.pixelSize: Typography.xs
+                                font.weight: Typography.medium
+                                color: Theme.zinc100
+                            }
+
+                            MouseArea {
+                                id: tagMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                enabled: !usedInSlot && leaderboardVM.puzzleFeedback === ""
+                                cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                onClicked: leaderboardVM.placePuzzleTag(tagText)
+                            }
+                        }
                     }
                 }
             }
@@ -596,12 +738,13 @@ ColumnLayout {
 
                 AppText {
                     Layout.fillWidth: true
-                    text: I18n.t("Результат бліцу: %1 з %2 за %3 с", "Blitz result: %1 of %2 in %3 s")
+                    text: I18n.t("Результат: %1 з %2 за %3 с", "Result: %1 of %2 in %3 s")
                         .arg(leaderboardVM.blitzScore)
                         .arg(leaderboardVM.blitzTotal)
                         .arg(leaderboardVM.blitzElapsedSeconds)
                     font.weight: Typography.semibold
                     color: Theme.emerald400
+                    wrapMode: Text.WordWrap
                 }
                 TactileButton {
                     variant: "secondary"
