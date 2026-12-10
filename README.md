@@ -26,7 +26,7 @@ An interactive technical, behavioral, and language interview simulation platform
 | **Database & Auth**  | **Supabase** (PostgreSQL 16 + JWT)       | Relational storage for users, question banks, and JSONB transcripts             |
 | **AI Layer**         | `IAiService` (Mock + Cloud API)          | Modular abstraction: offline zero-latency mock or cloud LLM (Groq / OpenRouter) |
 | **Code Formatting**  | **Prettier**                             | Unified formatting rules across `.ts`, `.tsx`, `.md`, and `.json`               |
-| **Deployment**       | **Vercel** (Web) + **Render** (API)      | Automated GitHub CI/CD pipelines and cloud hosting                              |
+| **Deployment**       | **Render** (Web & API)                   | Automated GitHub CI/CD pipelines and cloud hosting                              |
 
 ---
 
@@ -175,7 +175,7 @@ The AI subsystem is engineered for zero-dependency offline prototyping and seaml
 | **Database & Auth**  | **Supabase** (PostgreSQL 16 + JWT)           | Збереження користувачів, банку питань, транскриптів (JSONB)           |
 | **AI Layer**         | `IAiService` (Mock + Cloud API)              | Модульна абстракція: миттєвий локальний мок або хмарні LLM            |
 | **Форматування**     | **Prettier**                                 | Єдиний стиль коду для `.ts`, `.tsx`, `.md` та `.json`                 |
-| **Деплой**           | **Vercel** (Frontend) + **Render** (Backend) | Автоматичний CI/CD деплой з GitHub                                    |
+| **Деплой**           | **Render** (Frontend і Backend)              | Автоматичний CI/CD деплой з GitHub                                    |
 
 ---
 
