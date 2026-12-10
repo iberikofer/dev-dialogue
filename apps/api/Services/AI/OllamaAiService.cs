@@ -2449,7 +2449,7 @@ public class OllamaAiService : IAiService
         for (int i = 0; i < scores.Count; i++)
         {
             var q = scores[i];
-            sb.AppendLine($"{i + 1}) \"{TruncateSnippet(q.Question, 90)}\" -> \"{TruncateSnippet(q.UserAnswer, 80)}\" | {q.Score}/100 | {q.ResponseSeconds}s");
+            sb.AppendLine($"{i + 1}) \"{TruncateSnippet(q.Question, 90)}\" -> \"{TruncateSnippet(q.UserAnswer, 80)}\" | {q.Score}/100 | {FormatSeconds(q.ResponseSeconds, isUk)}");
         }
 
         var lang = Lang(isUk);
@@ -2461,7 +2461,7 @@ public class OllamaAiService : IAiService
 
         var userPrompt = _prompts.Text("report-summary", $"{lang} user",
             ("direction", InterviewHarness.DirectionName(interview.Direction, isUk)), ("level", interview.Level),
-            ("avg_score", avgScore), ("avg_seconds", avgResponseSec), ("pacing", timingAnalysis), ("turns", sb));
+            ("avg_score", avgScore), ("avg_seconds", FormatSeconds(avgResponseSec, isUk)), ("pacing", timingAnalysis), ("turns", sb));
 
         var (reply, _) = await GenerateReplyAsync(systemPrompt, userPrompt, isUk, cancellationToken, numPredict: 220, temperature: 0.3, maxSentences: 4, field: "summary");
 
@@ -2477,14 +2477,34 @@ public class OllamaAiService : IAiService
         {
             return avgScore switch
             {
-                >= 80 => $"Сильна співбесіда у {InterviewHarness.DirectionName(interview.Direction, true, inside: true)} ({interview.Level}) — середній бал {avgScore}/100 при середньому темпі {avgResponseSec}с на запитання. Ви впевнено володієте ключовою теорією та аргументацією.",
-                >= 50 => $"Непоганий базовий результат ({avgScore}/100 за {scores.Count} запитань, середній час {avgResponseSec}с). Є розуміння основ, але частину важливих деталей варто доопрацювати.",
-                >= 20 => $"Результат нижче очікуваного у {InterviewHarness.DirectionName(interview.Direction, true, inside: true)} ({interview.Level}) — {avgScore}/100 (середній час {avgResponseSec}с). Потрібно системно повторити прогалини за наведеними темами нижче.",
-                _ => $"Ця сесія показала критичну прогалину в підготовці ({avgScore}/100 за {scores.Count} запитань, середній час {avgResponseSec}с) — більшість відповідей не містили технічної суті. Рекомендую почати з базових тем у списку нижче."
+                >= 80 => $"Сильна співбесіда у {InterviewHarness.DirectionName(interview.Direction, true, inside: true)} ({interview.Level}) — середній бал {avgScore}/100 при середньому темпі {FormatSeconds(avgResponseSec, true)} на запитання. Ви впевнено володієте ключовою теорією та аргументацією.",
+                >= 50 => $"Непоганий базовий результат ({avgScore}/100 за {scores.Count} запитань, середній час {FormatSeconds(avgResponseSec, true)}). Є розуміння основ, але частину важливих деталей варто доопрацювати.",
+                >= 20 => $"Результат нижче очікуваного у {InterviewHarness.DirectionName(interview.Direction, true, inside: true)} ({interview.Level}) — {avgScore}/100 (середній час {FormatSeconds(avgResponseSec, true)}). Потрібно системно повторити прогалини за наведеними темами нижче.",
+                _ => $"Ця сесія показала критичну прогалину в підготовці ({avgScore}/100 за {scores.Count} запитань, середній час {FormatSeconds(avgResponseSec, true)}) — більшість відповідей не містили технічної суті. Рекомендую почати з базових тем у списку нижче."
             };
         }
 
-        return $"Completed {scores.Count} questions in {InterviewHarness.DirectionName(interview.Direction, false)} ({interview.Level}) with an average score of {avgScore}/100 and {avgResponseSec}s average response time.";
+        return $"Completed {scores.Count} questions in {InterviewHarness.DirectionName(interview.Direction, false)} ({interview.Level}) with an average score of {avgScore}/100 and {FormatSeconds(avgResponseSec, false)} average response time.";
+    }
+
+    /// <summary>
+    /// The parts of a stored report that follow from its scores (strengths, gaps, pace), built again by today's rules:
+    /// an older report cut the questions with «...».
+    /// </summary>
+    public static InterviewFeedbackDto RefreshFacts(InterviewFeedbackDto feedback, bool isUk)
+    {
+        // The demo feedback is not built from scored answers.
+        if (feedback.QuestionScores is not { Count: > 0 } scores || scores.All(q => string.IsNullOrEmpty(q.UserAnswer)))
+        {
+            return feedback;
+        }
+        var (strengths, weaknesses) = BuildFactualStrengthsAndWeaknesses(scores, feedback.Score, isUk);
+        return feedback with
+        {
+            Strengths = strengths,
+            Weaknesses = weaknesses,
+            TimingAnalysis = BuildTimingAnalysis(scores, feedback.AverageResponseSeconds, isUk)
+        };
     }
 
     private static string BuildTimingAnalysis(List<QuestionScoreDto> scores, int avgSec, bool isUk)
@@ -2496,6 +2516,10 @@ public class OllamaAiService : IAiService
 
         var fastest = scores.MinBy(q => q.ResponseSeconds)!;
         var slowest = scores.MaxBy(q => q.ResponseSeconds)!;
+        // One answer has no range.
+        var range = scores.Count == 1 ? string.Empty : isUk
+            ? $" (від {FormatSeconds(fastest.ResponseSeconds, true)} до {FormatSeconds(slowest.ResponseSeconds, true)})"
+            : $" (range {FormatSeconds(fastest.ResponseSeconds, false)}–{FormatSeconds(slowest.ResponseSeconds, false)})";
         var rushedPoorCount = scores.Count(q => q.ResponseSeconds <= 5 && q.Score <= 15);
         var thoughtfulGoodCount = scores.Count(q => q.ResponseSeconds >= 10 && q.Score >= 65);
 
@@ -2503,14 +2527,14 @@ public class OllamaAiService : IAiService
         {
             var parts = new List<string>
             {
-                $"Середній час на відповідь — {FormatSecondsUk(avgSec)} (від {FormatSecondsUk(fastest.ResponseSeconds)} до {FormatSecondsUk(slowest.ResponseSeconds)})."
+                $"Середній час на відповідь — {FormatSeconds(avgSec, true)}{range}."
             };
 
             if (rushedPoorCount > 0)
             {
                 parts.Add(rushedPoorCount == scores.Count
                     ? "Усі відповіді надіслано за лічені секунди без технічного розбору."
-                    : $"Зафіксовано {rushedPoorCount} миттєвих відповідей (≤5с) із низьким або нульовим результатом — варто не поспішати й формулювати думку повніше.");
+                    : $"Зафіксовано {rushedPoorCount} миттєвих відповідей (≤5 с) із низьким або нульовим результатом — варто не поспішати й формулювати думку повніше.");
             }
             else if (thoughtfulGoodCount == scores.Count)
             {
@@ -2518,7 +2542,7 @@ public class OllamaAiService : IAiService
             }
             else if (slowest.ResponseSeconds >= 45 && slowest.Score < 50)
             {
-                parts.Add($"Найдовші роздуми ({FormatSecondsUk(slowest.ResponseSeconds)}) на складному питанні не дали точного результату — цю тему варто закріпити.");
+                parts.Add($"Найдовші роздуми ({FormatSeconds(slowest.ResponseSeconds, true)}) на складному питанні не дали точного результату — цю тему варто закріпити.");
             }
             else
             {
@@ -2530,7 +2554,7 @@ public class OllamaAiService : IAiService
             return string.Join(" ", parts);
         }
 
-        return $"Average response time is {avgSec}s (range {fastest.ResponseSeconds}s–{slowest.ResponseSeconds}s)" +
+        return $"Average response time is {FormatSeconds(avgSec, false)}{range}" +
                (rushedPoorCount > 0
                    ? $", with {rushedPoorCount} rushed (≤5s) low-score replies."
                    : ".");
@@ -2547,8 +2571,8 @@ public class OllamaAiService : IAiService
         foreach (var q in scores.Where(s => s.Score >= 65).OrderByDescending(s => s.Score).Take(3))
         {
             strengths.Add(isUk
-                ? $"Впевнена відповідь ({q.Score}/100 за {q.ResponseSeconds}с): «{TruncateSnippet(q.Question, 68)}»"
-                : $"Strong answer ({q.Score}/100 in {q.ResponseSeconds}s): \"{TruncateSnippet(q.Question, 68)}\"");
+                ? $"Впевнена відповідь ({q.Score}/100 за {FormatSeconds(q.ResponseSeconds, true)}): «{q.Question}»"
+                : $"Strong answer ({q.Score}/100 in {FormatSeconds(q.ResponseSeconds, false)}): \"{q.Question}\"");
         }
 
         var withCriteria = scores.Where(s => s.Criteria is { Count: > 0 }).ToList();
@@ -2587,8 +2611,8 @@ public class OllamaAiService : IAiService
         foreach (var q in scores.Where(s => s.Score < 60).OrderBy(s => s.Score).Take(3))
         {
             weaknesses.Add(isUk
-                ? $"Прогалина ({q.Score}/100 за {q.ResponseSeconds}с): «{TruncateSnippet(q.Question, 68)}»"
-                : $"Gap ({q.Score}/100 in {q.ResponseSeconds}s): \"{TruncateSnippet(q.Question, 68)}\"");
+                ? $"Прогалина ({q.Score}/100 за {FormatSeconds(q.ResponseSeconds, true)}): «{q.Question}»"
+                : $"Gap ({q.Score}/100 in {FormatSeconds(q.ResponseSeconds, false)}): \"{q.Question}\"");
         }
 
         if (strengths.Count == 0 && avgScore >= 40)
@@ -2654,15 +2678,11 @@ public class OllamaAiService : IAiService
         return recs;
     }
 
-    private static string FormatSecondsUk(int seconds)
+    private static string FormatSeconds(int seconds, bool isUk)
     {
-        if (seconds < 60)
-        {
-            return $"{seconds}с";
-        }
-        var mins = seconds / 60;
-        var rem = seconds % 60;
-        return rem == 0 ? $"{mins}хв" : $"{mins}хв {rem}с";
+        var (min, sec) = isUk ? (" хв", " с") : ("m", "s");
+        var (mins, rem) = (seconds / 60, seconds % 60);
+        return mins == 0 ? $"{rem}{sec}" : rem == 0 ? $"{mins}{min}" : $"{mins}{min} {rem}{sec}";
     }
 
     private enum AnswerPrecheckKind

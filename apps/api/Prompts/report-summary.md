@@ -5,7 +5,7 @@
 
 Змінні user-промпту:
 - {direction} — напрям, як його кажуть люди (фронтенд, QA…); {level} — рівень;
-- {avg_score} — середній бал; {avg_seconds} — середній час відповіді в секундах;
+- {avg_score} — середній бал; {avg_seconds} — середній час відповіді, напр. «1 хв 12 с»;
 - {pacing} — аналіз темпу словами (у коді: BuildTimingAnalysis);
 - {turns} — питання, відповіді, бали й час, по рядку на питання.
 
@@ -32,14 +32,14 @@ Plain words, short sentences. No officialese or empty general words: don't write
 
 ## uk user
 
-Напрямок: {direction} ({level}). Середній бал: {avg_score}/100. Середній час відповіді: {avg_seconds}с.
+Напрямок: {direction} ({level}). Середній бал: {avg_score}/100. Середній час відповіді: {avg_seconds}.
 Аналіз темпу: {pacing}
 Запитання та результати:
 {turns}
 
 ## en user
 
-Track: {direction} ({level}). Avg score: {avg_score}/100. Avg response time: {avg_seconds}s.
+Track: {direction} ({level}). Avg score: {avg_score}/100. Avg response time: {avg_seconds}.
 Pacing: {pacing}
 Turns:
 {turns}

@@ -216,7 +216,8 @@ public class InterviewsController : ControllerBase
         if (!string.IsNullOrWhiteSpace(interview.Feedback))
         {
             feedback = JsonSerializer.Deserialize<InterviewFeedbackDto>(interview.Feedback);
-            feedback = feedback is null ? null : InterviewHarness.RestoreFullAnswers(feedback, transcript);
+            feedback = feedback is null ? null : OllamaAiService.RefreshFacts(
+                InterviewHarness.RestoreFullAnswers(feedback, transcript), interview.Language == "uk");
         }
 
         int? questionNumber = null, totalQuestions = null, answeredQuestions = null;
