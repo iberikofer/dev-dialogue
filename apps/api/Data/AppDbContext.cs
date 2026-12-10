@@ -1,6 +1,7 @@
 using DevDialogue.Api.Models.Entities;
 using DevDialogue.Models;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 namespace DevDialogue.Api.Data;
 
@@ -16,6 +17,15 @@ public class AppDbContext : DbContext
 
     // Legacy table for backwards compatibility
     public DbSet<Question> Questions => Set<Question>();
+
+    // Every time in the database is UTC, but SQLite keeps no mark of that: without the mark the JSON has no «Z»
+    // and the app shows UTC as if it were local time.
+    protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
+        => configurationBuilder.Properties<DateTime>().HaveConversion<UtcConverter>();
+
+    private sealed class UtcConverter() : ValueConverter<DateTime, DateTime>(
+        value => value,
+        value => DateTime.SpecifyKind(value, DateTimeKind.Utc));
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

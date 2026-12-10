@@ -1,6 +1,7 @@
 using DevDialogue.Api.Services.AI;
 using DevDialogue.Api.Models.Dtos;
 using DevDialogue.Api.Data;
+using DevDialogue.Api.Models.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -285,6 +286,29 @@ public class InterviewFlowTests
         Assert.Equal(LongAnswer, Assert.Single(done.Feedback.QuestionScores).UserAnswer);
         var opened = await host.Call<InterviewDetailDto>(c => c.GetInterview(id));
         Assert.Equal(LongAnswer, Assert.Single(opened.Feedback!.QuestionScores).UserAnswer);
+    }
+
+    [Fact]
+    public async Task TimesFromTheDatabase_AreMarkedAsUtc()
+    {
+        // SQLite keeps no time zone; without the mark the app took UTC for local time.
+        await using var connection = new Microsoft.Data.Sqlite.SqliteConnection("DataSource=:memory:");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<AppDbContext>().UseSqlite(connection).Options;
+        var created = new DateTime(2026, 12, 10, 6, 1, 0, DateTimeKind.Utc);
+        await using (var db = new AppDbContext(options))
+        {
+            await db.Database.EnsureCreatedAsync();
+            var user = new User { Email = "a@b.c" };
+            db.Add(user);
+            db.Add(new Interview { UserId = user.Id, CreatedAt = created });
+            await db.SaveChangesAsync();
+        }
+
+        await using var read = new AppDbContext(options);
+        var stored = await read.Interviews.Select(i => i.CreatedAt).SingleAsync();
+
+        Assert.Equal("\"2026-12-10T06:01:00Z\"", System.Text.Json.JsonSerializer.Serialize(stored));
     }
 
     [Fact]
