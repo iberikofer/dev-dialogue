@@ -1841,6 +1841,11 @@ void BackendStatusViewModel::checkDirectOllamaStatus() {
             self->m_avatarHttp8080Running = isTcpPortOpen(QStringLiteral("127.0.0.1"), 8080, 100);
             self->m_avatarTts8085Running = isTcpPortOpen(QStringLiteral("127.0.0.1"), 8085, 100);
             self->m_avatarServerReady = self->m_avatarHttp8080Running || self->m_avatarTts8085Running || !self->isOffline();
+            if (!self->isLocalApi()) {
+                // Remote API mode does not run a local ASP.NET Parakeet STT service.
+                self->m_sttModelReady = true;
+                self->m_sttModelInitialized = true;
+            }
 
             if (!found || !self->m_ollamaRunning) {
                 self->m_modelLoadedInContext = false;
