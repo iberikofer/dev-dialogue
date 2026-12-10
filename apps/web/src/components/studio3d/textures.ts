@@ -1332,8 +1332,10 @@ export interface NotebookTextureBank {
  * so the 3D open book can physically flip pages between spreads!
  */
 export function createNotebookSpreadBank(anisotropy: number): NotebookTextureBank {
-  const pageW = 512;
-  const pageH = 768;
+  const pageW = 1024;
+  const pageH = 1536;
+  const logicalW = 512;
+  const logicalH = 768;
   const leftTextures: THREE.CanvasTexture[] = [];
   const rightTextures: THREE.CanvasTexture[] = [];
   const rendered: boolean[] = [];
@@ -1355,8 +1357,12 @@ export function createNotebookSpreadBank(anisotropy: number): NotebookTextureBan
 
     // Draw spread 0 immediately so the notebook is crisp from frame 1; defer spreads 1..3 to idle time
     if (idx === 0) {
-      renderSingleNotebookPage(lc.getContext('2d')!, 0, pageW, pageH, 'left', spread);
-      renderSingleNotebookPage(rc.getContext('2d')!, 0, pageW, pageH, 'right', spread);
+      const lCtx = lc.getContext('2d')!;
+      lCtx.scale(2, 2);
+      renderSingleNotebookPage(lCtx, 0, logicalW, logicalH, 'left', spread);
+      const rCtx = rc.getContext('2d')!;
+      rCtx.scale(2, 2);
+      renderSingleNotebookPage(rCtx, 0, logicalW, logicalH, 'right', spread);
       rendered.push(true);
     } else {
       rendered.push(false);
@@ -1377,8 +1383,12 @@ export function createNotebookSpreadBank(anisotropy: number): NotebookTextureBan
     if (disposed || idx < 0 || idx >= FAQ_SPREADS.length || rendered[idx]) return;
     rendered[idx] = true;
     const spread = FAQ_SPREADS[idx];
-    renderSingleNotebookPage(leftCanvases[idx].getContext('2d')!, 0, pageW, pageH, 'left', spread);
-    renderSingleNotebookPage(rightCanvases[idx].getContext('2d')!, 0, pageW, pageH, 'right', spread);
+    const lCtx = leftCanvases[idx].getContext('2d')!;
+    lCtx.scale(2, 2);
+    renderSingleNotebookPage(lCtx, 0, logicalW, logicalH, 'left', spread);
+    const rCtx = rightCanvases[idx].getContext('2d')!;
+    rCtx.scale(2, 2);
+    renderSingleNotebookPage(rCtx, 0, logicalW, logicalH, 'right', spread);
     leftTextures[idx].needsUpdate = true;
     rightTextures[idx].needsUpdate = true;
   };
@@ -3614,7 +3624,9 @@ export function createAuthorPlaqueTexture(
   accentHex: string,
   lightTheme = false,
   anisotropy = 4,
-  roleStyle: 'solid' | 'brick' | 'rgb' = 'solid'
+  roleStyle: 'solid' | 'brick' | 'rgb' = 'solid',
+  email?: string,
+  github?: string
 ): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 768;
@@ -3623,13 +3635,13 @@ export function createAuthorPlaqueTexture(
   ctx.scale(0.75, 0.75);
 
   ctx.fillStyle = lightTheme ? '#f4f4f5' : '#12151e';
-  ctx.fillRect(0, 0, c.width, c.height);
+  ctx.fillRect(0, 0, 1024, 1360);
 
   const logicalW = 1024;
   const px = 76;
-  const py = 72;
+  const py = 66;
   const pw = logicalW - 152;
-  const ph = 640;
+  const ph = 610;
   const grad = ctx.createLinearGradient(px, py, px + pw, py + ph);
   if (lightTheme) {
     grad.addColorStop(0, '#e4e4e7');
@@ -3651,20 +3663,20 @@ export function createAuthorPlaqueTexture(
   const cy = py + ph * 0.44;
   ctx.fillStyle = lightTheme ? 'rgba(24, 24, 27, 0.22)' : 'rgba(255, 255, 255, 0.14)';
   ctx.beginPath();
-  ctx.arc(cx, cy - 56, 88, 0, Math.PI * 2);
+  ctx.arc(cx, cy - 56, 86, 0, Math.PI * 2);
   ctx.fill();
   ctx.beginPath();
-  ctx.arc(cx, cy + 176, 156, Math.PI, 0, false);
+  ctx.arc(cx, cy + 172, 152, Math.PI, 0, false);
   ctx.fill();
 
   ctx.fillStyle = lightTheme ? '#18181b' : '#f4f4f5';
-  ctx.font = '800 64px system-ui, sans-serif';
+  ctx.font = '800 62px system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'top';
-  ctx.fillText(name.toUpperCase(), cx, 770);
+  ctx.fillText(name.toUpperCase(), cx, 732);
 
   if (roleStyle !== 'rgb') {
-    ctx.font = '800 54px ui-monospace, monospace';
+    ctx.font = '800 52px ui-monospace, monospace';
     if (roleStyle === 'brick') {
       const bc = document.createElement('canvas');
       bc.width = 64;
@@ -3682,29 +3694,44 @@ export function createAuthorPlaqueTexture(
     } else {
       ctx.fillStyle = accentHex;
     }
-    ctx.fillText(role.toUpperCase(), cx, 864);
+    ctx.fillText(role.toUpperCase(), cx, 822);
   }
 
   ctx.fillStyle = lightTheme ? 'rgba(24,24,27,0.14)' : 'rgba(255,255,255,0.14)';
-  ctx.fillRect(144, 954, c.width - 288, 4);
+  ctx.fillRect(120, 906, logicalW - 240, 3);
 
   ctx.fillStyle = lightTheme ? '#3f3f46' : '#d4d4d8';
-  ctx.font = '500 40px system-ui, sans-serif';
+  ctx.font = '500 38px system-ui, sans-serif';
   const words = description.split(' ');
   let line = '';
-  let lineY = 1004;
-  const maxWidth = c.width - 168;
+  let lineY = 942;
+  const maxWidth = logicalW - 180;
   for (let i = 0; i < words.length; i++) {
     const test = line ? `${line} ${words[i]}` : words[i];
     if (ctx.measureText(test).width > maxWidth && line) {
       ctx.fillText(line, cx, lineY);
       line = words[i];
-      lineY += 56;
+      lineY += 50;
     } else {
       line = test;
     }
   }
   if (line) ctx.fillText(line, cx, lineY);
+
+  if (email || github) {
+    ctx.fillStyle = lightTheme ? 'rgba(24,24,27,0.12)' : 'rgba(255,255,255,0.12)';
+    ctx.fillRect(116, 1112, logicalW - 232, 2);
+
+    ctx.font = '700 36px ui-monospace, monospace';
+    if (email) {
+      ctx.fillStyle = lightTheme ? '#27272a' : '#f4f4f5';
+      ctx.fillText(`✉ ${email}`, cx, 1144);
+    }
+    if (github) {
+      ctx.fillStyle = accentHex;
+      ctx.fillText(`↗ ${github}`, cx, 1216);
+    }
+  }
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
