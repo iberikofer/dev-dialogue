@@ -1322,7 +1322,9 @@ public class OllamaAiService : IAiService
         bool longForm)
     {
         string Clean(JsonElement? reply) => longForm
-            ? InterviewHarness.HumanizeLong(ExtractJsonString(reply, field), maxSentences)
+            ? (InterviewHarness.CutInFirstSentence(ExtractJsonString(reply, field))
+                ? string.Empty
+                : InterviewHarness.HumanizeLong(ExtractJsonString(reply, field), maxSentences))
             : InterviewHarness.Humanize(TrimIncompleteTrailingSentence(ExtractJsonString(reply, field)), maxSentences);
         var limit = longForm ? _longReplyLimit : _replyLimit;
 

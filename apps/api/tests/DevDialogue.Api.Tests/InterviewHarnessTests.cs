@@ -193,6 +193,16 @@ public class InterviewHarnessTests
         Assert.Equal(string.Empty, InterviewHarness.Humanize("Ви згадали"));
     }
 
+    [Theory]
+    [InlineData("Var має функціональну область видимості і завжди", true)]
+    [InlineData("Var has function scope and is always ", true)]
+    [InlineData("Var має функціональну область видимості.", false)]
+    [InlineData("Var має функціональну область видимості. А let і const", false)]
+    [InlineData("Ось приклад:\n\n```js\nlet a = 1;\n```", false)]
+    [InlineData("", false)]
+    public void CutInFirstSentence_FindsAReplyWithNoWholeSentence(string reply, bool cut)
+        => Assert.Equal(cut, InterviewHarness.CutInFirstSentence(reply));
+
     [Fact]
     public void HumanizeLong_KeepsParagraphsAndCode()
     {

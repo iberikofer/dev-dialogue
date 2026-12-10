@@ -861,6 +861,17 @@ public static class InterviewHarness
     private static string CapitalizeFirst(string text)
         => text.Length > 0 && !Regex.IsMatch(text, @"^\p{Ll}\w*\p{Lu}") ? char.ToUpper(text[0]) + text[1..] : text;
 
+    /// <summary>
+    /// True when a long reply stops in the middle of its only sentence: a straight quote inside the model's JSON
+    /// ended it early («Var має функціональну область видимості і завжди»). That is no explanation to show or say.
+    /// </summary>
+    public static bool CutInFirstSentence(string? text)
+    {
+        var clean = (text ?? string.Empty).Trim();
+        return clean.Length > 0 && !clean.Contains('\n')
+            && !Regex.IsMatch(clean, @"[.!?…»""'`)\]]$") && SplitSentences(clean).Count == 1;
+    }
+
     private static readonly Regex CodeFence = new(@"```[\s\S]*?```", RegexOptions.Compiled);
 
     /// <summary>

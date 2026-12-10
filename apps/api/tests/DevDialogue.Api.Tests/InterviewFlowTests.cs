@@ -453,6 +453,22 @@ public class InterviewFlowTests
         Assert.NotNull(explanation.LastScore);
     }
 
+    [Fact]
+    public async Task ReferenceCutInItsFirstSentence_IsAskedForAgain()
+    {
+        const string whole = "Var має функціональну область видимості і піднімається вгору. Let і const живуть у межах блоку.";
+        using var host = new InterviewTestHost();
+        var id = await StartOnTheClosureQuestion(host);
+        await host.Answer(id, ClosureNoExample);
+        host.Ollama.ReplyWhenAskedAgain = whole;
+        // A straight quote from the model closes the JSON string in the middle of the first sentence.
+        host.Ollama.FirstRawReply = System.Text.Json.JsonSerializer.Serialize(new { reply = "Var має функціональну область видимості і завжди " });
+
+        var reference = await host.Act(id, "explain_reference");
+
+        Assert.StartsWith(whole, reference.Message);
+    }
+
     private const string ReferenceText =
         "Uncontrolled поле тримає своє значення в DOM, а не в стані React. Значення читають через ref тоді, коли воно потрібне.\n\n" +
         "Так роблять у простих формах, де значення потрібне лише при відправці. Часта помилка — читати ref до монтування.";
