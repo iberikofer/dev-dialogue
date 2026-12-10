@@ -4,6 +4,7 @@
 #include <QString>
 #include <QStringList>
 #include <QVariantList>
+#include <QVariantMap>
 #include <memory>
 
 #include "services/InterviewService.hpp"
@@ -29,6 +30,8 @@ class ReportViewModel : public QObject, public support::BackendAware {
     // Up to two criteria whose average over the scored answers is below 75, weakest first:
     // [{key: "completeness", score: 55}]. Drives the "how to answer" tips.
     Q_PROPERTY(QVariantList weakCriteria READ weakCriteria NOTIFY reportChanged)
+    // The advice of the "Tips" block (see ReportTips.hpp), shared with the PDF.
+    Q_PROPERTY(QVariantMap tips READ tips NOTIFY uiLanguageChanged)
     Q_PROPERTY(int averageResponseSeconds READ averageResponseSeconds NOTIFY reportChanged)
     Q_PROPERTY(int totalDurationSeconds READ totalDurationSeconds NOTIFY reportChanged)
     Q_PROPERTY(QString timingAnalysis READ timingAnalysis NOTIFY reportChanged)
@@ -59,6 +62,7 @@ public:
     QVariantList recommendations() const;
     QVariantList questionScores() const;
     QVariantList weakCriteria() const;
+    QVariantMap tips() const;
     int averageResponseSeconds() const { return m_report.averageResponseSeconds; }
     int totalDurationSeconds() const { return m_report.totalDurationSeconds; }
     QString timingAnalysis() const { return QString::fromStdString(m_report.timingAnalysis); }

@@ -63,6 +63,8 @@ set(DESKTOP_UI_VIEWMODEL_SOURCES
     src/viewmodels/NotesViewModel.cpp
     src/viewmodels/PreparationViewModel.cpp
     src/viewmodels/QuestionListModel.cpp
+    src/viewmodels/ReportPdf.cpp
+    src/viewmodels/ReportTips.cpp
     src/viewmodels/ReportViewModel.cpp
     src/viewmodels/SettingsViewModel.cpp
     src/viewmodels/SetupViewModel.cpp
@@ -86,6 +88,8 @@ set(DESKTOP_UI_VIEWMODEL_HEADERS
     include/viewmodels/NotesViewModel.hpp
     include/viewmodels/PreparationViewModel.hpp
     include/viewmodels/QuestionListModel.hpp
+    include/viewmodels/ReportPdf.hpp
+    include/viewmodels/ReportTips.hpp
     include/viewmodels/ReportViewModel.hpp
     include/viewmodels/SettingsViewModel.hpp
     include/viewmodels/SetupViewModel.hpp
