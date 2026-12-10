@@ -267,6 +267,51 @@ public class InterviewFlowTests
         Assert.Equal(reaction, reply.Message);
     }
 
+    private static readonly string LongAnswer =
+        "Замикання — це функція, яка запам'ятовує своє лексичне оточення і бачить змінні зовнішньої функції.\n\n"
+        + string.Join(" ", Enumerable.Range(1, 12).Select(n =>
+            $"Наприклад, лічильник номер {n} тримає приватну змінну count, і кожен виклик збільшує її на один."));
+
+    [Fact]
+    public async Task LongAnswer_ReachesTheReportWhole()
+    {
+        using var host = new InterviewTestHost();
+        var id = await StartOnTheClosureQuestion(host);
+        await host.Answer(id, LongAnswer);
+
+        var done = await host.Complete(id);
+
+        Assert.True(LongAnswer.Length > 500);
+        Assert.Equal(LongAnswer, Assert.Single(done.Feedback.QuestionScores).UserAnswer);
+        var opened = await host.Call<InterviewDetailDto>(c => c.GetInterview(id));
+        Assert.Equal(LongAnswer, Assert.Single(opened.Feedback!.QuestionScores).UserAnswer);
+    }
+
+    [Fact]
+    public async Task OldReportWithACutAnswer_GetsTheWholeAnswerFromTheTranscript()
+    {
+        using var host = new InterviewTestHost();
+        var id = await StartOnTheClosureQuestion(host);
+        await host.Answer(id, LongAnswer);
+        var done = await host.Complete(id);
+        // What a report stored before: one line of the first 180 characters.
+        var cut = LongAnswer.Replace("\n\n", " ")[..180] + "...";
+        using (var scope = host.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var row = await db.Interviews.FirstAsync(i => i.Id == id);
+            row.Feedback = System.Text.Json.JsonSerializer.Serialize(done.Feedback with
+            {
+                QuestionScores = [done.Feedback.QuestionScores[0] with { UserAnswer = cut }]
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var opened = await host.Call<InterviewDetailDto>(c => c.GetInterview(id));
+
+        Assert.Equal(LongAnswer, Assert.Single(opened.Feedback!.QuestionScores).UserAnswer);
+    }
+
     private const string ClosureNoExample = "Замикання — це функція, яка запам'ятовує своє лексичне оточення і бачить змінні зовнішньої функції.";
     private const string ExampleGap = "Бракує практичного прикладу: лічильник чи приватна змінна показали б, як замикання працює.";
 

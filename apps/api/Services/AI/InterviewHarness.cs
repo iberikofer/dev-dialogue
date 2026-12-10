@@ -64,6 +64,28 @@ public static class InterviewHarness
         => transcript.Any(m => !string.IsNullOrEmpty(m.Kind));
 
     /// <summary>
+    /// Older reports kept only the first 180 characters of an answer plus «...».
+    /// The transcript has the whole answer, so it goes back into the report.
+    /// </summary>
+    public static InterviewFeedbackDto RestoreFullAnswers(InterviewFeedbackDto feedback, IReadOnlyList<InterviewMessageDto> transcript)
+    {
+        const int oldLimit = 180;
+        return feedback.QuestionScores is null ? feedback : feedback with
+        {
+            QuestionScores = feedback.QuestionScores.Select(q =>
+            {
+                if (q.UserAnswer.Length != oldLimit + 3 || !q.UserAnswer.EndsWith("...", StringComparison.Ordinal))
+                {
+                    return q;
+                }
+                var full = transcript.FirstOrDefault(m => m.Role == "user"
+                    && Regex.Replace(m.Content.Trim(), @"\s+", " ").StartsWith(q.UserAnswer[..oldLimit], StringComparison.Ordinal));
+                return full is null ? q : q with { UserAnswer = full.Content.Trim() };
+            }).ToList()
+        };
+    }
+
+    /// <summary>
     /// How many times the interviewer may ask to answer the same question again.
     /// After that a weak answer is scored, so a candidate who does not know never gets stuck.
     /// </summary>

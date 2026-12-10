@@ -2399,7 +2399,7 @@ public class OllamaAiService : IAiService
                         Score: Math.Clamp(score, 0, 100),
                         Comment: reactionComment,
                         ResponseSeconds: responseSeconds,
-                        UserAnswer: TruncateSnippet(userAnswer, 180),
+                        UserAnswer: userAnswer,
                         Criteria: transcript[eIdx].Criteria
                     ));
                     break;

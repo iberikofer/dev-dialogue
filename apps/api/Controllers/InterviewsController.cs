@@ -216,6 +216,7 @@ public class InterviewsController : ControllerBase
         if (!string.IsNullOrWhiteSpace(interview.Feedback))
         {
             feedback = JsonSerializer.Deserialize<InterviewFeedbackDto>(interview.Feedback);
+            feedback = feedback is null ? null : InterviewHarness.RestoreFullAnswers(feedback, transcript);
         }
 
         int? questionNumber = null, totalQuestions = null, answeredQuestions = null;

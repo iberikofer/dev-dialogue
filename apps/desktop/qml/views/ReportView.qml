@@ -355,6 +355,8 @@ AppPage {
                         id: question
                         required property int index
                         required property var modelData
+                        // A long answer is folded to three lines until the candidate opens it.
+                        property bool answerOpen: false
                         Layout.fillWidth: true
                         implicitHeight: questionColumn.implicitHeight + 28
                         radius: Theme.radiusMd
@@ -438,12 +440,25 @@ AppPage {
                             }
 
                             AppText {
+                                id: answerText
                                 visible: question.modelData.userAnswer !== undefined && question.modelData.userAnswer !== ""
                                 Layout.fillWidth: true
                                 text: I18n.t("Ваша відповідь: «%1»", "Your answer: “%1”").arg(question.modelData.userAnswer)
                                 color: Theme.zinc400
                                 font.pixelSize: Typography.xs
-                                wrapMode: Text.WordWrap
+                                wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+                                maximumLineCount: question.answerOpen ? 10000 : 3
+                                elide: Text.ElideRight
+                            }
+
+                            TactileButton {
+                                visible: answerText.visible && (answerText.truncated || question.answerOpen)
+                                variant: "soft"
+                                text: question.answerOpen ? I18n.t("Згорнути", "Show less")
+                                                          : I18n.t("Показати повністю", "Show full answer")
+                                fontSize: Typography.tiny
+                                implicitHeight: 26
+                                onClicked: question.answerOpen = !question.answerOpen
                             }
 
                             AppText {
