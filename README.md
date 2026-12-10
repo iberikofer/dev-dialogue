@@ -11,6 +11,8 @@
 
 An interactive technical, behavioral, and language interview simulation platform powered by an adaptive AI interviewer. Designed for the student software engineering olympiad at VNTU (IPZ FITKI).
 
+> 👥 **Team:** Meet the creators in [`docs/DEVELOPERS_TEAM.md`](docs/DEVELOPERS_TEAM.md).
+
 ### 🚀 Technology Stack
 
 | Layer                | Technology                               | Purpose                                                                         |
@@ -92,11 +94,16 @@ pnpm dev
 You can also run applications individually:
 
 ```bash
-# Frontend only
+# Frontend only (Next.js)
 pnpm --filter @dev-dialogue/web dev
 
-# Backend only
+# Backend only (ASP.NET Core .NET 9)
 cd apps/api && dotnet watch run
+
+# Desktop only (C++20 / Qt 6 / CMake on Windows)
+cd apps/desktop
+cmake -B build -G "Visual Studio 17 2022" -A x64
+cmake --build build --config Release
 ```
 
 #### 3. Format Code (Prettier)
