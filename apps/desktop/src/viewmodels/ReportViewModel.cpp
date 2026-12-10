@@ -14,6 +14,8 @@
 #include <QPdfWriter>
 #include <QPointer>
 #include <QStandardPaths>
+#include <QTextLayout>
+#include <QTextOption>
 #include <QUrl>
 #include <QVariantMap>
 #include <algorithm>
@@ -243,16 +245,35 @@ void ReportViewModel::fail(const QString& message) {
 
 namespace {
 
-QString formatDurationText(int seconds) {
+QString formatDurationText(int seconds, bool uk) {
     if (seconds <= 0) {
         return QStringLiteral("—");
     }
+    const QString sec = uk ? QString::fromUtf8("%1 с") : QStringLiteral("%1s");
+    const QString min = uk ? QString::fromUtf8("%1 хв") : QStringLiteral("%1m");
     if (seconds < 60) {
-        return QStringLiteral("%1s").arg(seconds);
+        return sec.arg(seconds);
     }
     const int mins = seconds / 60;
     const int rem = seconds % 60;
-    return rem == 0 ? QStringLiteral("%1m").arg(mins) : QStringLiteral("%1m %2s").arg(mins).arg(rem);
+    return rem == 0 ? min.arg(mins) : min.arg(mins) + QLatin1Char(' ') + sec.arg(rem);
+}
+
+// The names of the track and the level as people say them, in the language of the PDF.
+QString trackLabel(const QString& direction, bool uk) {
+    if (direction == QLatin1String("frontend")) return uk ? QString::fromUtf8("Фронтенд") : QStringLiteral("Frontend");
+    if (direction == QLatin1String("backend")) return uk ? QString::fromUtf8("Бекенд") : QStringLiteral("Backend");
+    if (direction == QLatin1String("devops")) return QStringLiteral("DevOps");
+    if (direction == QLatin1String("qa")) return QStringLiteral("QA");
+    if (direction == QLatin1String("pm")) return QStringLiteral("PM");
+    return uk ? QString::fromUtf8("Технічна співбесіда") : QStringLiteral("Technical interview");
+}
+
+QString levelLabel(const QString& level, bool uk) {
+    if (level == QLatin1String("junior")) return uk ? QString::fromUtf8("Джуніор") : QStringLiteral("Junior");
+    if (level == QLatin1String("middle")) return uk ? QString::fromUtf8("Мідл") : QStringLiteral("Middle");
+    if (level == QLatin1String("senior")) return uk ? QString::fromUtf8("Сеньйор") : QStringLiteral("Senior");
+    return level;
 }
 
 QColor scoreTierColor(int score) {
@@ -268,11 +289,37 @@ int measureWrappedHeight(QPainter& painter, const QFont& font, const QString& te
     return bounds.height();
 }
 
+// The text as the lines it takes at this width; line breaks of the text itself are kept.
+QStringList wrapLines(QPainter& painter, const QFont& font, const QString& text, int width) {
+    QTextOption option;
+    option.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+    QStringList result;
+    for (const QString& paragraph : text.split(QLatin1Char('\n'))) {
+        if (paragraph.isEmpty()) {
+            result.append(QString());
+            continue;
+        }
+        QTextLayout layout(paragraph, font, painter.device());
+        layout.setTextOption(option);
+        layout.beginLayout();
+        for (QTextLine line = layout.createLine(); line.isValid(); line = layout.createLine()) {
+            line.setLineWidth(width);
+            result.append(paragraph.mid(line.textStart(), line.textLength()));
+        }
+        layout.endLayout();
+    }
+    return result;
+}
+
 } // namespace
 
 QString ReportViewModel::exportPdf(const QString& targetPath) {
+    // The app has no translation files, so tr() always gives English: the texts follow the interface language here.
+    const bool uk = m_uiLanguage == QLatin1String("uk");
+    const auto t = [uk](const char* ukText, const char* enText) { return QString::fromUtf8(uk ? ukText : enText); };
+
     if (!m_hasReport) {
-        m_exportError = tr("No report loaded to export.");
+        m_exportError = t("Немає звіту для експорту.", "No report loaded to export.");
         emit exportChanged();
         emit pdfExportFailed(m_exportError);
         return {};
@@ -314,12 +361,12 @@ QString ReportViewModel::exportPdf(const QString& targetPath) {
     writer.setPageSize(QPageSize(QPageSize::A4));
     writer.setResolution(300);
     writer.setPageMargins(QMarginsF(14, 14, 14, 14), QPageLayout::Millimeter);
-    writer.setTitle(QStringLiteral("Dev Dialogue Interview Report"));
-    writer.setCreator(QStringLiteral("Dev Dialogue Desktop"));
+    writer.setTitle(t("Звіт про співбесіду Dev Dialogue", "Dev Dialogue Interview Report"));
+    writer.setCreator(QStringLiteral("Dev Dialogue"));
 
     QPainter painter(&writer);
     if (!painter.isActive()) {
-        m_exportError = tr("Could not create PDF file at %1").arg(filePath);
+        m_exportError = t("Не вдалося створити PDF-файл: %1", "Could not create PDF file at %1").arg(filePath);
         emit exportChanged();
         emit pdfExportFailed(m_exportError);
         return {};
@@ -347,9 +394,9 @@ QString ReportViewModel::exportPdf(const QString& targetPath) {
         painter.setPen(QColor(QStringLiteral("#94A3B8")));
         painter.setFont(smallFont);
         painter.drawText(QRect(marginX, pageH - 85, contentW / 2, 40), Qt::AlignLeft | Qt::AlignVCenter,
-                         QStringLiteral("Generated by Dev Dialogue · AI Interviewer Vladyslav"));
+                         t("Створено в Dev Dialogue · AI-інтерв'юер Владислав", "Generated by Dev Dialogue · AI Interviewer Vladyslav"));
         painter.drawText(QRect(marginX + contentW / 2, pageH - 85, contentW / 2, 40), Qt::AlignRight | Qt::AlignVCenter,
-                         QStringLiteral("Page %1").arg(pageNum));
+                         t("Сторінка %1", "Page %1").arg(pageNum));
     };
 
     const auto ensureSpace = [&](int neededHeight) {
@@ -374,12 +421,11 @@ QString ReportViewModel::exportPdf(const QString& targetPath) {
     painter.setPen(QColor(QStringLiteral("#F8FAFC")));
     painter.setFont(titleFont);
     painter.drawText(QRect(marginX + 64, y + 48, contentW - 360, 95), Qt::AlignLeft | Qt::AlignVCenter,
-                     QStringLiteral("Dev Dialogue Report"));
+                     t("Звіт Dev Dialogue", "Dev Dialogue Report"));
 
-    const QString trackLabel = m_direction.isEmpty() ? QStringLiteral("Technical") : m_direction.toUpper();
-    const QString levelLabel = m_level.isEmpty() ? QString()
-        : (m_level.at(0).toUpper() + m_level.mid(1));
-    const QString subtitleText = QStringList({trackLabel, levelLabel, m_dateText}).join(QStringLiteral("  ·  "));
+    QStringList subtitleParts{trackLabel(m_direction, uk), levelLabel(m_level, uk), m_dateText};
+    subtitleParts.removeAll(QString());
+    const QString subtitleText = subtitleParts.join(QStringLiteral("  ·  "));
     painter.setPen(QColor(QStringLiteral("#94A3B8")));
     painter.setFont(bodyFont);
     painter.drawText(QRect(marginX + 64, y + 150, contentW - 360, 70), Qt::AlignLeft | Qt::AlignVCenter,
@@ -398,7 +444,7 @@ QString ReportViewModel::exportPdf(const QString& targetPath) {
     painter.setPen(QColor(QStringLiteral("#94A3B8")));
     painter.setFont(smallFont);
     painter.drawText(QRect(scoreBox.x(), scoreBox.y() + 120, scoreBox.width(), 44),
-                     Qt::AlignHCenter | Qt::AlignVCenter, QStringLiteral("/ 100 PTS"));
+                     Qt::AlignHCenter | Qt::AlignVCenter, t("/ 100 балів", "/ 100 PTS"));
 
     y += headerH + 46;
 
@@ -407,9 +453,9 @@ QString ReportViewModel::exportPdf(const QString& targetPath) {
     const int kpiGap = 28;
     const int kpiW = (contentW - kpiGap * 2) / 3;
     const struct KpiEntry { QString label; QString value; } kpis[3] = {
-        {tr("QUESTIONS"), QString::number(static_cast<int>(m_report.questionScores.size()))},
-        {tr("AVG RESPONSE"), formatDurationText(m_report.averageResponseSeconds)},
-        {tr("SESSION DURATION"), formatDurationText(m_report.totalDurationSeconds)}
+        {t("ПИТАНЬ", "QUESTIONS"), QString::number(static_cast<int>(m_report.questionScores.size()))},
+        {t("СЕРЕДНЯ ВІДПОВІДЬ", "AVG RESPONSE"), formatDurationText(m_report.averageResponseSeconds, uk)},
+        {t("ТРИВАЛІСТЬ", "SESSION DURATION"), formatDurationText(m_report.totalDurationSeconds, uk)}
     };
     for (int i = 0; i < 3; ++i) {
         const QRect box(marginX + i * (kpiW + kpiGap), y, kpiW, kpiH);
@@ -440,8 +486,8 @@ QString ReportViewModel::exportPdf(const QString& targetPath) {
     painter.drawRoundedRect(QRect(marginX, y, contentW, overviewBoxH), 20, 20);
     painter.setPen(QColor(QStringLiteral("#0F172A")));
     painter.setFont(h2Font);
-    painter.drawText(QRect(marginX + 44, y + 28, contentW - 88, 52), Qt::AlignLeft | Qt::AlignVCenter,
-                     tr("AI Assessment Summary"));
+    painter.drawText(QRect(marginX + 44, y + 28, contentW - 88, 52), Qt::AlignLeft | Qt::AlignVCenter | Qt::TextDontClip,
+                     t("Підсумок співбесіди", "AI Assessment Summary"));
     painter.setPen(QColor(QStringLiteral("#334155")));
     painter.setFont(bodyFont);
     painter.drawText(QRect(marginX + 44, y + 88, contentW - 88, sumH + 12), Qt::TextWordWrap, summaryTxt);
@@ -450,8 +496,8 @@ QString ReportViewModel::exportPdf(const QString& targetPath) {
         const int ty = y + 108 + sumH;
         painter.setPen(QColor(QStringLiteral("#2563EB")));
         painter.setFont(boldBodyFont);
-        painter.drawText(QRect(marginX + 44, ty, contentW - 88, 42), Qt::AlignLeft | Qt::AlignVCenter,
-                         tr("Response Pacing & Timing"));
+        painter.drawText(QRect(marginX + 44, ty, contentW - 88, 42), Qt::AlignLeft | Qt::AlignVCenter | Qt::TextDontClip,
+                         t("Темп відповідей", "Response Pacing & Timing"));
         painter.setPen(QColor(QStringLiteral("#475569")));
         painter.setFont(bodyFont);
         painter.drawText(QRect(marginX + 44, ty + 46, contentW - 88, timH + 12), Qt::TextWordWrap, timingTxt);
@@ -480,7 +526,7 @@ QString ReportViewModel::exportPdf(const QString& targetPath) {
 
         painter.setPen(accent.darker(120));
         painter.setFont(h2Font);
-        painter.drawText(QRect(marginX + 48, y + 26, contentW - 96, 52), Qt::AlignLeft | Qt::AlignVCenter, heading);
+        painter.drawText(QRect(marginX + 48, y + 26, contentW - 96, 52), Qt::AlignLeft | Qt::AlignVCenter | Qt::TextDontClip, heading);
 
         int iy = y + 86;
         painter.setPen(QColor(QStringLiteral("#1E293B")));
@@ -494,15 +540,15 @@ QString ReportViewModel::exportPdf(const QString& targetPath) {
         y += boxH + 34;
     };
 
-    drawListSection(tr("Strengths"), strengths(), QColor(QStringLiteral("#059669")), QColor(QStringLiteral("#ECFDF5")));
-    drawListSection(tr("Areas to Improve"), weaknesses(), QColor(QStringLiteral("#D97706")), QColor(QStringLiteral("#FFFBEB")));
+    drawListSection(t("Сильні сторони", "Strengths"), strengths(), QColor(QStringLiteral("#059669")), QColor(QStringLiteral("#ECFDF5")));
+    drawListSection(t("Що покращити", "Areas to Improve"), weaknesses(), QColor(QStringLiteral("#D97706")), QColor(QStringLiteral("#FFFBEB")));
 
     // 5. Question-by-Question Breakdown
     if (!m_report.questionScores.empty()) {
         ensureSpace(120);
         painter.setPen(QColor(QStringLiteral("#0F172A")));
         painter.setFont(QFont(QStringLiteral("Segoe UI"), 14, QFont::Bold));
-        painter.drawText(QRect(marginX, y, contentW, 60), Qt::AlignLeft | Qt::AlignVCenter, tr("Question Breakdown"));
+        painter.drawText(QRect(marginX, y, contentW, 60), Qt::AlignLeft | Qt::AlignVCenter | Qt::TextDontClip, t("Розбір питань", "Question Breakdown"));
         y += 74;
 
         int index = 1;
@@ -510,7 +556,7 @@ QString ReportViewModel::exportPdf(const QString& targetPath) {
             const QString qTitle = QStringLiteral("%1. %2").arg(index++).arg(QString::fromStdString(item.question));
             const QString ansText = item.userAnswer.empty()
                 ? QString()
-                : tr("Your answer: \"%1\"").arg(QString::fromStdString(item.userAnswer));
+                : t("Ваша відповідь: «%1»", "Your answer: “%1”").arg(QString::fromStdString(item.userAnswer));
             const QString cmtText = QString::fromStdString(item.comment);
 
             QString critLine;
@@ -519,68 +565,107 @@ QString ReportViewModel::exportPdf(const QString& targetPath) {
                     const auto it = item.criteria.find(k);
                     return it != item.criteria.end() ? it->second : -1;
                 };
-                const int a = getC("accuracy"), c = getC("completeness"), t = getC("terminology"), l = getC("clarity");
-                if (a >= 0 && c >= 0 && t >= 0 && l >= 0) {
-                    critLine = QStringLiteral("Accuracy %1  ·  Completeness %2  ·  Terminology %3  ·  Clarity %4")
-                        .arg(a).arg(c).arg(t).arg(l);
+                const int a = getC("accuracy"), c = getC("completeness"), term = getC("terminology"), l = getC("clarity");
+                if (a >= 0 && c >= 0 && term >= 0 && l >= 0) {
+                    critLine = t("Точність %1  ·  Повнота %2  ·  Термінологія %3  ·  Ясність %4",
+                                 "Accuracy %1  ·  Completeness %2  ·  Terminology %3  ·  Clarity %4")
+                        .arg(a).arg(c).arg(term).arg(l);
                 }
             }
 
-            const int qH = measureWrappedHeight(painter, boldBodyFont, qTitle, contentW - 340);
-            const int aH = ansText.isEmpty() ? 0 : measureWrappedHeight(painter, smallFont, ansText, contentW - 88) + 16;
-            const int crH = critLine.isEmpty() ? 0 : measureWrappedHeight(painter, smallFont, critLine, contentW - 88) + 16;
-            const int cmH = measureWrappedHeight(painter, bodyFont, cmtText, contentW - 88);
-            const int cardH = std::max(140, 74 + qH + aH + crH + cmH + 40);
+            // The card as lines: an answer of any length flows on to the next page instead of being cut off.
+            struct CardLine { QString text; QFont font; QColor color; int height; };
+            std::vector<CardLine> lines;
+            const int textW = contentW - 88;
+            const auto addLines = [&](const QString& text, const QFont& font, const QColor& color, int gapAfter) {
+                if (text.isEmpty()) {
+                    return;
+                }
+                const int lineH = QFontMetrics(font, painter.device()).lineSpacing();
+                for (const QString& line : wrapLines(painter, font, text, textW)) {
+                    lines.push_back({line, font, color, lineH});
+                }
+                lines.back().height += gapAfter;
+            };
+            addLines(critLine, smallFont, QColor(QStringLiteral("#2563EB")), 16);
+            addLines(ansText, smallFont, QColor(QStringLiteral("#64748B")), 16);
+            addLines(cmtText, bodyFont, QColor(QStringLiteral("#334155")), 0);
 
-            ensureSpace(cardH + 24);
-
-            painter.setPen(QPen(QColor(QStringLiteral("#E2E8F0")), 3));
-            painter.setBrush(QColor(QStringLiteral("#FFFFFF")));
-            painter.drawRoundedRect(QRect(marginX, y, contentW, cardH), 18, 18);
-
-            // Question text
-            painter.setPen(QColor(QStringLiteral("#0F172A")));
-            painter.setFont(boldBodyFont);
-            painter.drawText(QRect(marginX + 40, y + 26, contentW - 340, qH + 12), Qt::TextWordWrap, qTitle);
-
-            // Time pill & Score pill
-            if (item.responseSeconds > 0) {
-                const QRect tPill(marginX + contentW - 285, y + 24, 110, 48);
-                painter.setPen(QPen(QColor(QStringLiteral("#CBD5E1")), 2));
-                painter.setBrush(QColor(QStringLiteral("#F1F5F9")));
-                painter.drawRoundedRect(tPill, 12, 12);
-                painter.setPen(QColor(QStringLiteral("#475569")));
-                painter.setFont(smallFont);
-                painter.drawText(tPill, Qt::AlignCenter, formatDurationText(item.responseSeconds));
+            constexpr int BottomPad = 40;
+            constexpr int PageTop = 60;
+            constexpr int MinLinesOnPage = 3;
+            const int qH = measureWrappedHeight(painter, boldBodyFont, qTitle, contentW - 450);
+            const int headH = 48 + std::max(qH, 42);
+            int cardH = headH + BottomPad;
+            for (const CardLine& line : lines) {
+                cardH += line.height;
             }
-
-            const QColor qCol = scoreTierColor(item.score);
-            const QRect sPill(marginX + contentW - 160, y + 24, 120, 48);
-            painter.setPen(QPen(qCol, 2));
-            painter.setBrush(qCol.lighter(185));
-            painter.drawRoundedRect(sPill, 12, 12);
-            painter.setPen(qCol.darker(130));
-            painter.setFont(monoBoldFont);
-            painter.drawText(sPill, Qt::AlignCenter, QStringLiteral("%1/100").arg(item.score));
-
-            int cy = y + 48 + std::max(qH, 42);
-            if (!critLine.isEmpty()) {
-                painter.setPen(QColor(QStringLiteral("#2563EB")));
-                painter.setFont(smallFont);
-                painter.drawText(QRect(marginX + 40, cy, contentW - 88, crH), Qt::TextWordWrap, critLine);
-                cy += crH;
+            // A card that fits on one page stays whole; a longer one only needs room for its first lines here.
+            int keepH = cardH;
+            if (cardH > bottomLimit - PageTop) {
+                keepH = headH + BottomPad;
+                for (std::size_t i = 0; i < lines.size() && i < MinLinesOnPage; ++i) {
+                    keepH += lines[i].height;
+                }
             }
-            if (!ansText.isEmpty()) {
-                painter.setPen(QColor(QStringLiteral("#64748B")));
-                painter.setFont(smallFont);
-                painter.drawText(QRect(marginX + 40, cy, contentW - 88, aH), Qt::TextWordWrap, ansText);
-                cy += aH;
-            }
-            painter.setPen(QColor(QStringLiteral("#334155")));
-            painter.setFont(bodyFont);
-            painter.drawText(QRect(marginX + 40, cy, contentW - 88, cmH + 12), Qt::TextWordWrap, cmtText);
+            ensureSpace(keepH + 24);
 
-            y += cardH + 26;
+            std::size_t nextLine = 0;
+            bool firstPart = true;
+            do {
+                const int top = firstPart ? headH : BottomPad;
+                int partH = top + BottomPad;
+                std::size_t end = nextLine;
+                while (end < lines.size() && (end == nextLine || y + partH + lines[end].height <= bottomLimit)) {
+                    partH += lines[end].height;
+                    ++end;
+                }
+
+                painter.setPen(QPen(QColor(QStringLiteral("#E2E8F0")), 3));
+                painter.setBrush(QColor(QStringLiteral("#FFFFFF")));
+                painter.drawRoundedRect(QRect(marginX, y, contentW, partH), 18, 18);
+
+                if (firstPart) {
+                    // Question text
+                    painter.setPen(QColor(QStringLiteral("#0F172A")));
+                    painter.setFont(boldBodyFont);
+                    painter.drawText(QRect(marginX + 40, y + 26, contentW - 450, qH + 12), Qt::TextWordWrap, qTitle);
+
+                    // Time pill & Score pill
+                    if (item.responseSeconds > 0) {
+                        const QRect tPill(marginX + contentW - 390, y + 24, 150, 48);
+                        painter.setPen(QPen(QColor(QStringLiteral("#CBD5E1")), 2));
+                        painter.setBrush(QColor(QStringLiteral("#F1F5F9")));
+                        painter.drawRoundedRect(tPill, 12, 12);
+                        painter.setPen(QColor(QStringLiteral("#475569")));
+                        painter.setFont(smallFont);
+                        painter.drawText(tPill, Qt::AlignCenter, formatDurationText(item.responseSeconds, uk));
+                    }
+
+                    const QColor qCol = scoreTierColor(item.score);
+                    const QRect sPill(marginX + contentW - 220, y + 24, 180, 48);
+                    painter.setPen(QPen(qCol, 2));
+                    painter.setBrush(qCol.lighter(185));
+                    painter.drawRoundedRect(sPill, 12, 12);
+                    painter.setPen(qCol.darker(130));
+                    painter.setFont(monoBoldFont);
+                    painter.drawText(sPill, Qt::AlignCenter, QStringLiteral("%1/100").arg(item.score));
+                }
+
+                int cy = y + top;
+                for (; nextLine < end; ++nextLine) {
+                    const CardLine& line = lines[nextLine];
+                    painter.setPen(line.color);
+                    painter.setFont(line.font);
+                    painter.drawText(QRect(marginX + 40, cy, textW + 8, line.height), Qt::AlignLeft | Qt::AlignTop, line.text);
+                    cy += line.height;
+                }
+                y += partH + 26;
+                firstPart = false;
+                if (nextLine < lines.size()) {
+                    ensureSpace(bottomLimit);
+                }
+            } while (nextLine < lines.size());
         }
     }
 
@@ -597,17 +682,17 @@ QString ReportViewModel::exportPdf(const QString& targetPath) {
         painter.drawRoundedRect(QRect(marginX, y, contentW, recH), 20, 20);
         painter.setPen(QColor(QStringLiteral("#1D4ED8")));
         painter.setFont(h2Font);
-        painter.drawText(QRect(marginX + 44, y + 26, contentW - 88, 50), Qt::AlignLeft | Qt::AlignVCenter,
-                         tr("What to Study Next"));
+        painter.drawText(QRect(marginX + 44, y + 26, contentW - 88, 50), Qt::AlignLeft | Qt::AlignVCenter | Qt::TextDontClip,
+                         t("Що повторити", "What to Study Next"));
 
         int ry = y + 84;
         for (const models::RecommendationItem& r : m_report.recommendations) {
-            const QString t = QString::fromStdString(r.topic);
+            const QString topic = QString::fromStdString(r.topic);
             const QString u = QString::fromStdString(r.resource);
-            const int th = measureWrappedHeight(painter, boldBodyFont, t, contentW - 96);
+            const int th = measureWrappedHeight(painter, boldBodyFont, topic, contentW - 96);
             painter.setPen(QColor(QStringLiteral("#0F172A")));
             painter.setFont(boldBodyFont);
-            painter.drawText(QRect(marginX + 44, ry, contentW - 96, th + 6), Qt::TextWordWrap, t);
+            painter.drawText(QRect(marginX + 44, ry, contentW - 96, th + 6), Qt::TextWordWrap, topic);
             ry += th + 4;
             painter.setPen(QColor(QStringLiteral("#2563EB")));
             painter.setFont(smallFont);

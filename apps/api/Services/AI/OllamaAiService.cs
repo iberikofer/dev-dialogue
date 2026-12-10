@@ -2601,7 +2601,7 @@ public class OllamaAiService : IAiService
         if (weaknesses.Count == 0 && avgScore >= 85)
         {
             weaknesses.Add(isUk
-                ? "Критичних прогалин не виявлено — для росту до Senior варто поглиблювати edge-cases та архітектурні компроміси."
+                ? "Критичних прогалин не виявлено — для росту до Senior варто глибше розібрати граничні випадки та архітектурні компроміси."
                 : "No critical gaps found; focus on production edge cases and architectural trade-offs.");
         }
 
@@ -2628,15 +2628,15 @@ public class OllamaAiService : IAiService
             }
         }
 
-        TryAdd("react", "React — офіційна документація (Hooks & Rendering)", "React Docs — Hooks & Rendering", "https://react.dev/reference/react");
-        TryAdd("virtual dom", "React Reconciliation & Rendering", "React Reconciliation & Rendering", "https://react.dev/learn/preserving-and-resetting-state");
-        TryAdd("css", "MDN CSS Layout (Flexbox & Grid)", "MDN CSS Layout (Flexbox & Grid)", "https://developer.mozilla.org/en-US/docs/Learn/CSS/CSS_layout");
-        TryAdd("tcp", "MDN / Cloudflare — TCP vs UDP & Мережі", "TCP vs UDP & Networking Basics", "https://www.cloudflare.com/learning/ddos/glossary/tcp-ip/");
+        TryAdd("react", "React — офіційна документація (хуки та рендеринг)", "React Docs — Hooks & Rendering", "https://react.dev/reference/react");
+        TryAdd("virtual dom", "React — узгодження та рендеринг", "React Reconciliation & Rendering", "https://react.dev/learn/preserving-and-resetting-state");
+        TryAdd("css", "MDN — розкладка в CSS (Flexbox і Grid)", "MDN CSS Layout (Flexbox & Grid)", "https://developer.mozilla.org/en-US/docs/Learn/CSS/CSS_layout");
+        TryAdd("tcp", "Cloudflare — TCP, UDP і основи мереж", "TCP vs UDP & Networking Basics", "https://www.cloudflare.com/learning/ddos/glossary/tcp-ip/");
         TryAdd("b-tree", "Use The Index, Luke — B-Tree та SQL індекси", "Use The Index, Luke — SQL Indexing", "https://use-the-index-luke.com");
-        TryAdd("dependency injection", "ASP.NET Core Dependency Injection", "ASP.NET Core Dependency Injection", "https://learn.microsoft.com/en-us/aspnet/core/fundamentals/dependency-injection");
-        TryAdd("rest", "RESTful API Design Best Practices", "RESTful API Design Best Practices", "https://learn.microsoft.com/en-us/azure/architecture/best-practices/api-design");
+        TryAdd("dependency injection", "ASP.NET Core — впровадження залежностей", "ASP.NET Core Dependency Injection", "https://learn.microsoft.com/en-us/aspnet/core/fundamentals/dependency-injection");
+        TryAdd("rest", "Як проєктувати REST API", "RESTful API Design Best Practices", "https://learn.microsoft.com/en-us/azure/architecture/best-practices/api-design");
         TryAdd("docker", "Docker Docs — Контейнери та образи", "Docker Docs — Containers & Images", "https://docs.docker.com/get-started/");
-        TryAdd("kubernetes", "Kubernetes — Pods, Services & Ingress", "Kubernetes — Pods, Services & Ingress", "https://kubernetes.io/docs/concepts/");
+        TryAdd("kubernetes", "Kubernetes — Pods, Services та Ingress", "Kubernetes — Pods, Services & Ingress", "https://kubernetes.io/docs/concepts/");
         TryAdd("верифікац", "Піраміда тестування та QA-стратегія (Martin Fowler)", "Practical Test Pyramid (Martin Fowler)", "https://martinfowler.com/articles/practical-test-pyramid.html");
         TryAdd("тест-дизайн", "ISTQB — Техніки тест-дизайну", "ISTQB — Test Design Techniques", "https://www.istqb.org/certifications/certified-tester-foundation-level");
         TryAdd("scrum", "Офіційний Scrum Guide", "The Official Scrum Guide", "https://scrumguides.org/scrum-guide.html");
@@ -2644,9 +2644,9 @@ public class OllamaAiService : IAiService
         if (recs.Count == 0)
         {
             var dir = direction.ToLowerInvariant();
-            if (dir == "frontend") recs.Add(new(isUk ? "React та сучасний Frontend (react.dev)" : "React Docs", "https://react.dev/learn"));
+            if (dir == "frontend") recs.Add(new(isUk ? "React і сучасний фронтенд (react.dev)" : "React Docs", "https://react.dev/learn"));
             else if (dir == "backend") recs.Add(new(isUk ? "Архітектура та БД (System Design Primer)" : "System Design Primer", "https://github.com/donnemartin/system-design-primer"));
-            else if (dir == "devops") recs.Add(new(isUk ? "Docker та Kubernetes Основи" : "Kubernetes Concepts", "https://kubernetes.io/docs/concepts/"));
+            else if (dir == "devops") recs.Add(new(isUk ? "Основи Docker і Kubernetes" : "Kubernetes Concepts", "https://kubernetes.io/docs/concepts/"));
             else if (dir == "qa") recs.Add(new(isUk ? "Практична піраміда тестування" : "Practical Test Pyramid", "https://martinfowler.com/articles/practical-test-pyramid.html"));
             else recs.Add(new(isUk ? "Agile, Scrum та управління ризиками" : "The Official Scrum Guide", "https://scrumguides.org/scrum-guide.html"));
         }

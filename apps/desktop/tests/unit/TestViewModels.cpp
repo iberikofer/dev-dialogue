@@ -1072,6 +1072,18 @@ TEST_F(ViewModelTest, ReportShowsTimingMetricsAndExportsValidPdf) {
     EXPECT_GT(pdfFile.size(), 1500);
 }
 
+TEST_F(ViewModelTest, PdfExportSpeaksTheInterfaceLanguage) {
+    ReportViewModel report(interviewService);
+
+    report.setUiLanguage("uk");
+    report.exportPdf();
+    EXPECT_EQ(report.exportError().toStdString(), "Немає звіту для експорту.");
+
+    report.setUiLanguage("en");
+    report.exportPdf();
+    EXPECT_EQ(report.exportError().toStdString(), "No report loaded to export.");
+}
+
 TEST_F(ViewModelTest, ReportOfAServerInterviewNeedsTheServer) {
     serve([](const Request&) { return jsonResponse(200, nlohmann::json::object()); });
 

@@ -458,7 +458,7 @@ ApplicationWindow {
     Connections {
         target: reportVM
         function onPdfExported(filePath) {
-            toast.show(qsTr("PDF report saved: %1").arg(filePath), "success", qsTr("Open"),
+            toast.show(I18n.t("PDF збережено: %1", "PDF report saved: %1").arg(filePath), "success", I18n.t("Відкрити", "Open"),
                        () => reportVM.openLastPdf())
         }
         function onPdfExportFailed(error) {
