@@ -67,8 +67,6 @@ AppPage {
             settingsVM.micTalkShortcut = seq
         } else if (actionId === "micMute") {
             settingsVM.micMuteShortcut = seq
-        } else if (actionId === "cameraToggle") {
-            settingsVM.cameraToggleShortcut = seq
         } else if (actionId === "aiMute") {
             settingsVM.aiMuteShortcut = seq
         }
@@ -1653,7 +1651,7 @@ AppPage {
     // =========================================================================
     Section {
         visible: page.activeTab === 3
-        heading: I18n.t("Мікрофон і камера", "Microphone & Camera")
+        heading: I18n.t("Мікрофон", "Microphone")
 
         RowLayout {
             Layout.fillWidth: true
@@ -1774,40 +1772,6 @@ AppPage {
                 onToggled: micService.setMuted(!micService.muted)
             }
         }
-
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 12
-
-            Item {
-                Layout.fillWidth: true
-                implicitHeight: camScoreRow.implicitHeight
-                HoverHandler { id: camScoreHover }
-
-                RowLayout {
-                    id: camScoreRow
-                    spacing: 8
-                    AppText {
-                        text: qsTr("Враховувати камеру в оцінці")
-                        font.weight: Typography.medium
-                    }
-                    Badge {
-                        tone: settingsVM.includeCameraInScore ? "emerald" : "zinc"
-                        mono: true
-                        text: settingsVM.includeCameraInScore ? "15%" : qsTr("ВИМК.")
-                        fontSize: Typography.tiny
-                    }
-                }
-                AppToolTip {
-                    visible: camScoreHover.hovered
-                    text: qsTr("Тільки коли веб-камера увімкнена, AI-інтерв'юер враховує присутність у кадрі, освітлення, поставу, жести й емоції як 5-й критерій при оцінці кожної відповіді та у фінальному звіті.")
-                }
-            }
-            ToggleSwitch {
-                checked: settingsVM.includeCameraInScore
-                onToggled: settingsVM.includeCameraInScore = !settingsVM.includeCameraInScore
-            }
-        }
     }
 
     Section {
@@ -1842,13 +1806,6 @@ AppPage {
                     title: qsTr("Мут мікрофона"),
                     desc: qsTr("Швидко блокує або відновлює мікрофон."),
                     keys: settingsVM.micMuteShortcut
-                },
-                {
-                    id: "cameraToggle",
-                    icon: "video",
-                    title: qsTr("Веб-камера"),
-                    desc: qsTr("Запускає або зупиняє відеопотік вибраної камери."),
-                    keys: settingsVM.cameraToggleShortcut
                 },
                 {
                     id: "aiMute",

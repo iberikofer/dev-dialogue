@@ -2,6 +2,7 @@
 
 #include <QJsonObject>
 #include <QPointer>
+#include <QRegularExpression>
 #include <algorithm>
 #include <variant>
 
@@ -36,8 +37,14 @@ QString ChatViewModel::elapsedText() const {
 }
 
 void ChatViewModel::beginSession(const QString& interviewId, const QString& direction, const QString& level,
-                                 const QString& language, const QString& firstQuestion, bool offline) {
+                                 const QString& language, const QString& firstQuestion, bool offline,
+                                 int totalQuestions) {
     resetSession(interviewId, direction, level, language, offline);
+    if (totalQuestions > 0 && !offline) {
+        m_questionNumber = 0;
+        m_totalQuestions = totalQuestions;
+        emit progressChanged();
+    }
     const bool uk = m_language == QLatin1String("uk");
     const QString expectedDefaultVoice = uk
         ? (m_avatarGender == QLatin1String("Female") ? QStringLiteral("uk-UA-PolinaNeural") : QStringLiteral("uk-UA-OstapNeural"))
@@ -90,10 +97,23 @@ void ChatViewModel::openSession(const QString& interviewId) {
 
                 self->m_messages.setMessages(detail->transcript);
                 self->m_answeredCount = self->m_messages.userMessageCount();
+                if (detail->answeredQuestions.has_value()) {
+                    // The server knows the progress: restore it as is.
+                    self->m_answeredCount = *detail->answeredQuestions;
+                    self->m_questionNumber = detail->questionNumber.value_or(0);
+                    self->m_totalQuestions = detail->totalQuestions.value_or(self->m_totalQuestions);
+                    emit self->progressChanged();
+                    QStringList restoredActions;
+                    for (const std::string& act : detail->suggestedActions) {
+                        restoredActions.append(QString::fromStdString(act));
+                    }
+                    self->setActionState(detail->awaitingNextAction, restoredActions);
+                }
                 emit self->messagesChanged();
                 if (self->m_messages.count() == 0) {
                     self->appendWelcome();
-                } else if (!detail->transcript.empty() && detail->transcript.back().role == "assistant") {
+                } else if (!detail->answeredQuestions.has_value() && !detail->transcript.empty()
+                           && detail->transcript.back().role == "assistant") {
                     const QString lastMsg = QString::fromStdString(detail->transcript.back().content);
                     if (lastMsg.startsWith(QString::fromUtf8("Оцінка:")) || lastMsg.startsWith(QLatin1String("Score:"))
                         || lastMsg.startsWith(QString::fromUtf8("Еталонна відповідь:")) || lastMsg.startsWith(QLatin1String("Reference answer:"))
@@ -113,7 +133,7 @@ void ChatViewModel::openSession(const QString& interviewId) {
         });
 }
 
-void ChatViewModel::sendAnswer(const QString& text) {
+void ChatViewModel::sendAnswer(const QString& text, bool voice) {
     const QString answer = text.trimmed();
     if (answer.isEmpty() || m_isBusy || m_isCompleting || m_awaitingNextAction || m_interviewId.isEmpty()) {
         return;
@@ -123,6 +143,8 @@ void ChatViewModel::sendAnswer(const QString& text) {
     ++m_answeredCount;
     appendMessage(RoleUser, answer);
     setErrorMessage(QString());
+    setVoiceNotice(QString());
+    clearLastScore();
     setBusy(true);
 
     if (m_offline || !m_interviewService) {
@@ -132,7 +154,7 @@ void ChatViewModel::sendAnswer(const QString& text) {
 
     const int token = m_sessionToken;
     QPointer<ChatViewModel> self(this);
-    const auto liveVisualContext = m_visualContextProbe ? m_visualContextProbe() : std::nullopt;
+    showThinking();
     m_interviewService->sendMessage(
         m_interviewId, answer,
         [self, token, answersBefore](const std::variant<models::SendMessageResponse, models::ApiError>& result) {
@@ -140,9 +162,12 @@ void ChatViewModel::sendAnswer(const QString& text) {
                 return;
             }
             if (const auto* reply = std::get_if<models::SendMessageResponse>(&result)) {
-                if (!reply->awaitingNextAction && reply->suggestedActions.empty() && !reply->lastScore.has_value()) {
+                if (!self->applyServerProgress(*reply)
+                    && !reply->awaitingNextAction && reply->suggestedActions.empty() && !reply->lastScore.has_value()) {
+                    // Not scored (a retry or a clarification): it was not an answer.
                     if (self->m_answeredCount > 0) {
                         --self->m_answeredCount;
+                        emit self->messagesChanged();
                     }
                 }
                 QString replyText;
@@ -168,13 +193,17 @@ void ChatViewModel::sendAnswer(const QString& text) {
             }
             self->scheduleFallbackReply(answersBefore);
         },
-        QString(),
-        liveVisualContext);
+        QString(), voice);
 }
 
 void ChatViewModel::triggerFollowUpAction(const QString& action) {
     const QString trimmed = action.trimmed();
     if (trimmed.isEmpty() || !m_awaitingNextAction || m_isBusy || m_isCompleting || m_interviewId.isEmpty()) {
+        return;
+    }
+    if (trimmed == QLatin1String("finish")) {
+        // After the last answer the interview just ends: no closing speech.
+        completeInterview();
         return;
     }
 
@@ -190,6 +219,10 @@ void ChatViewModel::triggerFollowUpAction(const QString& action) {
 
     appendMessage(RoleUser, userPromptText);
     setErrorMessage(QString());
+    setVoiceNotice(QString());
+    if (trimmed == QLatin1String("next_question")) {
+        clearLastScore();
+    }
     setBusy(true);
 
     if (m_offline || !m_interviewService) {
@@ -212,6 +245,7 @@ void ChatViewModel::triggerFollowUpAction(const QString& action) {
 
     const int token = m_sessionToken;
     QPointer<ChatViewModel> self(this);
+    showThinking();
     m_interviewService->sendMessage(
         m_interviewId, userPromptText,
         [self, token, trimmed](const std::variant<models::SendMessageResponse, models::ApiError>& result) {
@@ -224,6 +258,7 @@ void ChatViewModel::triggerFollowUpAction(const QString& action) {
                     self->m_messages.clear();
                     emit self->messagesChanged();
                 }
+                self->applyServerProgress(*reply);
                 QString replyText;
                 if (!reply->message.empty()) {
                     replyText = QString::fromStdString(reply->message);
@@ -234,7 +269,12 @@ void ChatViewModel::triggerFollowUpAction(const QString& action) {
                     actions.append(QString::fromStdString(act));
                 }
                 self->setActionState(reply->awaitingNextAction, actions);
-                self->applyAvatarResponse(replyText, QString::fromStdString(reply->emotion),
+                // The reference and the score explanation are long: the avatar says the first
+                // few sentences, the whole text stays in the chat.
+                const bool longReply = trimmed == QLatin1String("explain_reference")
+                                       || trimmed == QLatin1String("explain_answer");
+                self->applyAvatarResponse(longReply ? spokenPart(speechText(replyText)) : replyText,
+                                          QString::fromStdString(reply->emotion),
                                           reply->actionsSequence, reply->uiCommands);
                 self->setBusy(false);
                 return;
@@ -276,17 +316,29 @@ void ChatViewModel::completeInterview() {
         finish(-1);
         return;
     }
-    const auto visual = m_visualAssessmentProbe ? m_visualAssessmentProbe() : std::nullopt;
+    const int token = m_sessionToken;
     m_interviewService->completeInterview(
         interviewId,
-        [finish](const std::variant<models::CompleteInterviewResponse, models::ApiError>& res) {
-            int score = -1;
+        [self, token, finish](const std::variant<models::CompleteInterviewResponse, models::ApiError>& res) {
             if (const auto* ok = std::get_if<models::CompleteInterviewResponse>(&res)) {
-                score = ok->score;
+                finish(ok->score);
+                return;
             }
-            finish(score);
-        },
-        visual);
+            if (!self || token != self->m_sessionToken) {
+                return;
+            }
+            // The score is not saved yet: stay in the room so the candidate can try again.
+            const QString detail = QString::fromStdString(std::get<models::ApiError>(res).message).trimmed();
+            const bool uk = self->m_language == QLatin1String("uk");
+            QString message = uk ? QString::fromUtf8("Не вдалося зберегти результат. Спробуйте ще раз.")
+                                 : QStringLiteral("Could not save the result. Please try again.");
+            if (!detail.isEmpty()) {
+                message += QStringLiteral(" (") + detail + QLatin1Char(')');
+            }
+            self->setErrorMessage(message);
+            self->setCompleting(false);
+            self->m_clock.start();
+        });
 }
 
 void ChatViewModel::resetSession(const QString& interviewId, const QString& direction, const QString& level,
@@ -300,10 +352,17 @@ void ChatViewModel::resetSession(const QString& interviewId, const QString& dire
     m_completed = false;
     m_startedAt = support::nowIso();
     emit sessionChanged();
+    setVoiceNotice(QString());
 
     m_messages.clear();
     m_answeredCount = 0;
     emit messagesChanged();
+
+    m_questionNumber = -1;
+    m_totalQuestions = 5;
+    m_lastScore = -1;
+    m_lastCriteria.clear();
+    emit progressChanged();
 
     setBusy(false);
     setCompleting(false);
@@ -313,6 +372,29 @@ void ChatViewModel::resetSession(const QString& interviewId, const QString& dire
     m_elapsedSeconds = 0;
     emit elapsedChanged();
     m_clock.start();
+}
+
+QString ChatViewModel::subtitleText() const {
+    const int last = m_messages.rowCount() - 1;
+    if (last < 0) {
+        return {};
+    }
+    QString text = m_messages.data(m_messages.index(last), MessageListModel::ContentRole).toString();
+    // Code can't be read out loud or in one line: the subtitle points to the chat instead.
+    static const QRegularExpression codeBlock(QStringLiteral("```[\\s\\S]*?(?:```|$)"));
+    const QString codeNote = m_language == QLatin1String("uk")
+        ? QString::fromUtf8(" [приклад коду в чаті] ")
+        : QStringLiteral(" [code example in the chat] ");
+    text.replace(codeBlock, codeNote);
+    text.remove(QLatin1Char('*'));
+    static const QRegularExpression spaces(QStringLiteral("\\s+"));
+    return text.replace(spaces, QStringLiteral(" ")).trimmed();
+}
+
+bool ChatViewModel::subtitleFromCandidate() const {
+    const int last = m_messages.rowCount() - 1;
+    return last >= 0
+        && m_messages.data(m_messages.index(last), MessageListModel::RoleRole).toString() == RoleUser;
 }
 
 void ChatViewModel::appendMessage(const QString& role, const QString& content) {
@@ -349,13 +431,6 @@ void ChatViewModel::recordLocalInterview() const {
     interview.createdAt = m_startedAt;
     interview.updatedAt = support::nowIso();
     interview.transcript = m_messages.messages();
-    if (m_visualAssessmentProbe) {
-        if (const auto vis = m_visualAssessmentProbe(); vis.has_value()) {
-            models::InterviewFeedbackReport rep = demo::reportFromTranscript(m_direction, interview.transcript, m_language);
-            rep.visualAssessment = vis;
-            interview.feedback = rep;
-        }
-    }
     demo::recordFinishedInterview(interview);
 }
 
@@ -386,6 +461,52 @@ void ChatViewModel::setActionState(bool awaiting, const QStringList& actions) {
         m_suggestedActions = actions;
         emit actionStateChanged();
     }
+}
+
+bool ChatViewModel::applyServerProgress(const models::SendMessageResponse& reply) {
+    bool changed = false;
+    if (reply.totalQuestions.has_value() && *reply.totalQuestions > 0) {
+        m_totalQuestions = *reply.totalQuestions;
+        changed = true;
+    }
+    if (reply.questionNumber.has_value()) {
+        m_questionNumber = *reply.questionNumber;
+        changed = true;
+    }
+    if (reply.lastScore.has_value()) {
+        m_lastScore = *reply.lastScore;
+        changed = true;
+    }
+    if (!reply.criteriaBreakdown.empty()) {
+        m_lastCriteria.clear();
+        for (const models::CriterionScore& c : reply.criteriaBreakdown) {
+            m_lastCriteria.append(QVariantMap{{QStringLiteral("name"), QString::fromStdString(c.name)},
+                                              {QStringLiteral("score"), c.score}});
+        }
+        changed = true;
+    }
+    if (changed) {
+        emit progressChanged();
+    }
+    if (!reply.answeredQuestions.has_value()) {
+        return false;
+    }
+    m_answeredCount = *reply.answeredQuestions;
+    emit messagesChanged();
+    return true;
+}
+
+void ChatViewModel::clearLastScore() {
+    if (m_lastScore != -1 || !m_lastCriteria.isEmpty()) {
+        m_lastScore = -1;
+        m_lastCriteria.clear();
+        emit progressChanged();
+    }
+}
+
+void ChatViewModel::showThinking() {
+    // The interviewer visibly thinks while the server prepares the reply.
+    applyAvatarResponse(QString(), QStringLiteral("thinking"), {"Thinking"}, {});
 }
 
 QVariantList ChatViewModel::availableVoices() const {
@@ -601,14 +722,181 @@ void ChatViewModel::applyAvatarResponse(const QString& textToSpeak, const QStrin
         uiArr.append(obj);
     }
 
-    QString cleanSpeech = textToSpeak;
-    cleanSpeech.remove(QLatin1Char('*'));
-    cleanSpeech = cleanSpeech.trimmed();
+    const QString cleanSpeech = speechText(textToSpeak);
     if (!cleanSpeech.isEmpty()) {
         emit avatarSpeakRequested(cleanSpeech, nextEmotion, seqList, uiArr);
     } else {
         emit avatarReactRequested(nextEmotion, seqList, uiArr);
     }
+}
+
+bool ChatViewModel::isFillerSpeech(const QString& text) {
+    static const QRegularExpression wordSplit(QStringLiteral("[^\\p{L}\\p{N}]+"),
+                                              QRegularExpression::UseUnicodePropertiesOption);
+    static const QRegularExpression filler(
+        QStringLiteral("^(е+|е+м+|а+|у+|о+|м+|г+м+|х+м+|ну|так|ага|ок|окей|e+|eh+|uh+|um+|erm*|ah+|oh+|hm+|mm+|yeah|yep|yes|ok|okay|so|well)$"),
+        QRegularExpression::UseUnicodePropertiesOption);
+    const QStringList words = text.toLower().split(wordSplit, Qt::SkipEmptyParts);
+    for (const QString& word : words) {
+        if (!filler.match(word).hasMatch()) {
+            return false;
+        }
+    }
+    return true;
+}
+
+QString ChatViewModel::voiceCommand(const QString& text) {
+    // Only a short phrase is a command: «далі» inside a spoken answer must not switch the question.
+    constexpr int MaxCommandWords = 6;
+    static const QRegularExpression wordSplit(QStringLiteral("[^\\p{L}\\p{N}]+"),
+                                              QRegularExpression::UseUnicodePropertiesOption);
+    const QStringList words = text.toLower().split(wordSplit, Qt::SkipEmptyParts);
+    if (words.isEmpty() || words.size() > MaxCommandWords) {
+        return {};
+    }
+    auto has = [&words](std::initializer_list<const char*> stems) {
+        for (const QString& word : words) {
+            for (const char* stem : stems) {
+                if (word.startsWith(QString::fromUtf8(stem))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+    if (has({"заверш", "закінч", "finish"})) {
+        return QStringLiteral("finish");
+    }
+    if (has({"наступн", "далі", "продовж", "next", "continue"})) {
+        return QStringLiteral("next_question");
+    }
+    if (has({"еталон", "reference"})) {
+        return QStringLiteral("explain_reference");
+    }
+    if (has({"поясн", "бал", "оцінк", "explain", "score"})) {
+        return QStringLiteral("explain_answer");
+    }
+    return {};
+}
+
+QString ChatViewModel::handleVoiceInput(const QString& text) {
+    const QString heard = text.trimmed();
+    if (isFillerSpeech(heard)) {
+        showVoiceNotice(QStringLiteral("no_speech"));
+        return {};
+    }
+    if (m_isBusy || m_isCompleting) {
+        return heard;
+    }
+    if (!m_awaitingNextAction) {
+        sendAnswer(heard, true);
+        return {};
+    }
+    const QString action = voiceCommand(heard);
+    if (!action.isEmpty() && m_suggestedActions.contains(action)) {
+        triggerFollowUpAction(action);
+        return {};
+    }
+    // Not a command: say which words work instead of guessing an action.
+    const bool uk = m_language == QLatin1String("uk");
+    setVoiceNotice(uk
+        ? QString::fromUtf8("Розпізнано: «%1». Це не команда: скажіть %2 або натисніть кнопку.")
+              .arg(heard, voiceCommandWords())
+        : QStringLiteral("Heard: “%1”. That is not a command: say %2 or press a button.")
+              .arg(heard, voiceCommandWords()));
+    return {};
+}
+
+QString ChatViewModel::voiceCommandWords() const {
+    const bool uk = m_language == QLatin1String("uk");
+    QStringList words;
+    if (m_suggestedActions.contains(QStringLiteral("next_question"))) {
+        words << (uk ? QString::fromUtf8("«далі»") : QStringLiteral("“next”"));
+    }
+    if (m_suggestedActions.contains(QStringLiteral("explain_reference"))) {
+        words << (uk ? QString::fromUtf8("«еталон»") : QStringLiteral("“reference”"));
+    }
+    if (m_suggestedActions.contains(QStringLiteral("explain_answer"))) {
+        words << (uk ? QString::fromUtf8("«поясни бал»") : QStringLiteral("“explain score”"));
+    }
+    if (m_suggestedActions.contains(QStringLiteral("finish"))) {
+        words << (uk ? QString::fromUtf8("«завершити»") : QStringLiteral("“finish”"));
+    }
+    return words.join(QStringLiteral(", "));
+}
+
+QString ChatViewModel::handleDictation(const QString& text) {
+    const QString heard = text.trimmed();
+    if (isFillerSpeech(heard)) {
+        showVoiceNotice(QStringLiteral("no_speech"));
+        return {};
+    }
+    setVoiceNotice(QString());
+    return heard;
+}
+
+void ChatViewModel::showVoiceNotice(const QString& kind) {
+    const bool uk = m_language == QLatin1String("uk");
+    if (kind == QLatin1String("no_speech")) {
+        setVoiceNotice(uk ? QString::fromUtf8("Слів не чути. Говоріть ближче до мікрофона і спробуйте ще раз.")
+                          : QStringLiteral("No words heard. Speak closer to the microphone and try again."));
+    } else if (kind == QLatin1String("error")) {
+        setVoiceNotice(uk ? QString::fromUtf8("Не вдалося розпізнати мову. Спробуйте ще раз або напишіть відповідь.")
+                          : QStringLiteral("Speech recognition failed. Try again or type your answer."));
+    } else if (kind == QLatin1String("mic_ready")) {
+        setVoiceNotice(uk ? QString::fromUtf8("Мікрофон дозволено. Затисніть кнопку мікрофона і говоріть.")
+                          : QStringLiteral("Microphone allowed. Hold the mic button and speak."));
+    }
+}
+
+void ChatViewModel::setVoiceNotice(const QString& notice) {
+    if (m_voiceNotice != notice) {
+        m_voiceNotice = notice;
+        emit voiceNoticeChanged();
+    }
+}
+
+QString ChatViewModel::spokenPart(const QString& text) {
+    // A sentence ends at . ! ? or … after a word, followed by a space and a capital letter, a digit or a quote.
+    // Dots in «React.js», «18.2», a bare «?.» or an abbreviation like «напр.» do not end one.
+    static const QRegularExpression end(
+        QStringLiteral("(?<=[\\p{L}\\p{N}»”\"')\\]%])(?<!\\bнапр)(?<!\\bдив)(?<!\\bангл)(?<!\\bvs)(?<!\\be\\.g)(?<!\\bi\\.e)"
+                       "[.!?…]+[»”\"')]*(?=\\s+[\\p{Lu}\\d«“\"'])"),
+        QRegularExpression::UseUnicodePropertiesOption);
+    static const QRegularExpression letter(QStringLiteral("\\p{L}"));
+    constexpr int MinSentences = 2;
+    constexpr int MaxSentences = 3;
+    constexpr int MaxLength = 300;
+    const QString clean = text.trimmed();
+    qsizetype taken = 0;
+    qsizetype from = 0;
+    for (int sentences = 0; sentences < MaxSentences;) {
+        const QRegularExpressionMatch m = end.match(clean, from);
+        const qsizetype next = m.hasMatch() ? m.capturedEnd() : clean.size();
+        if (sentences >= MinSentences && next > MaxLength) {
+            break;
+        }
+        // A list number («1.») is not a sentence of its own.
+        if (clean.mid(taken, next - taken).contains(letter)) {
+            ++sentences;
+            taken = next;
+        }
+        from = next;
+        if (!m.hasMatch()) {
+            break;
+        }
+    }
+    return clean.left(taken).trimmed();
+}
+
+QString ChatViewModel::speechText(const QString& message) {
+    static const QRegularExpression codeBlock(QStringLiteral("```[\\s\\S]*?(```|$)"));
+    static const QRegularExpression spaces(QStringLiteral("\\s+"));
+    QString speech = message;
+    speech.remove(codeBlock);
+    speech.remove(QLatin1Char('`'));
+    speech.remove(QLatin1Char('*'));
+    return speech.replace(spaces, QStringLiteral(" ")).trimmed();
 }
 
 } // namespace devdialogue::viewmodels

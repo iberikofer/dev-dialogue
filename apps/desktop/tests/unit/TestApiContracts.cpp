@@ -273,3 +273,65 @@ TEST(ApiContractsTest, ParseSupabaseAuthMessageAndErrorCode) {
     EXPECT_EQ(err.message, "Email rate limit exceeded");
     EXPECT_EQ(err.code, "over_email_send_rate_limit");
 }
+
+// ==========================================
+// Interview flow fields (question count, criteria, adaptive mode)
+// ==========================================
+
+TEST(ApiContractsTest, SendMessageResponseReadsProgressAndCriteria) {
+    const auto j = nlohmann::json::parse(R"({
+        "message": "Partly right.", "questionCount": 2, "awaitingNextAction": true, "lastScore": 64,
+        "criteriaBreakdown": [{"name": "Accuracy", "score": 70, "weight": 0.45},
+                              {"name": "Clarity", "score": 55, "weight": 0.15}],
+        "questionNumber": 2, "totalQuestions": 5, "answeredQuestions": 2,
+        "suggestedActions": ["explain_reference", "explain_answer", "next_question"]
+    })");
+
+    const auto reply = j.get<SendMessageResponse>();
+
+    ASSERT_EQ(reply.criteriaBreakdown.size(), 2u);
+    EXPECT_EQ(reply.criteriaBreakdown[0].name, "Accuracy");
+    EXPECT_EQ(reply.criteriaBreakdown[1].score, 55);
+    EXPECT_EQ(reply.questionNumber, 2);
+    EXPECT_EQ(reply.totalQuestions, 5);
+    EXPECT_EQ(reply.answeredQuestions, 2);
+}
+
+TEST(ApiContractsTest, SendMessageResponseWithoutProgressLeavesItEmpty) {
+    // The demo API sends neither progress nor criteria; null values count as missing.
+    const auto j = nlohmann::json::parse(R"({"message": "Next.", "questionCount": 1, "questionNumber": null})");
+
+    const auto reply = j.get<SendMessageResponse>();
+
+    EXPECT_FALSE(reply.questionNumber.has_value());
+    EXPECT_FALSE(reply.answeredQuestions.has_value());
+    EXPECT_TRUE(reply.criteriaBreakdown.empty());
+}
+
+TEST(ApiContractsTest, InterviewDetailReadsAdaptiveModeAndProgress) {
+    const auto j = nlohmann::json::parse(R"({
+        "id": "int-1", "direction": "frontend", "level": "junior", "language": "uk", "status": "active",
+        "questionCount": 1, "transcript": [], "adaptiveMode": true,
+        "questionNumber": 1, "totalQuestions": 5, "answeredQuestions": 1,
+        "awaitingNextAction": true, "suggestedActions": ["explain_answer", "next_question"]
+    })");
+
+    const auto detail = j.get<InterviewDetail>();
+
+    EXPECT_TRUE(detail.adaptiveMode);
+    EXPECT_EQ(detail.questionNumber, 1);
+    EXPECT_EQ(detail.answeredQuestions, 1);
+    EXPECT_TRUE(detail.awaitingNextAction);
+    EXPECT_EQ(detail.suggestedActions.size(), 2u);
+
+    // Older servers do not send the flag at all.
+    EXPECT_FALSE(nlohmann::json::parse(R"({"id": "int-2"})").get<InterviewSummary>().adaptiveMode);
+}
+
+TEST(ApiContractsTest, CreateInterviewResponseReadsTotalQuestions) {
+    const auto withTotal = nlohmann::json::parse(R"({"interviewId": "a", "firstQuestion": "Hi", "totalQuestions": 5})");
+    const auto withoutTotal = nlohmann::json::parse(R"({"interviewId": "b", "firstQuestion": "Q1"})");
+
+    EXPECT_EQ(withTotal.get<CreateInterviewResponse>().totalQuestions, 5);
+    EXPECT_FALSE(withoutTotal.get<CreateInterviewResponse>().totalQuestions.has_value());
+}

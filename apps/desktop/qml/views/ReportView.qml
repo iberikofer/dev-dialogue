@@ -37,38 +37,24 @@ AppPage {
 
     function formatSeconds(sec) {
         if (sec <= 0) return "—"
-        if (sec < 60) return sec + "s"
+        if (sec < 60) return sec + I18n.t(" с", "s")
         const m = Math.floor(sec / 60)
         const r = sec % 60
-        return r === 0 ? (m + "m") : (m + "m " + r + "s")
-    }
-
-    function emotionLabel(code) {
-        switch ((code || "").toLowerCase()) {
-        case "smiling":
-        case "smile":
-        case "happy": return qsTr("Посмішка")
-        case "confident": return qsTr("Впевненість")
-        case "focused": return qsTr("Зосередженість")
-        case "tense":
-        case "nervous": return qsTr("Напруженість")
-        case "distracted": return qsTr("Відволікання")
-        case "absent": return qsTr("Відсутній у кадрі")
-        default: return qsTr("Спокій")
-        }
+        return r === 0 ? (m + I18n.t(" хв", "m")) : (m + I18n.t(" хв ", "m ") + r + I18n.t(" с", "s"))
     }
 
     readonly property string context: {
         const parts = [trackName(reportVM.direction),
                        reportVM.level.charAt(0).toUpperCase() + reportVM.level.slice(1),
+                       reportVM.adaptiveMode ? I18n.t("Адаптивний режим", "Adaptive mode") : "",
                        reportVM.dateText]
         return parts.filter(part => part !== "").join("  ·  ")
     }
 
-    title: qsTr("Interview report")
-    subtitle: ready ? (context !== "" ? context : qsTr("AI performance summary & pacing overview."))
-                    : failed ? qsTr("The report is not available right now.")
-                    : qsTr("Analyzing answers and preparing the report…")
+    title: I18n.t("Звіт про співбесіду", "Interview report")
+    subtitle: ready ? (context !== "" ? context : I18n.t("Підсумок відповідей і темпу співбесіди.", "AI performance summary & pacing overview."))
+                    : failed ? I18n.t("Звіт зараз недоступний.", "The report is not available right now.")
+                    : I18n.t("Аналізуємо відповіді й готуємо звіт…", "Analyzing answers and preparing the report…")
     badgeText: ""
     scrollable: true
 
@@ -76,20 +62,20 @@ AppPage {
         TactileButton {
             visible: page.ready
             variant: "secondary"
-            text: qsTr("Export PDF")
+            text: I18n.t("Експорт PDF", "Export PDF")
             iconLeft: "book-open"
             implicitHeight: 40
             onClicked: reportVM.exportPdf()
         },
         TactileButton {
             variant: "secondary"
-            text: qsTr("Back to Home")
+            text: I18n.t("На головну", "Back to Home")
             iconLeft: "layout-dashboard"
             implicitHeight: 40
             onClicked: navVM.navigateToDashboard()
         },
         TactileButton {
-            text: qsTr("New interview")
+            text: I18n.t("Нова співбесіда", "New interview")
             iconLeft: "rotate-ccw"
             implicitHeight: 40
             glow: true
@@ -134,7 +120,7 @@ AppPage {
             Layout.alignment: Qt.AlignHCenter
             Layout.topMargin: 6
             variant: "secondary"
-            text: backendVM.isChecking ? qsTr("Checking...") : qsTr("Try again")
+            text: backendVM.isChecking ? I18n.t("Перевіряємо…", "Checking...") : I18n.t("Спробувати ще", "Try again")
             iconLeft: "refresh-cw"
             iconSize: 14
             implicitHeight: 36
@@ -144,10 +130,12 @@ AppPage {
     }
 
     // -------------------------------------------------------------- Content
+    // At most 1080 px wide and centred, so a wide window has equal space on both sides.
     ColumnLayout {
         visible: page.ready
         Layout.fillWidth: true
         Layout.maximumWidth: 1080
+        Layout.alignment: Qt.AlignHCenter
         spacing: 18
 
         // 1. Minimalistic Hero Overview Card
@@ -182,9 +170,9 @@ AppPage {
 
                         Repeater {
                             model: [
-                                { label: qsTr("Questions"), value: String(reportVM.questionScores.length) },
-                                { label: qsTr("Avg response"), value: page.formatSeconds(reportVM.averageResponseSeconds) },
-                                { label: qsTr("Session time"), value: page.formatSeconds(reportVM.totalDurationSeconds) }
+                                { label: I18n.t("Питань", "Questions"), value: String(reportVM.questionScores.length) },
+                                { label: I18n.t("Середня відповідь", "Avg response"), value: page.formatSeconds(reportVM.averageResponseSeconds) },
+                                { label: I18n.t("Тривалість", "Session time"), value: page.formatSeconds(reportVM.totalDurationSeconds) }
                             ]
                             Rectangle {
                                 id: statPill
@@ -207,7 +195,7 @@ AppPage {
                                     MonoText {
                                         caps: true
                                         text: statPill.modelData.label
-                                        color: Theme.zinc500
+                                        color: Theme.zinc400
                                         font.pixelSize: Typography.tiny
                                     }
                                     MonoText {
@@ -320,158 +308,18 @@ AppPage {
             spacing: 16
 
             VerdictCard {
-                heading: qsTr("Strengths")
+                heading: I18n.t("Сильні сторони", "Strengths")
                 iconName: "circle-check"
                 tone: Theme.emerald500
                 toneText: Theme.emerald400
                 items: reportVM.strengths
             }
             VerdictCard {
-                heading: qsTr("Areas to improve")
+                heading: I18n.t("Що покращити", "Areas to improve")
                 iconName: "triangle-alert"
                 tone: Theme.amber500
                 toneText: Theme.amber400
                 items: reportVM.weaknesses
-            }
-        }
-
-        // 2.5 Visual & Camera Presence Breakdown (30 FPS CV + lfm3-omni:2b)
-        DarkCard {
-            visible: reportVM.hasVisualAssessment
-            Layout.fillWidth: true
-            padding: 22
-
-            ColumnLayout {
-                anchors.left: parent.left
-                anchors.right: parent.right
-                spacing: 14
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 10
-
-                    Icon { name: "video"; size: 17; color: Theme.blue400 }
-
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 2
-                        AppText {
-                            text: qsTr("Оцінка візуалу по камері")
-                            font.pixelSize: Typography.base
-                            font.weight: Typography.bold
-                        }
-                        AppText {
-                            Layout.fillWidth: true
-                            text: qsTr("Локальний аналіз присутності, рухів рук, освітлення, вигляду, постави й емоцій (%1 · %2 знімків)")
-                                .arg(reportVM.visualModel.length > 0 ? reportVM.visualModel : "gemma4:e4b + 30 FPS CV")
-                                .arg(reportVM.visualSamples)
-                            color: Theme.zinc400
-                            font.pixelSize: Typography.xs
-                            wrapMode: Text.WordWrap
-                        }
-                    }
-
-                    Badge {
-                        visible: reportVM.visualIncludedInScore
-                        tone: "emerald"
-                        mono: true
-                        text: qsTr("Враховано в балі (15%)")
-                        fontSize: Typography.tiny
-                    }
-
-                    Badge {
-                        tone: reportVM.visualDominantEmotion === "absent" ? "rose" : "blue"
-                        mono: true
-                        text: page.emotionLabel(reportVM.visualDominantEmotion)
-                        fontSize: Typography.tiny
-                    }
-
-                    Badge {
-                        tone: reportVM.visualScore >= 75 ? "emerald" : (reportVM.visualScore >= 45 ? "amber" : "rose")
-                        mono: true
-                        text: reportVM.visualScore + "/100"
-                        fontSize: Typography.sm
-                    }
-                }
-
-                GridLayout {
-                    Layout.fillWidth: true
-                    columns: 3
-                    columnSpacing: 12
-                    rowSpacing: 8
-
-                    Repeater {
-                        model: [
-                            { label: qsTr("Наявність у кадрі"), score: reportVM.visualPresence },
-                            { label: qsTr("Руки та жести"), score: reportVM.visualHands },
-                            { label: qsTr("Освітлення"), score: reportVM.visualLighting },
-                            { label: qsTr("Зовнішній вигляд"), score: reportVM.visualAppearance },
-                            { label: qsTr("Постава і погляд"), score: reportVM.visualPosture },
-                            { label: qsTr("Емоції та міміка"), score: reportVM.visualEmotionScore }
-                        ]
-                        Rectangle {
-                            id: visMetric
-                            required property var modelData
-                            Layout.fillWidth: true
-                            implicitHeight: visMetricCol.implicitHeight + 16
-                            radius: Theme.radiusMd
-                            color: Theme.backgroundCard
-                            border.width: 1
-                            border.color: Theme.borderFaint
-
-                            ColumnLayout {
-                                id: visMetricCol
-                                anchors.left: parent.left
-                                anchors.right: parent.right
-                                anchors.verticalCenter: parent.verticalCenter
-                                anchors.margins: 10
-                                spacing: 6
-
-                                AppText {
-                                    Layout.fillWidth: true
-                                    text: visMetric.modelData.label
-                                    color: Theme.zinc300
-                                    font.pixelSize: Typography.xs
-                                    elide: Text.ElideRight
-                                }
-
-                                MonoText {
-                                    text: visMetric.modelData.score + "/100"
-                                    color: Theme.scoreColor(visMetric.modelData.score)
-                                    font.pixelSize: Typography.base
-                                    font.weight: Typography.bold
-                                }
-
-                                Rectangle {
-                                    Layout.fillWidth: true
-                                    Layout.preferredHeight: 4
-                                    radius: 2
-                                    color: Theme.zinc800
-                                    Rectangle {
-                                        width: parent.width * Math.max(0, Math.min(100, visMetric.modelData.score)) / 100
-                                        height: parent.height
-                                        radius: 2
-                                        color: Theme.scoreColor(visMetric.modelData.score)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                RowLayout {
-                    visible: reportVM.visualSummary.length > 0
-                    Layout.fillWidth: true
-                    spacing: 8
-                    Icon { name: "shield-check"; size: 14; color: Theme.emerald400 }
-                    AppText {
-                        Layout.fillWidth: true
-                        text: reportVM.visualSummary
-                        color: Theme.zinc300
-                        font.pixelSize: Typography.xs
-                        wrapMode: Text.WordWrap
-                    }
-                }
             }
         }
 
@@ -490,13 +338,13 @@ AppPage {
                     Layout.fillWidth: true
                     AppText {
                         Layout.fillWidth: true
-                        text: qsTr("Question breakdown")
+                        text: I18n.t("Розбір питань", "Question breakdown")
                         font.pixelSize: Typography.base
                         font.weight: Typography.bold
                     }
                     MonoText {
-                        text: qsTr("%1 evaluated").arg(reportVM.questionScores.length)
-                        color: Theme.zinc500
+                        text: I18n.t("Оцінено: %1", "%1 evaluated").arg(reportVM.questionScores.length)
+                        color: Theme.zinc400
                         font.pixelSize: Typography.xs
                     }
                 }
@@ -507,6 +355,8 @@ AppPage {
                         id: question
                         required property int index
                         required property var modelData
+                        // A long answer is folded to three lines until the candidate opens it.
+                        property bool answerOpen: false
                         Layout.fillWidth: true
                         implicitHeight: questionColumn.implicitHeight + 28
                         radius: Theme.radiusMd
@@ -578,30 +428,37 @@ AppPage {
                             MonoText {
                                 visible: question.modelData.hasCriteria === true
                                 Layout.fillWidth: true
-                                text: question.modelData.hasVisual === true
-                                    ? qsTr("Accuracy %1  ·  Completeness %2  ·  Terminology %3  ·  Clarity %4  ·  Camera %5")
-                                        .arg(question.modelData.accuracy)
-                                        .arg(question.modelData.completeness)
-                                        .arg(question.modelData.terminology)
-                                        .arg(question.modelData.clarity)
-                                        .arg(question.modelData.visual)
-                                    : qsTr("Accuracy %1  ·  Completeness %2  ·  Terminology %3  ·  Clarity %4")
-                                        .arg(question.modelData.accuracy)
-                                        .arg(question.modelData.completeness)
-                                        .arg(question.modelData.terminology)
-                                        .arg(question.modelData.clarity)
+                                text: I18n.t("Точність %1  ·  Повнота %2  ·  Термінологія %3  ·  Ясність %4",
+                                            "Accuracy %1  ·  Completeness %2  ·  Terminology %3  ·  Clarity %4")
+                                    .arg(question.modelData.accuracy)
+                                    .arg(question.modelData.completeness)
+                                    .arg(question.modelData.terminology)
+                                    .arg(question.modelData.clarity)
                                 color: Theme.blue300
                                 font.pixelSize: Typography.tiny
                                 wrapMode: Text.WordWrap
                             }
 
                             AppText {
+                                id: answerText
                                 visible: question.modelData.userAnswer !== undefined && question.modelData.userAnswer !== ""
                                 Layout.fillWidth: true
-                                text: qsTr("Your answer: “%1”").arg(question.modelData.userAnswer)
-                                color: Theme.zinc500
+                                text: I18n.t("Ваша відповідь: «%1»", "Your answer: “%1”").arg(question.modelData.userAnswer)
+                                color: Theme.zinc400
                                 font.pixelSize: Typography.xs
-                                wrapMode: Text.WordWrap
+                                wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+                                maximumLineCount: question.answerOpen ? 10000 : 3
+                                elide: Text.ElideRight
+                            }
+
+                            TactileButton {
+                                visible: answerText.visible && (answerText.truncated || question.answerOpen)
+                                variant: "soft"
+                                text: question.answerOpen ? I18n.t("Згорнути", "Show less")
+                                                          : I18n.t("Показати повністю", "Show full answer")
+                                fontSize: Typography.tiny
+                                implicitHeight: 26
+                                onClicked: question.answerOpen = !question.answerOpen
                             }
 
                             AppText {
@@ -618,11 +475,50 @@ AppPage {
             }
         }
 
-        // 4. Recommended Study Resources
+        // 4. Tips: what to study, how to answer, behaviour and preparation.
         DarkCard {
-            visible: reportVM.recommendations.length > 0
+            id: tips
+            visible: reportVM.hasReport
             Layout.fillWidth: true
             padding: 20
+
+            component TipsHeading: AppText {
+                Layout.fillWidth: true
+                Layout.topMargin: 6
+                color: Theme.zinc400
+                font.pixelSize: Typography.xs
+                font.weight: Typography.semibold
+            }
+
+            component TipList: ColumnLayout {
+                id: tipList
+                property var items: []
+                Layout.fillWidth: true
+                spacing: 6
+                Repeater {
+                    model: tipList.items
+                    RowLayout {
+                        id: tipRow
+                        required property string modelData
+                        Layout.fillWidth: true
+                        spacing: 8
+                        AppText {
+                            Layout.alignment: Qt.AlignTop
+                            text: "•"
+                            color: Theme.zinc500
+                            font.pixelSize: Typography.xs
+                        }
+                        AppText {
+                            Layout.fillWidth: true
+                            text: tipRow.modelData
+                            color: Theme.zinc300
+                            font.pixelSize: Typography.xs
+                            lineHeight: Typography.leadingRelaxed
+                            wrapMode: Text.WordWrap
+                        }
+                    }
+                }
+            }
 
             ColumnLayout {
                 anchors.left: parent.left
@@ -630,16 +526,20 @@ AppPage {
                 spacing: 8
 
                 RowLayout {
-                    Layout.bottomMargin: 4
                     spacing: 8
                     Icon { name: "book-open"; size: 16; color: Theme.blue400 }
                     AppText {
-                        text: qsTr("What to study next")
+                        text: I18n.t("Поради", "Tips")
                         font.pixelSize: Typography.base
                         font.weight: Typography.bold
                     }
                 }
 
+                // 1. Topics to study
+                TipsHeading {
+                    visible: reportVM.recommendations.length > 0
+                    text: "1 · " + reportVM.tips.titles.study
+                }
                 Repeater {
                     model: reportVM.recommendations
                     ResourceLinkRow {
@@ -649,6 +549,80 @@ AppPage {
                         cardRadius: Theme.radiusMd
                         title: resource.modelData.topic
                         url: resource.modelData.resource
+                    }
+                }
+
+                // 2. How to answer: the weakest criteria
+                TipsHeading {
+                    visible: reportVM.weakCriteria.length > 0
+                    text: "2 · " + reportVM.tips.titles.answer
+                }
+                GridLayout {
+                    visible: reportVM.weakCriteria.length > 0
+                    Layout.fillWidth: true
+                    columns: tips.width > 620 ? 2 : 1
+                    columnSpacing: 10
+                    rowSpacing: 10
+                    Repeater {
+                        model: reportVM.weakCriteria
+                        Rectangle {
+                            id: weak
+                            required property var modelData
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: 1
+                            implicitHeight: weakColumn.implicitHeight + 20
+                            radius: Theme.radiusMd
+                            color: Theme.alpha(Theme.amber400, 0.08)
+                            border.width: 1
+                            border.color: Theme.alpha(Theme.amber400, 0.25)
+
+                            ColumnLayout {
+                                id: weakColumn
+                                x: 12
+                                y: 10
+                                width: parent.width - 24
+                                spacing: 4
+                                AppText {
+                                    text: reportVM.tips.criteria[weak.modelData.key].name + " · " + weak.modelData.score
+                                    color: Theme.amber400
+                                    font.pixelSize: Typography.xs
+                                    font.weight: Typography.semibold
+                                }
+                                AppText {
+                                    Layout.fillWidth: true
+                                    text: reportVM.tips.criteria[weak.modelData.key].tip
+                                    color: Theme.zinc300
+                                    font.pixelSize: Typography.xs
+                                    lineHeight: Typography.leadingRelaxed
+                                    wrapMode: Text.WordWrap
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 3. Behaviour and 4. Preparation
+                GridLayout {
+                    Layout.fillWidth: true
+                    columns: tips.width > 620 ? 2 : 1
+                    columnSpacing: 20
+                    rowSpacing: 8
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 1
+                        Layout.alignment: Qt.AlignTop
+                        spacing: 6
+                        TipsHeading { text: "3 · " + reportVM.tips.titles.behaviour }
+                        TipList { items: reportVM.tips.behaviour }
+                    }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 1
+                        Layout.alignment: Qt.AlignTop
+                        spacing: 6
+                        TipsHeading { text: "4 · " + reportVM.tips.titles.preparation }
+                        TipList { items: reportVM.tips.preparation }
                     }
                 }
             }

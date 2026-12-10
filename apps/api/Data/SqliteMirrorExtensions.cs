@@ -440,6 +440,33 @@ public static class SqliteMirrorExtensions
                     ON ""interviews"" (""status"", ""direction"", ""level"", ""score"");";
             await idxCmd.ExecuteNonQueryAsync(cancellationToken);
         }
+
+        await AddColumnIfMissingAsync(conn, "interviews", "adaptive_mode", "INTEGER NULL DEFAULT 0", cancellationToken);
+    }
+
+    private static async Task AddColumnIfMissingAsync(
+        System.Data.Common.DbConnection conn,
+        string table,
+        string column,
+        string definition,
+        CancellationToken cancellationToken)
+    {
+        await using (var cmd = conn.CreateCommand())
+        {
+            cmd.CommandText = $"PRAGMA table_info('{table}');";
+            await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                if (string.Equals(reader["name"]?.ToString(), column, StringComparison.OrdinalIgnoreCase))
+                {
+                    return;
+                }
+            }
+        }
+
+        await using var alter = conn.CreateCommand();
+        alter.CommandText = $"ALTER TABLE \"{table}\" ADD COLUMN \"{column}\" {definition};";
+        await alter.ExecuteNonQueryAsync(cancellationToken);
     }
 
     private static string GetOrCreateEncryptionKey(IConfiguration configuration, string contentRootPath)

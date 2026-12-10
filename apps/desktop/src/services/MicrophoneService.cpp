@@ -1,4 +1,5 @@
 #include "services/MicrophoneService.hpp"
+#include "services/MicConsent.hpp"
 
 #include <QDesktopServices>
 #include <QJsonDocument>
@@ -30,18 +31,13 @@ namespace {
 
 bool readWindowsMicConsent() {
 #ifdef Q_OS_WIN
-    const QSettings hkcu(
-        QStringLiteral("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\microphone"),
-        QSettings::NativeFormat);
-    if (hkcu.value(QStringLiteral("Value"), QStringLiteral("Allow")).toString()
-            .compare(QStringLiteral("Deny"), Qt::CaseInsensitive) == 0) {
-        return false;
-    }
-    const QSettings hklm(
-        QStringLiteral("HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\microphone"),
-        QSettings::NativeFormat);
-    return hklm.value(QStringLiteral("Value"), QStringLiteral("Allow")).toString()
-               .compare(QStringLiteral("Deny"), Qt::CaseInsensitive) != 0;
+    const QString store = QStringLiteral("\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\microphone");
+    const auto value = [](const QString& key) {
+        return QSettings(key, QSettings::NativeFormat).value(QStringLiteral("Value")).toString();
+    };
+    return micConsentAllows(value(QStringLiteral("HKEY_CURRENT_USER\\Software") + store),
+                            value(QStringLiteral("HKEY_CURRENT_USER\\Software") + store + QStringLiteral("\\NonPackaged")),
+                            value(QStringLiteral("HKEY_LOCAL_MACHINE\\SOFTWARE") + store));
 #else
     return true;
 #endif
@@ -224,9 +220,9 @@ void MicrophoneService::setMuted(bool muted) {
     if (muted) {
         cancelRecording();
         stopMicTest();
-        setStatus(tr("Microphone muted"));
-    } else if (m_statusText == tr("Microphone muted")) {
-        setStatus(QString());
+        setStatus(QStringLiteral("muted"), tr("Microphone muted"));
+    } else if (m_statusCode == QLatin1String("muted")) {
+        setStatus(QString(), QString());
     }
 }
 
@@ -251,8 +247,9 @@ void MicrophoneService::setTranscribing(bool busy) {
     }
 }
 
-void MicrophoneService::setStatus(const QString& status) {
-    if (m_statusText != status) {
+void MicrophoneService::setStatus(const QString& code, const QString& status) {
+    if (m_statusCode != code || m_statusText != status) {
+        m_statusCode = code;
         m_statusText = status;
         emit statusChanged();
     }
@@ -290,7 +287,7 @@ bool MicrophoneService::openWaveDevice() {
         CALLBACK_FUNCTION);
 
     if (res != MMSYSERR_NOERROR || !hWave) {
-        setStatus(tr("Microphone unavailable"));
+        setStatus(QStringLiteral("unavailable"), tr("Microphone unavailable"));
         emit transcriptionError(tr("Could not open selected microphone (code %1).").arg(static_cast<int>(res)));
         return false;
     }
@@ -318,17 +315,17 @@ void MicrophoneService::startRecording() {
         return;
     }
     if (m_muted) {
-        setStatus(tr("Microphone muted"));
+        setStatus(QStringLiteral("muted"), tr("Microphone muted"));
         return;
     }
     updateOsPermissionState();
     if (!m_osPermissionAllowed) {
-        setStatus(tr("Microphone blocked in Windows Privacy Settings"));
+        setStatus(QStringLiteral("blocked"), tr("Microphone blocked in Windows Privacy Settings"));
         emit permissionRequired();
         return;
     }
     if (!m_permissionGranted) {
-        setStatus(tr("Microphone permission required"));
+        setStatus(QStringLiteral("permission"), tr("Microphone permission required"));
         emit permissionRequired();
         return;
     }
@@ -350,7 +347,7 @@ void MicrophoneService::startRecording() {
 
     m_recording.store(true);
     updateInputLevel(0.0);
-    setStatus(tr("Listening..."));
+    setStatus(QStringLiteral("listening"), tr("Listening..."));
     emit recordingChanged();
     waveInStart(m_impl->hWaveIn);
 #else
@@ -407,7 +404,7 @@ void MicrophoneService::stopAndTranscribe() {
     }
 
     if (pcm.size() < 2400) {
-        setStatus(tr("Recording too short"));
+        setStatus(QStringLiteral("too_short"), tr("Recording too short"));
         emit noSpeechDetected();
         return;
     }
@@ -432,7 +429,7 @@ void MicrophoneService::cancelRecording() {
     }
     QMutexLocker locker(&m_pcmMutex);
     m_pcmBuffer.clear();
-    setStatus(QString());
+    setStatus(QString(), QString());
 }
 
 void MicrophoneService::handleCapturedBlock(const char* data, int size, int bufferIndex) {
@@ -536,7 +533,7 @@ QByteArray MicrophoneService::buildWavPayload(const QByteArray& pcmBytes, int sa
 
 void MicrophoneService::sendToParakeet(const QByteArray& pcmBytes) {
     setTranscribing(true);
-    setStatus(tr("Transcribing (Parakeet)..."));
+    setStatus(QStringLiteral("transcribing"), tr("Transcribing (Parakeet)..."));
 
     const QByteArray wav = buildWavPayload(pcmBytes);
     QNetworkRequest req(QUrl(m_apiBaseUrl + QStringLiteral("/api/stt")));
@@ -556,7 +553,7 @@ void MicrophoneService::sendToParakeet(const QByteArray& pcmBytes) {
             if (doc.isObject() && doc.object().contains(QLatin1String("error"))) {
                 errMsg = doc.object().value(QLatin1String("error")).toString();
             }
-            setStatus(tr("STT error"));
+            setStatus(QStringLiteral("stt_error"), tr("STT error"));
             emit transcriptionError(errMsg);
             return;
         }
@@ -564,12 +561,12 @@ void MicrophoneService::sendToParakeet(const QByteArray& pcmBytes) {
         const QJsonDocument doc = QJsonDocument::fromJson(body);
         const QString text = doc.object().value(QLatin1String("text")).toString().trimmed();
         if (text.isEmpty()) {
-            setStatus(tr("No speech detected"));
+            setStatus(QStringLiteral("no_speech"), tr("No speech detected"));
             emit noSpeechDetected();
             return;
         }
 
-        setStatus(QString());
+        setStatus(QString(), QString());
         emit transcriptionReady(text);
     });
 }

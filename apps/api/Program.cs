@@ -90,9 +90,8 @@ builder.Services.AddSingleton<UserProfileService>();
 builder.Services.AddSingleton<LocalModelManager>();
 builder.Services.AddSingleton<AvatarSpeechService>();
 builder.Services.AddSingleton<ParakeetSpeechToTextService>();
-builder.Services.AddSingleton<VisualSessionAggregator>();
-builder.Services.AddHttpClient<LocalVisionService>();
-builder.Services.AddSingleton<MockAiService>();
+// Prompts for the model, read once from Prompts/*.md next to the API (see Prompts/README.md)
+builder.Services.AddSingleton(sp => PromptLibrary.Load(sp.GetRequiredService<ILogger<PromptLibrary>>()));
 builder.Services.AddHttpClient<OllamaAiService>();
 builder.Services.AddTransient<IAiService, RuntimeAiServiceRouter>();
 
@@ -306,6 +305,9 @@ if (app.Environment.IsDevelopment() || builder.Configuration.GetValue<bool>("Swa
 
 app.UseCors("AllowFrontend");
 
+// Read the prompts now, so the log says at start where they came from
+app.Services.GetRequiredService<PromptLibrary>();
+
 // Serve embedded 3D Avatar assets from "3D Face Import/" at /avatar when present
 var avatarRoot = app.Services.GetRequiredService<AvatarSpeechService>().AvatarRootPath;
 if (!string.IsNullOrEmpty(avatarRoot) && Directory.Exists(avatarRoot))
@@ -338,6 +340,19 @@ using (var scope = app.Services.CreateScope())
         await db.Database.EnsureCreatedAsync();
         await SqliteMirrorExtensions.EnsureSqliteSchemaUpgradedAsync(db);
         app.Logger.LogInformation("Database mode: Encrypted SQLite ({SqliteFile})", modeState.SqliteFilePath);
+    }
+    else if (db.Database.IsNpgsql())
+    {
+        // The interview harness stores the adaptive-mode flag per interview.
+        try
+        {
+            await db.Database.ExecuteSqlRawAsync(
+                "ALTER TABLE public.interviews ADD COLUMN IF NOT EXISTS adaptive_mode boolean NULL DEFAULT false;");
+        }
+        catch (Exception ex)
+        {
+            app.Logger.LogWarning(ex, "Could not add interviews.adaptive_mode to the Postgres schema");
+        }
     }
 
     var existingQuestions = await db.QuestionsBank.ToListAsync();
