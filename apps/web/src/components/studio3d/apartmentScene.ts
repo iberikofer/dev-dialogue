@@ -54,6 +54,14 @@ export interface StudioSceneCallbacks {
   onHoverPosition?: (x: number, y: number) => void;
   onSwitchHoverChange?: (hovered: boolean, allLightsOn: boolean) => void;
   onSwitchProject?: (pos: { x: number; y: number; visible: boolean }) => void;
+  onPhoneProject?: (pos: { x: number; y: number; visible: boolean }) => void;
+  onPhoneOpenChange?: (open: boolean, arrived: boolean) => void;
+  onPhoneFlyFrame?: (
+    flyT: number,
+    bodyRect: { left: number; top: number; right: number; bottom: number },
+    screenRect: { left: number; top: number; width: number; height: number }
+  ) => void;
+  onPhoneHoverChange?: (hovered: boolean) => void;
   onLightsChange?: (allLightsOn: boolean) => void;
   onAuthorLinkHover?: (link: { label: string; href: string } | null) => void;
   onAnchorsProject?: (anchors: StudioAnchorProjection[]) => void;
@@ -69,6 +77,9 @@ export interface StudioSceneController {
   setFeaturePreview: (featureId: string) => void;
   setLocale: (locale: 'uk' | 'en') => void;
   setAllLightsOn: (on: boolean) => void;
+  setPhoneOpen: (open: boolean) => void;
+  setPhoneHintActive: (active: boolean) => void;
+  setPhoneScreenBlack: (black: boolean) => void;
   dispose: () => void;
 }
 
@@ -622,6 +633,19 @@ export function mountApartmentStudio(
   let queuedFeature: string | null = null;
   let queuedLocale: 'uk' | 'en' | null = null;
   let queuedLights: boolean | null = null;
+  let phoneOpen = false;
+  let phoneFlyT = 0;
+  let phoneArrived = false;
+  let phoneHintActive = false;
+  let phoneScreenBlack = false;
+  let phoneHovered = false;
+  const phoneRestWorldPos = new THREE.Vector3();
+  const phoneRestWorldQuat = new THREE.Quaternion();
+  const phoneCamForward = new THREE.Vector3();
+  const phoneTargetWorldPos = new THREE.Vector3();
+  const phoneCornerA = new THREE.Vector3();
+  const phoneCornerB = new THREE.Vector3();
+  let lastFlyReported = 0;
 
   (async function initScene() {
     await yieldToMain();
@@ -2832,10 +2856,33 @@ export function mountApartmentStudio(
   addContactShadow(phoneGroup, 0.15, 0.15, 0, 0.0015, 0, 0.45);
 
   // Modern Titanium Smartphone Chassis with slim side buttons, antenna bands & braided charging cable
+  const phoneRestAnchor = new THREE.Object3D();
+  phoneRestAnchor.position.set(0, 0.118, 0.002);
+  phoneRestAnchor.rotation.x = -0.3;
+  phoneGroup.add(phoneRestAnchor);
+
   const phoneTilt = new THREE.Group();
   phoneTilt.position.set(0, 0.118, 0.002);
   phoneTilt.rotation.x = -0.3;
   phoneGroup.add(phoneTilt);
+
+  const phoneHintEdgeMat = new THREE.LineBasicMaterial({
+    color: 0xfbbf24,
+    transparent: true,
+    opacity: 0,
+  });
+  const phoneHintEdges = new THREE.LineSegments(
+    new THREE.EdgesGeometry(new THREE.BoxGeometry(0.088, 0.174, 0.014)),
+    phoneHintEdgeMat
+  );
+  phoneTilt.add(phoneHintEdges);
+
+  const phoneHitbox = new THREE.Mesh(
+    new THREE.BoxGeometry(0.13, 0.22, 0.08),
+    new THREE.MeshBasicMaterial({ visible: false })
+  );
+  phoneHitbox.position.set(0, 0.118, 0.002);
+  phoneGroup.add(phoneHitbox);
 
   addRoundedBox(phoneTilt, 0.082, 0.168, 0.01, 0.004, matBrushedAlum, 0, 0, 0, true);
   addRoundedBox(phoneTilt, 0.077, 0.163, 0.0105, 0.003, matAnodized, 0, 0, 0.0005, false);
@@ -2884,17 +2931,19 @@ export function mountApartmentStudio(
   );
   phoneGroup.add(phoneCable);
 
-  const phoneTex = trackTex(createPhoneContactsTexture(maxAniso));
+  const phoneTexUk = trackTex(createPhoneContactsTexture(maxAniso, 'uk'));
+  let phoneTexEn: THREE.CanvasTexture | null = null;
+  const phoneScreenMat = new THREE.MeshStandardMaterial({
+    color: 0x000000,
+    emissiveMap: phoneTexUk,
+    emissive: 0xffffff,
+    emissiveIntensity: 0.82,
+    roughness: 0.88,
+    metalness: 0.0,
+  });
   const phoneScreen = new THREE.Mesh(
     new THREE.PlaneGeometry(0.073, 0.154),
-    new THREE.MeshStandardMaterial({
-      color: 0x000000,
-      emissiveMap: phoneTex,
-      emissive: 0xffffff,
-      emissiveIntensity: 0.82,
-      roughness: 0.88,
-      metalness: 0.0,
-    })
+    phoneScreenMat
   );
   phoneScreen.position.z = 0.0062;
   phoneTilt.add(phoneScreen);
@@ -3516,9 +3565,13 @@ export function mountApartmentStudio(
   const startNextFlip = (targetIdx: number) => {
     const clamped = Math.max(0, Math.min(bookBank.leftTextures.length - 1, targetIdx));
     queuedFaqSpread = clamped;
-    // Highlight the active bookmark tab cleanly
+    // Highlight the active bookmark tab proportionally across all FAQ items
+    const activeTabIdx = Math.min(
+      faqTabMeshes.length - 1,
+      Math.floor((clamped / Math.max(1, bookBank.leftTextures.length)) * faqTabMeshes.length)
+    );
     faqTabMeshes.forEach((tab, idx) => {
-      const active = idx === clamped;
+      const active = idx === activeTabIdx;
       tab.position.x = bookHalfW + (active ? 0.006 : 0.002);
       (tab.material as THREE.MeshStandardMaterial).emissiveIntensity = active ? 0.36 : 0.04;
     });
@@ -4310,9 +4363,9 @@ export function mountApartmentStudio(
       x: -0.84,
       name: 'YAROSLAV SYCH',
       roleUk: 'ТІМ ЛІД · ДОКУМЕНТАЦІЯ',
-      descUk: 'Візія проєкту, специфікації та координація команди',
+      descUk: 'Візія, документація та практична й теоретична участь у всіх частинах проєкту',
       roleEn: 'TEAM LEAD · DOCUMENTATION',
-      descEn: 'Project Vision, Specs & Team Coordination',
+      descEn: 'Vision, documentation & hands-on involvement across every part of the project',
       email: 'yaroslav.sych.official@gmail.com',
       github: 'github.com/iberikofer',
       githubUrl: 'https://github.com/iberikofer',
@@ -4760,6 +4813,12 @@ export function mountApartmentStudio(
     const found = STUDIO_INTENTS.find((it) => it.id === intentId);
     if (!found) return;
     if (activeIntentId !== intentId) {
+      if (intentId !== 'authors' && phoneOpen) {
+        phoneOpen = false;
+        phoneArrived = false;
+        phoneScreenBlack = false;
+        callbacks.onPhoneOpenChange?.(false, false);
+      }
       activeIntentId = intentId;
       pendingClip = found.avatarClip;
       avatarStudio?.playClip(found.avatarClip);
@@ -4853,6 +4912,14 @@ export function mountApartmentStudio(
     return null;
   };
 
+  const pickPhoneAt = (clientX: number, clientY: number): boolean => {
+    if (activeIntentId !== 'authors' || phoneOpen) return false;
+    ndcPointer.x = (clientX / window.innerWidth) * 2 - 1;
+    ndcPointer.y = -(clientY / window.innerHeight) * 2 + 1;
+    raycaster.setFromCamera(ndcPointer, camera);
+    return raycaster.intersectObject(phoneHitbox, false).length > 0;
+  };
+
   const pickSwitchAt = (clientX: number, clientY: number): boolean => {
     ndcPointer.x = (clientX / window.innerWidth) * 2 - 1;
     ndcPointer.y = -(clientY / window.innerHeight) * 2 + 1;
@@ -4907,6 +4974,13 @@ export function mountApartmentStudio(
       } else {
         window.open(authorLink.href, '_blank', 'noopener,noreferrer');
       }
+      return;
+    }
+    if (pickPhoneAt(e.clientX, e.clientY)) {
+      phoneOpen = true;
+      phoneHovered = false;
+      callbacks.onPhoneHoverChange?.(false);
+      callbacks.onPhoneOpenChange?.(true, false);
       return;
     }
     if (pickSwitchAt(e.clientX, e.clientY)) {
@@ -5080,13 +5154,18 @@ export function mountApartmentStudio(
         hoveredAuthorLink = authorLink;
         callbacks.onAuthorLinkHover?.(authorLink);
       }
-      const hit = !overSwitch && !authorLink && pointerOverCanvas ? pickIntentAt(lastClientX, lastClientY) : null;
+      const overPhone = !overSwitch && !authorLink && pointerOverCanvas ? pickPhoneAt(lastClientX, lastClientY) : false;
+      if (overPhone !== phoneHovered) {
+        phoneHovered = overPhone;
+        callbacks.onPhoneHoverChange?.(overPhone);
+      }
+      const hit = !overSwitch && !authorLink && !overPhone && pointerOverCanvas ? pickIntentAt(lastClientX, lastClientY) : null;
       if (hit !== hoveredIntent) {
         hoveredIntent = hit;
         callbacks.onHoverIntentChange?.(hit);
       }
-      canvas.style.cursor = overSwitch || authorLink || (hit && hit !== activeIntentId) ? 'pointer' : 'default';
-      if (hit || overSwitch || authorLink) {
+      canvas.style.cursor = overSwitch || authorLink || overPhone || (hit && hit !== activeIntentId) ? 'pointer' : 'default';
+      if (hit || overSwitch || authorLink || overPhone) {
         callbacks.onHoverPosition?.(lastClientX, lastClientY);
       }
     }
@@ -5179,7 +5258,7 @@ export function mountApartmentStudio(
     // 3D Animated FAQ Notebook 2D Corner-Peel Page Turning Physics + Gliding Cast Shadow
     if (flipState.active) {
       const chained = queuedFaqSpread !== flipState.to;
-      const turnDur = reducedMotion ? 0.05 : chained ? 0.46 : 0.68;
+      const turnDur = reducedMotion ? 0.04 : chained ? 0.32 : 0.48;
       flipState.progress = Math.min(1, flipState.progress + dt / turnDur);
       const eased = smootherstep(flipState.progress);
       const sheetT = flipState.dir === 1 ? eased : 1 - eased;
@@ -5314,6 +5393,103 @@ export function mountApartmentStudio(
       callbacks.onSwitchProject({ x: sx, y: sy, visible });
     }
 
+    // 3D Phone Contact Fly-To-Camera Animation + Hint Border + Screen Anchor
+    const targetFly = phoneOpen ? 1 : 0;
+    if (Math.abs(phoneFlyT - targetFly) > 0.001) {
+      const step = dt / 0.68;
+      phoneFlyT = targetFly > phoneFlyT ? Math.min(1, phoneFlyT + step) : Math.max(0, phoneFlyT - step);
+    } else {
+      phoneFlyT = targetFly;
+    }
+
+    const nextArrived = phoneOpen && phoneFlyT >= 0.72;
+    if (nextArrived !== phoneArrived) {
+      phoneArrived = nextArrived;
+      callbacks.onPhoneOpenChange?.(phoneOpen, phoneArrived);
+    }
+
+    if (phoneFlyT > 0.001) {
+      if (phoneTilt.parent !== scene) {
+        scene.add(phoneTilt);
+      }
+      phoneRestAnchor.getWorldPosition(phoneRestWorldPos);
+      phoneRestAnchor.getWorldQuaternion(phoneRestWorldQuat);
+      camera.getWorldDirection(phoneCamForward);
+      phoneTargetWorldPos.copy(camera.position).addScaledVector(phoneCamForward, 0.36);
+
+      const e = smootherstep(phoneFlyT);
+      phoneTilt.position.lerpVectors(phoneRestWorldPos, phoneTargetWorldPos, e);
+      phoneTilt.quaternion.slerpQuaternions(phoneRestWorldQuat, camera.quaternion, e);
+    } else if (phoneTilt.parent !== phoneGroup) {
+      phoneGroup.add(phoneTilt);
+      phoneTilt.position.set(0, 0.118, 0.002);
+      phoneTilt.rotation.set(-0.3, 0, 0);
+    }
+
+    phoneHintEdgeMat.opacity =
+      phoneHintActive && !phoneOpen && activeIntentId === 'authors'
+        ? 0.55 + Math.sin(elapsed * 4.2) * 0.3
+        : phoneHovered && !phoneOpen
+          ? 0.75
+          : 0;
+    phoneScreenMat.emissiveIntensity = phoneScreenBlack
+      ? 0
+      : phoneOpen
+        ? phoneArrived
+          ? 0.12
+          : 0.82
+        : 0.82 * (1 - phoneFlyT);
+
+    if (callbacks.onPhoneFlyFrame && (phoneFlyT > 0.001 || lastFlyReported > 0.001)) {
+      const clampedFlyT = phoneFlyT <= 0.001 ? 0 : smootherstep(phoneFlyT);
+      lastFlyReported = phoneFlyT <= 0.001 ? 0 : phoneFlyT;
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      phoneTilt.updateMatrixWorld();
+
+      // Project tight phone chassis bounds (unblurred cutout hugging the rounded bezel)
+      phoneCornerA.set(-0.0408, 0.0838, 0.005).applyMatrix4(phoneTilt.matrixWorld).project(camera);
+      phoneCornerB.set(0.0408, -0.0838, 0.005).applyMatrix4(phoneTilt.matrixWorld).project(camera);
+      const bLeft = Math.min((phoneCornerA.x * 0.5 + 0.5) * vw, (phoneCornerB.x * 0.5 + 0.5) * vw);
+      const bRight = Math.max((phoneCornerA.x * 0.5 + 0.5) * vw, (phoneCornerB.x * 0.5 + 0.5) * vw);
+      const bTop = Math.min((-phoneCornerA.y * 0.5 + 0.5) * vh, (-phoneCornerB.y * 0.5 + 0.5) * vh);
+      const bBottom = Math.max((-phoneCornerA.y * 0.5 + 0.5) * vh, (-phoneCornerB.y * 0.5 + 0.5) * vh);
+
+      // Project inner screen area for the HTML form
+      phoneCornerA.set(-0.0365, 0.077, 0.0062).applyMatrix4(phoneTilt.matrixWorld).project(camera);
+      phoneCornerB.set(0.0365, -0.077, 0.0062).applyMatrix4(phoneTilt.matrixWorld).project(camera);
+      const sLeft = Math.min((phoneCornerA.x * 0.5 + 0.5) * vw, (phoneCornerB.x * 0.5 + 0.5) * vw);
+      const sRight = Math.max((phoneCornerA.x * 0.5 + 0.5) * vw, (phoneCornerB.x * 0.5 + 0.5) * vw);
+      const sTop = Math.min((-phoneCornerA.y * 0.5 + 0.5) * vh, (-phoneCornerB.y * 0.5 + 0.5) * vh);
+      const sBottom = Math.max((-phoneCornerA.y * 0.5 + 0.5) * vh, (-phoneCornerB.y * 0.5 + 0.5) * vh);
+
+      callbacks.onPhoneFlyFrame(
+        clampedFlyT,
+        { left: bLeft, top: bTop, right: bRight, bottom: bBottom },
+        { left: sLeft, top: sTop, width: Math.max(1, sRight - sLeft), height: Math.max(1, sBottom - sTop) }
+      );
+    }
+
+    if (callbacks.onPhoneProject) {
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      phoneRestAnchor.getWorldPosition(tmpProj);
+      tmpProj.y += 0.11;
+      tmpProj.project(camera);
+      const inFront = tmpProj.z >= -1 && tmpProj.z <= 1;
+      const sx = (tmpProj.x * 0.5 + 0.5) * vw;
+      const sy = (-tmpProj.y * 0.5 + 0.5) * vh;
+      const visible =
+        !phoneOpen &&
+        activeIntentId === 'authors' &&
+        inFront &&
+        sx >= 20 &&
+        sx <= vw - 20 &&
+        sy >= 20 &&
+        sy <= vh - 20;
+      callbacks.onPhoneProject({ x: sx, y: sy, visible });
+    }
+
     // Pause dynamic 2D canvas GPU uploads during camera sweeps so transitions stay silky smooth!
     const cameraInFlight =
       arcTransition.active ||
@@ -5344,9 +5520,15 @@ export function mountApartmentStudio(
       }
     }
 
-    // Adaptive idle frame pacing: full 60fps during transitions/interaction/avatar, 30fps when completely idle
+    // Adaptive idle frame pacing: full 60fps during transitions/interaction/avatar/phone fly, 30fps when idle
     const nowMs = performance.now();
-    const isIdle = !cameraInFlight && !arcTransition.active && !avatarActive && nowMs - lastInteractionMs > 1600;
+    const phoneAnimating = Math.abs(phoneFlyT - (phoneOpen ? 1 : 0)) > 0.001;
+    const isIdle =
+      !cameraInFlight &&
+      !arcTransition.active &&
+      !avatarActive &&
+      !phoneAnimating &&
+      nowMs - lastInteractionMs > 1600;
     if (isIdle && nowMs - lastRenderMs < 32) {
       return;
     }
@@ -5407,6 +5589,16 @@ export function mountApartmentStudio(
     },
     setLocale(nextLocale: 'uk' | 'en') {
       markInteraction();
+      bookBank.setLocale(nextLocale, currentFaqSpread);
+      leftPageMat.map = bookBank.leftTextures[currentFaqSpread];
+      leftPageMat.needsUpdate = true;
+      rightPageMat.map = bookBank.rightTextures[currentFaqSpread];
+      rightPageMat.needsUpdate = true;
+      if (nextLocale === 'en' && !phoneTexEn) {
+        phoneTexEn = trackTex(createPhoneContactsTexture(maxAniso, 'en'));
+      }
+      phoneScreenMat.emissiveMap = nextLocale === 'en' ? (phoneTexEn ?? phoneTexUk) : phoneTexUk;
+      phoneScreenMat.needsUpdate = true;
       for (let i = 0; i < authorLocaleBindings.length; i++) {
         const b = authorLocaleBindings[i];
         if (nextLocale === 'en' && !b.texEn) {
@@ -5440,6 +5632,21 @@ export function mountApartmentStudio(
       switchRocker.rotation.x = allLightsOn ? -0.45 : 0.45;
       switchLedMat.color.setHex(allLightsOn ? 0xfbbf24 : 0x38bdf8);
       callbacks.onLightsChange?.(allLightsOn);
+    },
+    setPhoneOpen(open: boolean) {
+      markInteraction();
+      phoneOpen = open;
+      if (!open) {
+        phoneArrived = false;
+        phoneScreenBlack = false;
+      }
+      callbacks.onPhoneOpenChange?.(phoneOpen, phoneArrived);
+    },
+    setPhoneHintActive(active: boolean) {
+      phoneHintActive = active;
+    },
+    setPhoneScreenBlack(black: boolean) {
+      phoneScreenBlack = black;
     },
   };
 
@@ -5491,6 +5698,15 @@ export function mountApartmentStudio(
     setAllLightsOn(on) {
       if (liveController) liveController.setAllLightsOn(on);
       else queuedLights = on;
+    },
+    setPhoneOpen(open) {
+      if (liveController) liveController.setPhoneOpen(open);
+    },
+    setPhoneHintActive(active) {
+      if (liveController) liveController.setPhoneHintActive(active);
+    },
+    setPhoneScreenBlack(black) {
+      if (liveController) liveController.setPhoneScreenBlack(black);
     },
     dispose() {
       disposed = true;

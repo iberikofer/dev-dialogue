@@ -11,11 +11,25 @@ export interface StudioUiCopy {
   latest: string;
   downloadStartedPrefix: string;
   downloadStartedSuffix: string;
+  previousVersions: string;
   dateLocale: string;
   lightsHintTitle: string;
   lightsHintBody: string;
   lightsHintTurnOn: string;
   returnTopHint: string;
+  phoneHintTitle: string;
+  phoneHintBody: string;
+  phoneFormHeading: string;
+  phoneFormName: string;
+  phoneFormEmail: string;
+  phoneFormSubject: string;
+  phoneFormSubjectOpt: string;
+  phoneFormMessage: string;
+  phoneFormSubmit: string;
+  phoneFormSending: string;
+  phoneFormSent: string;
+  phoneFormError: string;
+  phoneFormExitHint: string;
 }
 
 export const STUDIO_UI_COPY: Record<StudioLocale, StudioUiCopy> = {
@@ -28,12 +42,26 @@ export const STUDIO_UI_COPY: Record<StudioLocale, StudioUiCopy> = {
     latest: 'Остання',
     downloadStartedPrefix: 'Завантаження',
     downloadStartedSuffix: 'розпочато',
+    previousVersions: 'Подивитись попередні версії',
     dateLocale: 'uk-UA',
     lightsHintTitle: 'Еко-режим освітлення',
     lightsHintBody:
       'За замовчуванням кімната увімкнена в режимі економії FPS — світло й частинки активуються лише для вибраної зони. Перемикач на стіні вмикає повне освітлення та ефекти.',
     lightsHintTurnOn: 'Увімкнути світло',
     returnTopHint: 'Натисніть ↑ або Esc, щоб повернутися на початок',
+    phoneHintTitle: 'Напишіть розробникам',
+    phoneHintBody: 'Натисніть на смартфон, щоб відкрити форму зворотного звʼязку й надіслати нам повідомлення.',
+    phoneFormHeading: 'ЗВʼЯЗОК З НАМИ!',
+    phoneFormName: 'Імʼя',
+    phoneFormEmail: 'Email',
+    phoneFormSubject: 'Тема',
+    phoneFormSubjectOpt: 'Необовʼязково',
+    phoneFormMessage: 'Повідомлення',
+    phoneFormSubmit: 'Надіслати',
+    phoneFormSending: 'Надсилаємо...',
+    phoneFormSent: 'Повідомлення надіслано',
+    phoneFormError: 'Щось пішло не так — повідомлення не надіслано. Звʼяжіться за контактами в розділі «Розробники».',
+    phoneFormExitHint: 'Esc або клік поза телефоном, щоб закрити',
   },
   en: {
     loading: 'Loading...',
@@ -44,12 +72,26 @@ export const STUDIO_UI_COPY: Record<StudioLocale, StudioUiCopy> = {
     latest: 'Latest',
     downloadStartedPrefix: 'Download of',
     downloadStartedSuffix: 'started',
+    previousVersions: 'View previous versions',
     dateLocale: 'en-US',
     lightsHintTitle: 'Eco Lighting Mode',
     lightsHintBody:
       'The room starts in performance-friendly mode — lights and particles focus on the active zone only. Use the wall switch anytime for full lighting and effects.',
     lightsHintTurnOn: 'Turn lights on',
     returnTopHint: 'Press ↑ or Esc to return to the top',
+    phoneHintTitle: 'Contact the developers',
+    phoneHintBody: 'Click the smartphone to open the contact form and send us a message directly.',
+    phoneFormHeading: 'CONTACT US!',
+    phoneFormName: 'Name',
+    phoneFormEmail: 'Email',
+    phoneFormSubject: 'Subject',
+    phoneFormSubjectOpt: 'Optional',
+    phoneFormMessage: 'Message',
+    phoneFormSubmit: 'Submit',
+    phoneFormSending: 'Sending...',
+    phoneFormSent: 'Message sent',
+    phoneFormError: 'Something went wrong — message not sent. Please reach out via the Developers section contacts.',
+    phoneFormExitHint: 'Press Esc or click outside to close',
   },
 };
 
