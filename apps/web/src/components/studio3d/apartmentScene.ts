@@ -559,29 +559,15 @@ export function mountApartmentStudio(
   scene.background = new THREE.Color(0x090d14);
   scene.fog = new THREE.FogExp2(0x0a0f18, 0.026);
 
-  // Custom Warm-Twilight Architectural IBL for richer wood, brass, aluminum & ceramic reflections
-  const envTex = createTwilightReflectionEnv(renderer);
-  scene.environment = envTex;
-  scene.environmentIntensity = 0.48;
-
-  // Kick off /models/interviewer.glb download + Meshopt decode immediately IN PARALLEL with room construction!
+  // ---------------------------------------------------------------------------
+  // Startup State (IBL + Avatar preloading start after first yieldToMain)
+  // ---------------------------------------------------------------------------
   let disposed = false;
+  let sceneBuilt = false;
   let avatarLoaded = false;
   let avatarStudio: AvatarStudioHandle | null = null;
   let pendingClip = STUDIO_INTENTS[0].avatarClip;
   let onAvatarReadyCallback: (() => void) | null = null;
-
-  const avatarPromise = createAvatarStudio(
-    envTex,
-    (pct) => {
-      if (!disposed) callbacks.onLoadProgress?.(pct);
-    },
-    () => {
-      avatarLoaded = true;
-      onAvatarReadyCallback?.();
-    },
-    compactInit
-  );
 
   const camera = new THREE.PerspectiveCamera(
     compactInit ? STUDIO_INTENTS[0].mobileFov : STUDIO_INTENTS[0].fov,
@@ -617,7 +603,7 @@ export function mountApartmentStudio(
   composer.addPass(outputPass);
 
   // Track disposable GPU resources
-  const disposableTextures: THREE.Texture[] = [envTex];
+  const disposableTextures: THREE.Texture[] = [];
   const trackTex = <T extends THREE.Texture>(t: T): T => {
     disposableTextures.push(t);
     return t;
@@ -648,6 +634,27 @@ export function mountApartmentStudio(
   let lastFlyReported = 0;
 
   (async function initScene() {
+    await yieldToMain();
+    if (disposed) return;
+
+    // Custom Warm-Twilight Architectural IBL for richer wood, brass, aluminum & ceramic reflections
+    const envTex = trackTex(createTwilightReflectionEnv(renderer));
+    scene.environment = envTex;
+    scene.environmentIntensity = 0.48;
+
+    // Kick off /models/interviewer.glb download + Meshopt decode immediately IN PARALLEL with room construction!
+    const avatarPromise = createAvatarStudio(
+      envTex,
+      (pct) => {
+        if (!disposed) callbacks.onLoadProgress?.(pct);
+      },
+      () => {
+        avatarLoaded = true;
+        onAvatarReadyCallback?.();
+      },
+      compactInit
+    );
+
     await yieldToMain();
     if (disposed) return;
 
@@ -1059,6 +1066,9 @@ export function mountApartmentStudio(
     return mesh;
   }
 
+  await yieldToMain();
+  if (disposed) return;
+
   // ---------------------------------------------------------------------------
   // 1. ARCHITECTURAL APARTMENT SHELL (Modern Twilight Home Studio)
   // ---------------------------------------------------------------------------
@@ -1362,6 +1372,9 @@ export function mountApartmentStudio(
   // Woven Wool Floor Rug
   const rug = addRoundedBox(room, 3.7, 0.016, 2.75, 0.006, matRug, -0.82, 0.008, 0.65, false);
   rug.receiveShadow = true;
+
+  await yieldToMain();
+  if (disposed) return;
 
   // ---------------------------------------------------------------------------
   // 2. WORKSPACE DESK (Holds Interview Monitor, Install Laptop+USB, GitHub Screen)
@@ -2017,6 +2030,9 @@ export function mountApartmentStudio(
   };
   makeSpeaker(-0.56, 0.24);
   makeSpeaker(0.52, -0.26);
+
+  await yieldToMain();
+  if (disposed) return;
 
   // --- ZONE 2: INSTALL (Photorealistic Unibody Space-Black Laptop + Backlit Keys + USB-C + Brass Lamp) ---
   const installZone = new THREE.Group();
@@ -2678,6 +2694,9 @@ export function mountApartmentStudio(
   shadeRim.rotation.x = Math.PI / 2;
   shadeRim.position.y = -0.106;
   dlHead.add(shadeRim);
+
+  await yieldToMain();
+  if (disposed) return;
 
   // --- ZONE 3: GITHUB (Vertical 24" Code Monitor + Studio Headphones on Walnut Stand) ---
   const githubZone = new THREE.Group();
@@ -3910,6 +3929,9 @@ export function mountApartmentStudio(
     floorLamp.add(spoke);
   }
 
+  await yieldToMain();
+  if (disposed) return;
+
   // ---------------------------------------------------------------------------
   // 5. BOTANICAL PLANTS (Sculpted Leaves — Organic Home Life)
   // ---------------------------------------------------------------------------
@@ -4011,6 +4033,9 @@ export function mountApartmentStudio(
     })
   );
   scene.add(dustMotes);
+
+  await yieldToMain();
+  if (disposed) return;
 
   // ---------------------------------------------------------------------------
   // 6. CINEMATIC STUDIO LIGHTING RIG (Blue-Hour Key + Baked Practical Shadows)
@@ -4704,27 +4729,33 @@ export function mountApartmentStudio(
   let readyFired = false;
   let bootReadyMs = 0;
 
-  const finalizeReady = () => {
-    if (disposed || readyFired) return;
+  const finalizeReady = async () => {
+    if (disposed || readyFired || !sceneBuilt || !avatarLoaded || !avatarStudio) return;
     readyFired = true;
-    // Compile shaders asynchronously (KHR_parallel_shader_compile) before first render so the tab doesn't freeze
-    renderer
-      .compileAsync(scene, camera)
-      .catch(() => undefined)
-      .finally(() => {
-        if (disposed) return;
-        if (avatarStudio) {
-          avatarStudio.update(0.016, 0, 0, 0);
-          avatarStudio.render(renderer);
-        }
-        if (mobileMode || bypassPostFx) {
-          renderer.render(scene, camera);
-        } else {
-          composer.render();
-        }
-        bootReadyMs = Math.round(performance.now() - bootStartMs);
-        callbacks.onReady?.();
-      });
+    try {
+      // Compile shaders asynchronously (KHR_parallel_shader_compile) before first render
+      await renderer.compileAsync(scene, camera);
+    } catch {
+      // Ignore if parallel shader compile is unavailable
+    }
+    if (disposed) return;
+    await yieldToMain();
+    if (disposed) return;
+    if (avatarStudio) {
+      avatarStudio.update(0.016, 0, 0, 0);
+      avatarStudio.render(renderer);
+      await yieldToMain();
+      if (disposed) return;
+    }
+    if (mobileMode || bypassPostFx) {
+      renderer.render(scene, camera);
+    } else {
+      composer.render();
+    }
+    await yieldToMain();
+    if (disposed) return;
+    bootReadyMs = Math.round(performance.now() - bootStartMs);
+    callbacks.onReady?.();
   };
 
   avatarPromise.then((handle) => {
@@ -4740,9 +4771,11 @@ export function mountApartmentStudio(
     handle.playClip(pendingClip);
 
     if (avatarLoaded) {
-      finalizeReady();
+      void finalizeReady();
     } else {
-      onAvatarReadyCallback = finalizeReady;
+      onAvatarReadyCallback = () => {
+        void finalizeReady();
+      };
     }
   });
 
@@ -5556,6 +5589,11 @@ export function mountApartmentStudio(
       };
     }
   };
+
+  sceneBuilt = true;
+  if (avatarLoaded) {
+    void finalizeReady();
+  }
 
   const syncInitMs = Math.round(performance.now() - bootStartMs);
   if (!tabHidden && !disposed) {
