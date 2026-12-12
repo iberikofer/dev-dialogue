@@ -8,6 +8,7 @@
 #include <random>
 
 #include "network/NetworkEndpoints.hpp"
+#include "utils/ExportHelper.hpp"
 #include "viewmodels/ViewModelSupport.hpp"
 
 namespace devdialogue::viewmodels {
@@ -243,7 +244,9 @@ QVector<models::FlashcardItem> TrainingViewModel::rawCardsForBox(const QString& 
     const QSet<QString> reviewSet = m_store ? m_store->reviewCardIds() : QSet<QString>{};
 
     for (const auto& card : all) {
-        if (boxId == QLatin1String("sys-known")) {
+        if (boxId == QLatin1String("sys-all")) {
+            out.append(card);
+        } else if (boxId == QLatin1String("sys-known")) {
             if (knownSet.contains(card.id)) out.append(card);
         } else if (boxId == QLatin1String("sys-review")) {
             if (reviewSet.contains(card.id)) out.append(card);
@@ -251,6 +254,9 @@ QVector<models::FlashcardItem> TrainingViewModel::rawCardsForBox(const QString& 
             if (!knownSet.contains(card.id) && !reviewSet.contains(card.id)) out.append(card);
         } else if (boxId == QLatin1String("sys-ai")) {
             if (card.isCustom) out.append(card);
+        } else if (boxId.startsWith(QLatin1String("stack:"))) {
+            const QString dir = boxId.mid(6);
+            if (card.direction == dir) out.append(card);
         } else if (m_store) {
             if (m_store->foldersForCard(card.id).contains(boxId)) out.append(card);
         }
@@ -348,6 +354,15 @@ void TrainingViewModel::rebuildVault() {
 
     m_systemBoxes = {
         QVariantMap{
+            {QStringLiteral("id"), QStringLiteral("sys-all")},
+            {QStringLiteral("name"), uk ? QStringLiteral("Усі картки") : QStringLiteral("All cards")},
+            {QStringLiteral("color"), QStringLiteral("#3b82f6")},
+            {QStringLiteral("count"), total},
+            {QStringLiteral("description"), uk ? QStringLiteral("Повний банк карток включно зі створеними ШІ.")
+                                               : QStringLiteral("Complete card bank including AI-generated cards.")},
+            {QStringLiteral("isSystem"), true}
+        },
+        QVariantMap{
             {QStringLiteral("id"), QStringLiteral("sys-known")},
             {QStringLiteral("name"), uk ? QStringLiteral("Вивчені") : QStringLiteral("Known")},
             {QStringLiteral("color"), QStringLiteral("#10b981")},
@@ -359,7 +374,7 @@ void TrainingViewModel::rebuildVault() {
         QVariantMap{
             {QStringLiteral("id"), QStringLiteral("sys-review")},
             {QStringLiteral("name"), uk ? QStringLiteral("Не знаю") : QStringLiteral("Needs review")},
-            {QStringLiteral("color"), QStringLiteral("#f59e0b")},
+            {QStringLiteral("color"), QStringLiteral("#ef4444")},
             {QStringLiteral("count"), review},
             {QStringLiteral("description"), uk ? QStringLiteral("Складні картки, які варто повторити ще раз.")
                                                : QStringLiteral("Difficult cards queued for review.")},
@@ -377,13 +392,37 @@ void TrainingViewModel::rebuildVault() {
         QVariantMap{
             {QStringLiteral("id"), QStringLiteral("sys-ai")},
             {QStringLiteral("name"), uk ? QStringLiteral("Створені ШІ") : QStringLiteral("AI-created")},
-            {QStringLiteral("color"), QStringLiteral("#8b5cf6")},
+            {QStringLiteral("color"), QStringLiteral("#3b82f6")},
             {QStringLiteral("count"), custom},
             {QStringLiteral("description"), uk ? QStringLiteral("Ваші власні картки, збережені у профілі назавжди.")
                                                : QStringLiteral("Your custom cards persisted across updates.")},
             {QStringLiteral("isSystem"), true}
         }
     };
+
+    m_stackBoxes.clear();
+    const QList<QPair<QString, QString>> stacks = {
+        {QStringLiteral("frontend"), QStringLiteral("Frontend")},
+        {QStringLiteral("backend"), QStringLiteral("Backend")},
+        {QStringLiteral("devops"), QStringLiteral("DevOps")},
+        {QStringLiteral("qa"), QStringLiteral("QA")},
+        {QStringLiteral("pm"), QStringLiteral("PM")}
+    };
+    for (const auto& pair : stacks) {
+        int c = 0;
+        for (const auto& card : all) {
+            if (card.direction == pair.first) ++c;
+        }
+        m_stackBoxes.append(QVariantMap{
+            {QStringLiteral("id"), QStringLiteral("stack:") + pair.first},
+            {QStringLiteral("name"), pair.second},
+            {QStringLiteral("color"), QStringLiteral("#3b82f6")},
+            {QStringLiteral("count"), c},
+            {QStringLiteral("description"), uk ? QStringLiteral("Усі картки напряму %1.").arg(pair.second)
+                                               : QStringLiteral("All %1 track cards.").arg(pair.second)},
+            {QStringLiteral("isSystem"), true}
+        });
+    }
 
     QVariantList folderList;
     if (m_store) {
@@ -710,6 +749,82 @@ void TrainingViewModel::deleteCustomCard(const QString& cardId) {
     m_store->removeCustomCard(cardId);
     rebuildVault();
     updateDeckStats();
+}
+
+void TrainingViewModel::saveCardNote(const QString& cardId, const QString& text) {
+    if (!m_store || cardId.isEmpty()) return;
+    m_store->setNote(QStringLiteral("question:") + cardId, text.trimmed(), QString::fromStdString(support::nowIso()));
+    rebuildVault();
+}
+
+QVariantList TrainingViewModel::allCatalogCards(
+    const QString& directionFilter,
+    const QString& levelFilter,
+    const QString& statusFilter,
+    const QString& searchText) const {
+    const QVector<models::FlashcardItem> all = combinedAllCards();
+    const QString dirF = directionFilter.trimmed().toLower();
+    const QString lvlF = levelFilter.trimmed().toLower();
+    const QString stF = statusFilter.trimmed().toLower();
+    const QString query = searchText.trimmed().toLower();
+
+    QVariantList out;
+    for (const auto& card : all) {
+        if (!dirF.isEmpty() && dirF != QLatin1String("all") && card.direction != dirF) continue;
+        if (!lvlF.isEmpty() && lvlF != QLatin1String("all") && card.level != lvlF) continue;
+        const QVariantMap vm = cardToVariant(card);
+        if (!stF.isEmpty() && stF != QLatin1String("all") && vm.value(QStringLiteral("status")).toString() != stF) continue;
+        if (!query.isEmpty()) {
+            const QString hay = (vm.value(QStringLiteral("question")).toString() + QLatin1Char(' ')
+                                 + vm.value(QStringLiteral("answer")).toString() + QLatin1Char(' ')
+                                 + vm.value(QStringLiteral("topicTitle")).toString()).toLower();
+            if (!hay.contains(query)) continue;
+        }
+        out.append(vm);
+    }
+    return out;
+}
+
+QString TrainingViewModel::exportCardPng(const QString& cardId) const {
+    for (const auto& card : combinedAllCards()) {
+        if (card.id != cardId) continue;
+        const QVariantMap vm = cardToVariant(card);
+        const QString status = vm.value(QStringLiteral("status")).toString();
+        const QString accent = status == QLatin1String("known")
+            ? QStringLiteral("#10b981")
+            : (status == QLatin1String("review") ? QStringLiteral("#ef4444") : QStringLiteral("#3b82f6"));
+        const QString meta = vm.value(QStringLiteral("directionTitle")).toString()
+            + QStringLiteral(" / ") + vm.value(QStringLiteral("levelLabel")).toString();
+        return utils::exportCardPng(
+            vm.value(QStringLiteral("directionTitle")).toString(),
+            meta,
+            vm.value(QStringLiteral("question")).toString(),
+            vm.value(QStringLiteral("answer")).toString(),
+            accent,
+            QStringLiteral("Dev Dialogue · ") + (isUk() ? QStringLiteral("Тренування") : QStringLiteral("Training")));
+    }
+    return QString();
+}
+
+QString TrainingViewModel::exportCardPdf(const QString& cardId) const {
+    for (const auto& card : combinedAllCards()) {
+        if (card.id != cardId) continue;
+        const QVariantMap vm = cardToVariant(card);
+        const QString status = vm.value(QStringLiteral("status")).toString();
+        const QString accent = status == QLatin1String("known")
+            ? QStringLiteral("#10b981")
+            : (status == QLatin1String("review") ? QStringLiteral("#ef4444") : QStringLiteral("#3b82f6"));
+        const QString meta = vm.value(QStringLiteral("directionTitle")).toString()
+            + QStringLiteral(" / ") + vm.value(QStringLiteral("levelLabel")).toString();
+        return utils::exportCardPdf(
+            vm.value(QStringLiteral("directionTitle")).toString(),
+            meta,
+            vm.value(QStringLiteral("question")).toString(),
+            vm.value(QStringLiteral("answer")).toString(),
+            accent,
+            QStringLiteral("Dev Dialogue · ") + (isUk() ? QStringLiteral("Тренування") : QStringLiteral("Training")));
+    }
+    return QString();
 }
 
 void TrainingViewModel::generateAiCards(

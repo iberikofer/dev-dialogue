@@ -41,6 +41,7 @@ class TrainingViewModel : public QObject {
     Q_PROPERTY(int reviewBankCount READ reviewBankCount NOTIFY vaultChanged)
     Q_PROPERTY(int unseenBankCount READ unseenBankCount NOTIFY vaultChanged)
     Q_PROPERTY(QVariantList systemBoxes READ systemBoxes NOTIFY vaultChanged)
+    Q_PROPERTY(QVariantList stackBoxes READ stackBoxes NOTIFY vaultChanged)
     Q_PROPERTY(QVariantList customFolders READ customFolders NOTIFY vaultChanged)
 
     // AI generation state
@@ -107,6 +108,7 @@ public:
     int reviewBankCount() const { return m_reviewBankCount; }
     int unseenBankCount() const { return m_unseenBankCount; }
     QVariantList systemBoxes() const { return m_systemBoxes; }
+    QVariantList stackBoxes() const { return m_stackBoxes; }
     QVariantList customFolders() const { return m_customFolders; }
 
     bool isGeneratingCards() const { return m_isGeneratingCards; }
@@ -141,11 +143,18 @@ public:
     // Folders & 3D Vault helpers
     Q_INVOKABLE void toggleSelectedFolder(const QString& folderId);
     Q_INVOKABLE QVariantList cardsForBox(const QString& boxId) const;
+    Q_INVOKABLE QVariantList allCatalogCards(const QString& directionFilter,
+                                             const QString& levelFilter,
+                                             const QString& statusFilter,
+                                             const QString& searchText) const;
     Q_INVOKABLE bool createFolder(const QString& name, const QString& color, const QString& description = QString());
     Q_INVOKABLE void deleteFolder(const QString& folderId);
     Q_INVOKABLE void toggleCardInFolder(const QString& cardId, const QString& folderId);
     Q_INVOKABLE void setCardStatusDirect(const QString& cardId, const QString& status);
+    Q_INVOKABLE void saveCardNote(const QString& cardId, const QString& text);
     Q_INVOKABLE void deleteCustomCard(const QString& cardId);
+    Q_INVOKABLE QString exportCardPng(const QString& cardId) const;
+    Q_INVOKABLE QString exportCardPdf(const QString& cardId) const;
 
     // AI generation
     Q_INVOKABLE void generateAiCards(const QString& direction,
@@ -202,6 +211,7 @@ private:
     int m_reviewBankCount{0};
     int m_unseenBankCount{0};
     QVariantList m_systemBoxes;
+    QVariantList m_stackBoxes;
     QVariantList m_customFolders;
 
     bool m_isGeneratingCards{false};

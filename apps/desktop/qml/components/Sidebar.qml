@@ -132,20 +132,13 @@ Rectangle {
                 delay: 200
                 visible: modelIndicator.hovered
                 text: {
-                    const apiMark = !backendVM.isOffline ? "✓" : "…"
-                    const llmMark = backendVM.modelLoadedInContext ? "✓" : (backendVM.isDownloadingModel ? backendVM.modelDownloadProgress + "%" : "…")
-                    const sttMark = (backendVM.sttModelReady && backendVM.sttModelInitialized)
-                        ? "✓"
-                        : (backendVM.sttDownloading ? backendVM.sttDownloadProgress + "%" : "…")
-                    const avatarMark = backendVM.avatarServerReady ? "✓" : "…"
-                    const header = backendVM.systemFullyReady
-                        ? I18n.t("Готово до роботи (100%). Клік — налаштування моделі", "Ready to work (100%). Click for model settings")
-                        : I18n.t("Підготовка системи: %1%. Клік — налаштування моделі", "Preparing system: %1%. Click for model settings").arg(backendVM.readinessPercent)
-                    return header
-                        + "\n" + apiMark + " " + I18n.t("Система", "System") + " (" + (!backendVM.isOffline ? I18n.t("готова", "ready") : I18n.t("запуск", "starting")) + ")"
-                        + "\n" + llmMark + " " + I18n.t("Модель", "Model") + " (" + backendVM.localModelName + ")"
-                        + "\n" + sttMark + " " + I18n.t("Розпізнавання голосу", "Voice recognition")
-                        + "\n" + avatarMark + " " + I18n.t("Інтерв'юер", "Interviewer")
+                    if (backendVM.systemFullyReady)
+                        return I18n.t("Готово до роботи", "Ready to work")
+                    if (backendVM.readinessStage === "llm_missing")
+                        return I18n.t("Оберіть модель у налаштуваннях профілю", "Select a model in Profile settings")
+                    if (backendVM.readinessStage === "error")
+                        return I18n.t("Помилка підготовки моделі", "Model preparation error")
+                    return I18n.t("Підготовка системи · %1%", "Preparing system · %1%").arg(backendVM.readinessPercent)
                 }
             }
 
@@ -190,7 +183,7 @@ Rectangle {
                         case "llm_missing":
                             return I18n.t("Обрати модель", "Select model")
                         case "llm_warmup":
-                            return I18n.t("Прогрів AI · %1%", "Warming AI · %1%").arg(pct)
+                            return I18n.t("Підготовка · %1%", "Preparing · %1%").arg(pct)
                         case "stt_download":
                             return I18n.t("Голос %1% · %2%", "Voice %1% · %2%").arg(backendVM.sttDownloadProgress).arg(pct)
                         case "stt_init":

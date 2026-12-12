@@ -239,7 +239,7 @@ ApplicationWindow {
         property string avatarGender: "Male"
         property string avatarPreset: "realistic"
         property real avatarVolume: 0.85
-        property bool avatarMuted: true
+        property bool avatarMuted: false
         property bool hatVisible: false
         property bool glassesVisible: false
         property bool tieVisible: false

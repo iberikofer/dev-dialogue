@@ -162,6 +162,7 @@ int main(int argc, char *argv[]) {
   auto studyPlanVM = std::make_unique<viewmodels::StudyPlanViewModel>(
       studyPlanService, achievementService);
   studyPlanVM->setLocalStore(localStore);
+  studyPlanVM->setApiClient(apiClient);
   auto dailyVM = std::make_unique<viewmodels::DailyQuestionViewModel>(
       trainingService, localStore, achievementService, apiClient);
   auto achievementsVM = std::make_unique<viewmodels::AchievementsViewModel>(

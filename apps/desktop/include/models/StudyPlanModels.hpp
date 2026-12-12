@@ -34,6 +34,16 @@ struct PlanQuestionItem {
     QString question;
     QString answer;
     bool isGap{true};
+    bool pinnedToPrompt{false};
+};
+
+struct StudyPlanSession {
+    QString id;
+    QString name;
+    int cardCount{5};
+    int progressWeight{20};
+    bool completed{false};
+    QStringList cardIds;
 };
 
 struct StudyPlanBlock {
@@ -51,6 +61,9 @@ struct StudyPlanBlock {
     QVector<PlanQuestionItem> knownQuestions;
     QVector<PlanQuestionItem> gapQuestions;
     QVector<StudyPlanItem> topics;
+    QVector<StudyPlanSession> sessions;
+    QString notes;
+    bool interviewCompleted{false};
     QString createdAtIso;
     QString updatedAtIso;
 };

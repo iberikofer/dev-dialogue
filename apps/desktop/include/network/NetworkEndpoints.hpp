@@ -20,6 +20,7 @@ inline const QString Profile = "/api/profile";
 inline const QString ProfileAnalyze = "/api/profile/analyze";
 inline const QString ProfileAdaptiveMode = "/api/profile/adaptive-mode";
 inline const QString PreparationAnalyze = "/api/preparation/analyze";
+inline const QString StudyPlanChat = "/api/study-plan/chat";
 inline const QString TrainingGenerate = "/api/training/generate";
 inline const QString TrainingCaseFromQuestion = "/api/training/case-from-question";
 inline const QString QuizEvaluate = "/api/quiz/evaluate";

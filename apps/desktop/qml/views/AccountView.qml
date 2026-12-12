@@ -1206,7 +1206,10 @@ AppPage {
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
-                    anchors.margins: 12
+                    anchors.leftMargin: 14
+                    anchors.rightMargin: 16
+                    anchors.topMargin: 11
+                    anchors.bottomMargin: 11
                     spacing: 8
 
                     RowLayout {
@@ -1247,7 +1250,7 @@ AppPage {
                             text: backendVM.modelState === "ready"
                                 ? I18n.t("Активна", "Active")
                                 : (backendVM.modelState === "loading"
-                                    ? I18n.t("Прогрів...", "Loading...")
+                                    ? I18n.t("Підготовка…", "Preparing…")
                                     : I18n.t("Обрана", "Selected"))
                             fontSize: Typography.tiny
                         }
@@ -1280,6 +1283,8 @@ AppPage {
                             text: I18n.t("Видалити", "Delete")
                             fontSize: Typography.xs
                             implicitHeight: 30
+                            leftPadding: 10
+                            rightPadding: 10
                             enabled: !backendVM.isDownloadingModel && !backendVM.isDeletingModel
                             onClicked: modelCard.confirmDelete = !modelCard.confirmDelete
                         }
@@ -1619,7 +1624,10 @@ AppPage {
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
-                    anchors.margins: 12
+                    anchors.leftMargin: 14
+                    anchors.rightMargin: 16
+                    anchors.topMargin: 11
+                    anchors.bottomMargin: 11
                     spacing: 8
                     Icon { name: "mic"; size: 15; color: settingsVM.micMode === "hold" ? Theme.blue400 : Theme.zinc400 }
                     AppText {
@@ -1664,7 +1672,10 @@ AppPage {
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
-                    anchors.margins: 12
+                    anchors.leftMargin: 14
+                    anchors.rightMargin: 16
+                    anchors.topMargin: 11
+                    anchors.bottomMargin: 11
                     spacing: 8
                     Icon { name: "mic"; size: 15; color: settingsVM.micMode === "toggle" ? Theme.emerald400 : Theme.zinc400 }
                     AppText {

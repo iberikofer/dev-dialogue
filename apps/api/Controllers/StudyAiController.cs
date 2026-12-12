@@ -39,6 +39,23 @@ public class StudyAiController : ControllerBase
         string Language
     );
 
+    public sealed record StudyPlanChatQuestionRefDto(string Id, string Tag, string Question);
+
+    public sealed record StudyPlanChatMessageDto(string Role, string Text);
+
+    public sealed record StudyPlanChatRequestDto(
+        string PlanTitle,
+        string Direction,
+        string Level,
+        string Language,
+        string Summary,
+        List<StudyPlanChatQuestionRefDto>? GapQuestions,
+        List<StudyPlanChatQuestionRefDto>? KnownQuestions,
+        List<string>? SessionNames,
+        List<StudyPlanChatMessageDto>? History,
+        string UserMessage
+    );
+
     private readonly AiRuntimeModeState _aiMode;
     private readonly IConfiguration _config;
     private readonly ILogger<StudyAiController> _logger;
@@ -103,7 +120,8 @@ public class StudyAiController : ControllerBase
             options = new
             {
                 temperature = 0.25,
-                num_predict = maxTokens
+                num_predict = maxTokens,
+                num_ctx = 4096
             }
         };
 
@@ -421,6 +439,109 @@ public class StudyAiController : ControllerBase
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Case transformation failed.");
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = ex.Message });
+        }
+    }
+
+    [HttpPost("/api/study-plan/chat")]
+    public async Task<IActionResult> ChatWithStudyPlan(
+        [FromBody] StudyPlanChatRequestDto request,
+        CancellationToken cancellationToken)
+    {
+        var userMsg = (request?.UserMessage ?? string.Empty).Trim();
+        if (string.IsNullOrWhiteSpace(userMsg))
+        {
+            return BadRequest(new { error = "UserMessage is required." });
+        }
+
+        var isUk = !string.Equals(request?.Language?.Trim(), "en", StringComparison.OrdinalIgnoreCase);
+        var (_, model) = ResolveOllama();
+
+        var gapsList = request?.GapQuestions is { Count: > 0 }
+            ? string.Join("\n", request.GapQuestions.Select(q => $"- id={q.Id} | [{q.Tag}] {q.Question}"))
+            : "(none)";
+        var knownList = request?.KnownQuestions is { Count: > 0 }
+            ? string.Join("\n", request.KnownQuestions.Select(q => $"- id={q.Id} | [{q.Tag}] {q.Question}"))
+            : "(none)";
+        var sessionsList = request?.SessionNames is { Count: > 0 }
+            ? string.Join(", ", request.SessionNames)
+            : "(none)";
+        var historyText = request?.History is { Count: > 0 }
+            ? string.Join("\n", request.History.TakeLast(6).Select(h => $"{h.Role}: {h.Text}"))
+            : "(none)";
+
+        var systemPrompt = isUk
+            ? "Ти — технічний ментор по навчальному плану у Dev Dialogue. Відповідай лаконічно українською (2-4 речення, без емодзі).\n" +
+              "Якщо користувач просить змінити навчальний план (додати питання у прогалини, перенести питання у «Маю знати», видалити питання, оновити опис плану чи додати сесію флеш-карток), поверни відповідні команди у масиві \"actions\". Якщо це просто порада чи запитання — поверни \"actions\": [].\n" +
+              "Поверни ТІЛЬКИ валідний JSON формату:\n" +
+              "{\n" +
+              "  \"reply\": \"коротка відповідь ментора\",\n" +
+              "  \"actions\": [\n" +
+              "    {\"type\": \"add_gap_question\", \"tag\": \"Тема\", \"question\": \"Питання?\", \"answer\": \"Стисла точна відповідь\"},\n" +
+              "    {\"type\": \"mark_known\", \"targetId\": \"id питання з GapQuestions\"},\n" +
+              "    {\"type\": \"remove_question\", \"targetId\": \"id питання\"},\n" +
+              "    {\"type\": \"update_summary\", \"summary\": \"Новий короткий абзац опису плану\"},\n" +
+              "    {\"type\": \"add_session\", \"sessionName\": \"Назва сесії\", \"cards\": 5}\n" +
+              "  ]\n" +
+              "}\n" +
+              "Включай у actions ТІЛЬКИ реально запитані зміни."
+            : "You are a technical study-plan mentor in Dev Dialogue. Reply concisely in English (2-4 sentences, no emojis).\n" +
+              "If the user asks to edit their study plan (add a gap question, mark a gap as known, remove a question, update summary, or add a flashcard session), include the matching items in \"actions\". Otherwise return \"actions\": [].\n" +
+              "Return ONLY valid JSON with \"reply\" and \"actions\".";
+
+        var userPrompt =
+            $"Plan: {request?.PlanTitle} ({request?.Direction} · {request?.Level})\n" +
+            $"Summary: {request?.Summary}\n" +
+            $"Sessions: {sessionsList}\n" +
+            $"GapQuestions:\n{gapsList}\n" +
+            $"KnownQuestions:\n{knownList}\n" +
+            $"RecentChat:\n{historyText}\n\n" +
+            $"User request: {userMsg}";
+
+        try
+        {
+            var root = await CallOllamaJsonAsync(systemPrompt, userPrompt, 700, cancellationToken);
+            if (!root.HasValue)
+            {
+                return StatusCode(StatusCodes.Status502BadGateway, new { error = "Empty study plan chat response." });
+            }
+
+            var reply = GetStr(root.Value, "reply");
+            var actions = new List<object>();
+            if (root.Value.TryGetProperty("actions", out var arr) && arr.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in arr.EnumerateArray())
+                {
+                    if (item.ValueKind != JsonValueKind.Object) continue;
+                    var type = GetStr(item, "type").ToLowerInvariant();
+                    if (string.IsNullOrWhiteSpace(type)) continue;
+                    actions.Add(new
+                    {
+                        type,
+                        tag = GetStr(item, "tag"),
+                        question = GetStr(item, "question"),
+                        answer = GetStr(item, "answer"),
+                        targetId = GetStr(item, "targetId"),
+                        summary = GetStr(item, "summary"),
+                        sessionName = GetStr(item, "sessionName"),
+                        cards = item.TryGetProperty("cards", out var cProp) && cProp.ValueKind == JsonValueKind.Number
+                            ? Math.Clamp(cProp.GetInt32(), 3, 15) : 5
+                    });
+                }
+            }
+
+            return Ok(new
+            {
+                model,
+                reply = string.IsNullOrWhiteSpace(reply)
+                    ? (isUk ? "План оновлено відповідно до вашого запиту." : "Study plan updated.")
+                    : reply,
+                actions
+            });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Study plan chat failed.");
             return StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = ex.Message });
         }
     }

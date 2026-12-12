@@ -572,16 +572,23 @@ void PreparationViewModel::onAnalysisCompleted(const models::PreparationPlanResu
         }
     }
 
-    // Build rich interactive paragraph with inline [[id|Label]] references
+    // Build rich interactive paragraph with unique inline [[id|Label]] references
     QString rawPara = result.summary;
     if (!gapQs.isEmpty()) {
         QStringList gapLinks;
-        for (int i = 0; i < std::min<int>(3, static_cast<int>(gapQs.size())); ++i) {
-            gapLinks.append(QStringLiteral("[[%1|%2]]").arg(gapQs.at(i).id, gapQs.at(i).tag));
+        QSet<QString> seenTags;
+        for (const auto& gq : gapQs) {
+            const QString normTag = gq.tag.trimmed().toLower();
+            if (seenTags.contains(normTag)) continue;
+            seenTags.insert(normTag);
+            gapLinks.append(QStringLiteral("[[%1|%2]]").arg(gq.id, gq.tag));
+            if (gapLinks.size() >= 3) break;
         }
-        rawPara += (isUk ? QStringLiteral(" Рекомендуємо першочергово підтягнути: ")
-                         : QStringLiteral(" Focus first on: "))
-                   + gapLinks.join(QStringLiteral(", ")) + QStringLiteral(".");
+        if (!gapLinks.isEmpty()) {
+            rawPara += (isUk ? QStringLiteral(" Рекомендуємо першочергово підтягнути: ")
+                             : QStringLiteral(" Focus first on: "))
+                       + gapLinks.join(QStringLiteral(", ")) + QStringLiteral(".");
+        }
     }
     if (!knownQs.isEmpty()) {
         rawPara += (isUk ? QStringLiteral(" Також перевірте впевненість у знайомих темах: ")
@@ -607,33 +614,67 @@ void PreparationViewModel::finalizeAndPersistStudyPlan(
     const QVector<models::FlashcardItem>& generatedCards) {
     const bool isUk = m_language.trimmed().toLower() != QStringLiteral("en");
 
-    // Supplement with bank questions if AI returned very few
-    QVector<models::PlanQuestionItem> finalKnown = knownQs;
-    QVector<models::PlanQuestionItem> finalGap = gapQs;
-    if (finalKnown.isEmpty() || finalGap.isEmpty()) {
+    // Supplement with bank questions without duplicating questions between gap and known lists
+    QSet<QString> seenQuestionKeys;
+    QVector<models::PlanQuestionItem> finalGap;
+    for (auto q : gapQs) {
+        const QString key = q.question.trimmed().toLower();
+        if (key.isEmpty() || seenQuestionKeys.contains(key)) continue;
+        seenQuestionKeys.insert(key);
+        q.isGap = true;
+        finalGap.append(q);
+    }
+    QVector<models::PlanQuestionItem> finalKnown;
+    for (auto q : knownQs) {
+        const QString key = q.question.trimmed().toLower();
+        if (key.isEmpty() || seenQuestionKeys.contains(key)) continue;
+        seenQuestionKeys.insert(key);
+        q.isGap = false;
+        finalKnown.append(q);
+    }
+
+    if (finalKnown.size() < 3 || finalGap.size() < 4) {
         const auto bank = services::training_bank::allFlashcards();
         for (const auto& card : bank) {
             if (card.direction != m_direction) continue;
+            const QString qText = isUk ? card.questionUk : card.questionEn;
+            const QString key = qText.trimmed().toLower();
+            if (key.isEmpty() || seenQuestionKeys.contains(key)) continue;
+
             if (finalGap.size() < 4) {
+                seenQuestionKeys.insert(key);
                 finalGap.append({
                     QStringLiteral("gap-") + QString::number(finalGap.size() + 1),
                     card.topicId,
                     isUk ? card.topicTitleUk : card.topicTitleEn,
-                    isUk ? card.questionUk : card.questionEn,
+                    qText,
                     isUk ? card.answerUk : card.answerEn,
-                    true
+                    true,
+                    finalGap.size() < 2
                 });
             } else if (finalKnown.size() < 3) {
+                seenQuestionKeys.insert(key);
                 finalKnown.append({
                     QStringLiteral("known-") + QString::number(finalKnown.size() + 1),
                     card.topicId,
                     isUk ? card.topicTitleUk : card.topicTitleEn,
-                    isUk ? card.questionUk : card.questionEn,
+                    qText,
                     isUk ? card.answerUk : card.answerEn,
+                    false,
                     false
                 });
             }
             if (finalGap.size() >= 4 && finalKnown.size() >= 3) break;
+        }
+    }
+    // Pin first 2 gaps to interview prompt by default if none pinned yet
+    bool anyPinned = false;
+    for (const auto& g : finalGap) {
+        if (g.pinnedToPrompt) { anyPinned = true; break; }
+    }
+    if (!anyPinned) {
+        for (int i = 0; i < std::min<int>(2, static_cast<int>(finalGap.size())); ++i) {
+            finalGap[i].pinnedToPrompt = true;
         }
     }
 
@@ -703,6 +744,25 @@ void PreparationViewModel::finalizeAndPersistStudyPlan(
         block.flashcardIds = savedCardIds;
         block.knownQuestions = finalKnown;
         block.gapQuestions = finalGap;
+        // Build 3 structured AI flashcard sessions (+20% each; +40% interview = 100%)
+        const int totalCards = std::max(3, static_cast<int>(savedCardIds.size()));
+        const int perSession = std::max(2, (totalCards + 2) / 3);
+        const QStringList sessionNames = isUk
+            ? QStringList{QStringLiteral("Сесія 1 · Прогалини"), QStringLiteral("Сесія 2 · Практичні кейси"), QStringLiteral("Сесія 3 · Закріплення")}
+            : QStringList{QStringLiteral("Session 1 · Gaps"), QStringLiteral("Session 2 · Practice cases"), QStringLiteral("Session 3 · Consolidation")};
+        for (int sIdx = 0; sIdx < 3; ++sIdx) {
+            models::StudyPlanSession sess;
+            sess.id = QStringLiteral("sess-%1-%2").arg(planId).arg(sIdx + 1);
+            sess.name = sessionNames.at(sIdx);
+            sess.progressWeight = 20;
+            sess.completed = false;
+            const int start = sIdx * perSession;
+            for (int cIdx = start; cIdx < std::min<int>(start + perSession, static_cast<int>(savedCardIds.size())); ++cIdx) {
+                sess.cardIds.append(savedCardIds.at(cIdx));
+            }
+            sess.cardCount = std::max(3, static_cast<int>(sess.cardIds.isEmpty() ? savedCardIds.size() : sess.cardIds.size()));
+            block.sessions.append(sess);
+        }
         block.createdAtIso = nowIso;
         block.updatedAtIso = nowIso;
 

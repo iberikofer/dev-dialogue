@@ -4,626 +4,1169 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import DevDialogue.App
 
-// Redesigned Training screen (minimalist within Dev Dialogue Theme):
-// - Tab 1 ("Start"): track, level, question kind (Any / Base / Cases / AI Case from Base),
-//   custom folder include/exclude filter, session card count.
-// - Tab 2 ("Vault"): animated volumetric 3D boxes for system statuses (Known, Review, Unseen, AI)
-//   and user custom folders; hovering opens the 3D lid, fans cards out, and reveals description.
-// - Active Session: 3D-flippable flashcard with immediately visible inline note & quick folder tags.
-// - AI Generator Modal: create up to 20 custom flashcards persisted across app updates.
 AppPage {
     id: page
 
     active: StackLayout.isCurrentItem
-    scrollable: !trainingVM.sessionActive
-    title: I18n.t("Тренування", "Practice")
-    subtitle: trainingVM.sessionActive
-        ? (trainingVM.sessionCompleted
-            ? I18n.t("Підсумок сесії та повторення складних карток.", "Session summary and review of difficult cards.")
-            : I18n.t("Перевертайте картку, ведіть нотатку прямо на ній і позначайте свій прогрес.",
-                     "Flip the card, edit your note right on it, and mark your recall."))
-        : I18n.t("Усього %1 карток · %2 вивчено · %3 не знаю · %4 нових",
-                 "%1 total cards · %2 known · %3 review · %4 new")
-            .arg(trainingVM.totalBankCount)
-            .arg(trainingVM.knownBankCount)
-            .arg(trainingVM.reviewBankCount)
-            .arg(trainingVM.unseenBankCount)
-    badgeText: ""
+    scrollable: true
+    title: I18n.t("Тренування", "Training")
+    subtitle: I18n.t(
+        "Усього %1 карток · %2 вивчено · %3 не знаю · %4 нових",
+        "%1 cards total · %2 known · %3 review · %4 new"
+    ).arg(trainingVM.totalBankCount)
+     .arg(trainingVM.knownBankCount)
+     .arg(trainingVM.reviewBankCount)
+     .arg(trainingVM.unseenBankCount)
 
-    property string activeTab: "start" // "start" | "vault"
-    property string openedBoxId: ""
-    property string openedBoxName: ""
-    property string openedBoxDesc: ""
-    property bool openedBoxIsCustom: false
-    property string vaultSearchText: ""
-    property int vaultRefreshRev: 0
+    readonly property bool aiReady: !backendVM.localModelRequired || backendVM.modelLoadedInContext
+    readonly property string aiNotReadyText: backendVM.readinessStage === "llm_missing"
+        ? I18n.t("Спочатку завантажте модель у Профілі", "Download a model in Profile first")
+        : I18n.t("Зачекайте, модель готується…", "Please wait, model is preparing…")
 
-    // Modals
+    // Active sub-tab: "start" | "vault" | "catalog"
+    property string activeTab: "start"
+    property string openBoxId: ""
+    property string openBoxName: ""
+    property string openBoxDesc: ""
+    property string vaultSearch: ""
+    property var openBoxCards: []
+
+    // Catalog ("Усі картки") filters
+    property string catDirection: "all"
+    property string catLevel: "all"
+    property string catStatus: "all"
+    property string catSearch: ""
+    property var catalogCards: []
+
+    // Modals (all solid opaque)
     property bool aiModalOpen: false
     property bool folderModalOpen: false
+    property bool boxPickerOpen: false
+    property string boxPickerCardId: ""
+    property string boxPickerCardTitle: ""
+    property string noteEditCardId: ""
+    property string noteEditText: ""
+    property bool noteModalOpen: false
 
-    // AI modal form state
-    property string aiTrack: "backend"
-    property string aiLevel: "middle"
-    property string aiKind: "any"
-    property int aiCount: 5
-    property string aiTargetFolderId: ""
-    property var aiSelectedMap: ({})
+    // AI generation modal fields
+    property string genDirection: "backend"
+    property string genLevel: "middle"
+    property string genTopic: ""
+    property string genKind: "any"
+    property int genCount: 5
+    property var genSelectedIndices: ({})
+    property string genTargetFolderId: ""
 
-    // Folder modal form state
-    property string newFolderColor: "#06b6d4"
+    // New folder modal fields
+    property string newFolderName: ""
+    property string newFolderColor: "#3b82f6"
+    property string newFolderDesc: ""
+
+    function statusAccent(status) {
+        if (status === "known") return "#10b981"
+        if (status === "review") return "#ef4444"
+        return "#3b82f6"
+    }
+
+    function refreshOpenBox() {
+        if (openBoxId !== "") {
+            openBoxCards = trainingVM.cardsForBox(openBoxId)
+        }
+    }
+
+    function refreshCatalog() {
+        catalogCards = trainingVM.allCatalogCards(catDirection, catLevel, catStatus, catSearch)
+    }
+
+    function openBox(boxId, boxName, boxDesc) {
+        openBoxId = boxId
+        openBoxName = boxName
+        openBoxDesc = boxDesc
+        vaultSearch = ""
+        openBoxCards = trainingVM.cardsForBox(boxId)
+    }
+
+    function openBoxPicker(cardId, questionText) {
+        boxPickerCardId = cardId
+        boxPickerCardTitle = questionText
+        boxPickerOpen = true
+    }
+
+    function openNoteEditor(cardId, existingNote) {
+        noteEditCardId = cardId
+        noteEditText = existingNote || ""
+        noteModalOpen = true
+    }
+
+    Component.onCompleted: refreshCatalog()
 
     Connections {
         target: trainingVM
         function onVaultChanged() {
-            page.vaultRefreshRev++
+            page.refreshOpenBox()
+            page.refreshCatalog()
         }
         function onGenerationChanged() {
-            const list = trainingVM.generatedDraftCards
-            let map = {}
-            for (let i = 0; i < list.length; ++i) {
-                map[i] = true
-            }
-            page.aiSelectedMap = map
+            const drafts = trainingVM.generatedDraftCards
+            const map = {}
+            for (let i = 0; i < drafts.length; ++i) map[i] = true
+            page.genSelectedIndices = map
         }
     }
 
-    readonly property var trackOptions: [
-        { id: "all",      label: I18n.t("Усі", "All") },
-        { id: "frontend", label: "Frontend" },
-        { id: "backend",  label: "Backend" },
-        { id: "devops",   label: "DevOps" },
-        { id: "qa",       label: "QA" },
-        { id: "pm",       label: "PM" }
-    ]
+    // =========================================================================
+    // REUSABLE 3D DECK BOX COMPONENT (True 3D Perspective + Hinged Back Lid)
+    // Zero overlap: closed cards stay inside; open lid rotates behind cards.
+    // =========================================================================
+    component DeckBox3D: Item {
+        id: boxRoot
+        property string boxId: ""
+        property string boxName: ""
+        property string boxDesc: ""
+        property int cardCount: 0
+        property color accentColor: "#3b82f6"
+        property bool canDelete: false
+        signal boxClicked()
+        signal deleteClicked()
 
-    readonly property var levelOptions: [
-        { id: "all",    label: I18n.t("Усі", "All") },
-        { id: "junior", label: "Junior" },
-        { id: "middle", label: "Middle" },
-        { id: "senior", label: "Senior" }
-    ]
+        implicitHeight: 222
 
-    readonly property var kindOptions: [
-        { id: "any",       label: I18n.t("Будь-який", "Any") },
-        { id: "classic",   label: I18n.t("Питання з бази", "Base questions") },
-        { id: "cases",     label: I18n.t("Практичні кейси", "Practical cases") },
-        { id: "transform", label: I18n.t("Кейс із бази (ШІ)", "AI case from base") }
-    ]
+        property bool hovered: boxMouse.containsMouse
+        property real lidOpen: hovered ? 1.0 : 0.0
+        Behavior on lidOpen { NumberAnimation { duration: 420; easing.type: Easing.OutCubic } }
 
-    readonly property var countOptions: [
-        { val: 5,  label: "5" },
-        { val: 10, label: "10" },
-        { val: 15, label: "15" },
-        { val: 20, label: "20" },
-        { val: 0,  label: I18n.t("Усі", "All") }
-    ]
+        Rectangle {
+            id: boxCard
+            anchors.fill: parent
+            radius: Theme.radiusMd
+            color: boxRoot.hovered ? "#151a27" : "#111520"
+            border.width: 1
+            border.color: boxRoot.hovered ? Theme.alpha(boxRoot.accentColor, 0.58) : Theme.borderGlass
+            Behavior on color { ColorAnimation { duration: 180 } }
+            Behavior on border.color { ColorAnimation { duration: 200 } }
 
-    readonly property var folderColors: [
-        { hex: "#06b6d4", label: I18n.t("Бірюзовий", "Cyan") },
-        { hex: "#8b5cf6", label: I18n.t("Фіолетовий", "Violet") },
-        { hex: "#10b981", label: I18n.t("Смарагдовий", "Emerald") },
-        { hex: "#f59e0b", label: I18n.t("Бурштиновий", "Amber") },
-        { hex: "#3b82f6", label: I18n.t("Синій", "Blue") }
-    ]
+            // True 3D Perspective Canvas Stage with generous headroom
+            Canvas {
+                id: boxCanvas
+                anchors.top: parent.top
+                anchors.left: parent.left
+                anchors.right: parent.right
+                height: 140
+                property real anim: boxRoot.lidOpen
+                onAnimChanged: requestPaint()
+                onWidthChanged: requestPaint()
+                Component.onCompleted: requestPaint()
 
+                onPaint: {
+                    const ctx = getContext("2d")
+                    ctx.clearRect(0, 0, width, height)
+
+                    const t = anim
+                    const ac = boxRoot.accentColor.toString()
+
+                    // 3D Camera & Perspective Projection Helpers
+                    const cx = width * 0.5
+                    const cy = 94 - t * 4
+                    const fov = 340
+                    const yaw = -0.34 + t * 0.16    // subtle turn on hover
+                    const pitch = 0.28 - t * 0.05   // studio 3/4 view
+                    const cosY = Math.cos(yaw), sinY = Math.sin(yaw)
+                    const cosP = Math.cos(pitch), sinP = Math.sin(pitch)
+
+                    function project(x, y, z) {
+                        // Rotate Y (yaw)
+                        const rx = x * cosY - z * sinY
+                        const rz1 = x * sinY + z * cosY
+                        // Rotate X (pitch)
+                        const ry = y * cosP - rz1 * sinP
+                        const rz = y * sinP + rz1 * cosP
+                        const scale = fov / (fov + rz + 120)
+                        return { x: cx + rx * scale, y: cy + ry * scale, z: rz, s: scale }
+                    }
+
+                    function drawQuad(pts, fill, stroke, lineW) {
+                        ctx.beginPath()
+                        ctx.moveTo(pts[0].x, pts[0].y)
+                        for (let i = 1; i < pts.length; ++i) ctx.lineTo(pts[i].x, pts[i].y)
+                        ctx.closePath()
+                        if (fill) { ctx.fillStyle = fill; ctx.fill() }
+                        if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lineW || 1; ctx.stroke() }
+                    }
+
+                    // Box half-dimensions (3D units)
+                    const hx = 44, hy = 24, hz = 22
+
+                    // 1. Soft studio ground shadow
+                    ctx.save()
+                    ctx.fillStyle = "rgba(0, 0, 0, 0.44)"
+                    ctx.beginPath()
+                    ctx.ellipse(cx - 56, cy + 23, 112, 18, 0, 0, Math.PI * 2)
+                    ctx.fill()
+                    ctx.restore()
+
+                    // Compute 8 corners of the collector box body
+                    // y: -hy is TOP rim, +hy is BOTTOM base; z: -hz is BACK, +hz is FRONT
+                    const bTL = project(-hx, -hy, -hz)
+                    const bTR = project( hx, -hy, -hz)
+                    const bBL = project(-hx,  hy, -hz)
+                    const bBR = project( hx,  hy, -hz)
+                    const fTL = project(-hx, -hy,  hz)
+                    const fTR = project( hx, -hy,  hz)
+                    const fBL = project(-hx,  hy,  hz)
+                    const fBR = project( hx,  hy,  hz)
+
+                    // Hinged lid vertices: rotates BACKWARD around back-top hinge (y = -hy, z = -hz)
+                    // Closed angle = 0 (lid lies flat from z=-hz to z=+hz at y=-hy)
+                    // Open angle = 112 deg backward (lid swings UP and BACK behind the cards!)
+                    const lidAngle = t * 1.92
+                    const lidDepth = hz * 2
+                    const lidThick = 5
+                    function lidPt(x, localY, localZ) {
+                        // Pivot at (x, -hy, -hz); localZ runs 0 (hinge) -> lidDepth (front edge)
+                        // Rotate backward: y' = -localZ * sin(a) + localY * cos(a)
+                        //                  z' =  localZ * cos(a) + localY * sin(a)
+                        const ca = Math.cos(lidAngle), sa = Math.sin(lidAngle)
+                        const wy = -hy - localZ * sa + localY * ca
+                        const wz = -hz + localZ * ca + localY * sa
+                        return project(x, wy, wz)
+                    }
+
+                    const lidBackL = lidPt(-hx, -lidThick, 0)
+                    const lidBackR = lidPt( hx, -lidThick, 0)
+                    const lidFrontL = lidPt(-hx, -lidThick, lidDepth)
+                    const lidFrontR = lidPt( hx, -lidThick, lidDepth)
+                    const lidUnderBackL = lidPt(-hx, 0, 0)
+                    const lidUnderBackR = lidPt( hx, 0, 0)
+                    const lidUnderFrontL = lidPt(-hx, 0, lidDepth)
+                    const lidUnderFrontR = lidPt( hx, 0, lidDepth)
+
+                    // 2. If lid is opening (t > 0.08), draw lid BEHIND the cavity & cards (true z-order!)
+                    if (t > 0.08) {
+                        // Outer top of lid (tilted back)
+                        drawQuad([lidBackL, lidBackR, lidFrontR, lidFrontL], "#1b2232", "rgba(255,255,255,0.14)", 1)
+                        // Inner underside of lid (facing user as it opens)
+                        const lidInnerGrad = ctx.createLinearGradient(lidUnderBackL.x, lidUnderFrontL.y, lidUnderFrontR.x, lidUnderBackR.y)
+                        lidInnerGrad.addColorStop(0, "#242d42")
+                        lidInnerGrad.addColorStop(1, "#141926")
+                        drawQuad([lidUnderBackL, lidUnderBackR, lidUnderFrontR, lidUnderFrontL], lidInnerGrad, "rgba(255,255,255,0.18)", 1)
+                        // Accent edge along front lip of lid
+                        ctx.strokeStyle = ac
+                        ctx.lineWidth = 2
+                        ctx.beginPath()
+                        ctx.moveTo(lidUnderFrontL.x, lidUnderFrontL.y)
+                        ctx.lineTo(lidUnderFrontR.x, lidUnderFrontR.y)
+                        ctx.stroke()
+                    }
+
+                    // 3. Recessed interior cavity (back wall + cavity opening)
+                    drawQuad([bTL, bTR, fTR, fTL], "#090c12", "rgba(255,255,255,0.06)", 1)
+                    drawQuad([bTL, bTR, bBR, bBL], "#0d111a", null, 0)
+
+                    // 4. 5 Fanned 3D Cards emerging strictly FROM INSIDE the cavity (invisible when closed!)
+                    if (t > 0.04) {
+                        const fanEase = Math.min(1.0, (t - 0.04) / 0.96)
+                        const fanCount = 5
+                        for (let i = 0; i < fanCount; ++i) {
+                            const rel = (i - 2) / 2.0 // -1 .. +1
+                            const cardLift = fanEase * (30 - Math.abs(rel) * 5)
+                            const cardX = rel * (18 * fanEase)
+                            const cardZ = -4 + Math.abs(rel) * 3
+                            const rot = rel * 0.22 * fanEase
+                            const cPos = project(cardX, -hy + 4 - cardLift, cardZ)
+
+                            ctx.save()
+                            ctx.globalAlpha = Math.min(1.0, fanEase * 1.45)
+                            ctx.translate(cPos.x, cPos.y)
+                            ctx.rotate(rot)
+                            const cw = 34 * cPos.s
+                            const ch = 44 * cPos.s
+                            const cGrad = ctx.createLinearGradient(-cw / 2, -ch / 2, cw / 2, ch / 2)
+                            cGrad.addColorStop(0, i === 2 ? "#242c40" : "#1a2030")
+                            cGrad.addColorStop(1, "#121622")
+                            ctx.fillStyle = cGrad
+                            ctx.strokeStyle = i === 2 ? ac : "rgba(255,255,255,0.22)"
+                            ctx.lineWidth = i === 2 ? 1.4 : 1.0
+                            ctx.beginPath()
+                            ctx.roundedRect(-cw / 2, -ch / 2, cw, ch, 4, 4)
+                            ctx.fill()
+                            ctx.stroke()
+
+                            // Card micro-details (accent strip + clean text bars)
+                            ctx.fillStyle = ac
+                            ctx.fillRect(-cw / 2 + 5, -ch / 2 + 6, cw * 0.42, 2.2)
+                            ctx.fillStyle = "rgba(255,255,255,0.26)"
+                            ctx.fillRect(-cw / 2 + 5, -ch / 2 + 13, cw - 10, 2)
+                            ctx.fillRect(-cw / 2 + 5, -ch / 2 + 19, cw - 14, 2)
+                            ctx.restore()
+                        }
+                    }
+
+                    // 5. Box 3D Side Face (Right side visible due to negative yaw)
+                    const sideGrad = ctx.createLinearGradient(fTR.x, fTR.y, bBR.x, bBR.y)
+                    sideGrad.addColorStop(0, "#151a28")
+                    sideGrad.addColorStop(1, "#0d111a")
+                    drawQuad([fTR, bTR, bBR, fBR], sideGrad, "rgba(255,255,255,0.09)", 1)
+
+                    // 6. Box 3D Front Matte Graphite Face (occludes lower part of rising cards!)
+                    const frontGrad = ctx.createLinearGradient(fTL.x, fTL.y, fBR.x, fBR.y)
+                    frontGrad.addColorStop(0, "#232b3e")
+                    frontGrad.addColorStop(0.55, "#171d2c")
+                    frontGrad.addColorStop(1, "#111520")
+                    drawQuad([fTL, fTR, fBR, fBL], frontGrad, "rgba(255,255,255,0.14)", 1)
+
+                    // Metallic accent trim strip along front top rim
+                    const rimBL = project(-hx, -hy + 4.5, hz)
+                    const rimBR = project( hx, -hy + 4.5, hz)
+                    drawQuad([fTL, fTR, rimBR, rimBL], ac, null, 0)
+
+                    // Subtle recessed front clasp notch
+                    const notchTL = project(-10, -hy + 9, hz)
+                    const notchTR = project( 10, -hy + 9, hz)
+                    const notchBR = project( 10, -hy + 14, hz)
+                    const notchBL = project(-10, -hy + 14, hz)
+                    drawQuad([notchTL, notchTR, notchBR, notchBL], "rgba(0,0,0,0.34)", "rgba(255,255,255,0.08)", 1)
+
+                    // 7. When lid is closed (t <= 0.08), draw sealed glossy lid cleanly ON TOP
+                    if (t <= 0.08) {
+                        const lidTopGrad = ctx.createLinearGradient(lidBackL.x, lidBackL.y, lidFrontR.x, lidFrontR.y)
+                        lidTopGrad.addColorStop(0, "#2b344b")
+                        lidTopGrad.addColorStop(1, "#1a2132")
+                        drawQuad([lidBackL, lidBackR, lidFrontR, lidFrontL], lidTopGrad, "rgba(255,255,255,0.18)", 1)
+                        // Lid front bevel lip
+                        drawQuad([lidFrontL, lidFrontR, lidUnderFrontR, lidUnderFrontL], "#1c2334", "rgba(255,255,255,0.14)", 1)
+                        // Lid right bevel lip
+                        drawQuad([lidFrontR, lidBackR, lidUnderBackR, lidUnderFrontR], "#131825", "rgba(255,255,255,0.08)", 1)
+                    }
+                }
+            }
+
+            ColumnLayout {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                anchors.leftMargin: 14
+                anchors.rightMargin: 14
+                anchors.bottomMargin: 13
+                spacing: 4
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    Rectangle {
+                        width: 7; height: 7; radius: 4
+                        color: boxRoot.accentColor
+                    }
+                    AppText {
+                        Layout.fillWidth: true
+                        text: boxRoot.boxName
+                        font.pixelSize: Typography.sm
+                        font.weight: Typography.semibold
+                        elide: Text.ElideRight
+                    }
+                    MonoText {
+                        text: boxRoot.cardCount
+                        color: Theme.zinc300
+                        font.pixelSize: Typography.xs
+                        font.weight: Typography.bold
+                    }
+                }
+
+                AppText {
+                    Layout.fillWidth: true
+                    text: boxRoot.boxDesc
+                    color: Theme.zinc400
+                    font.pixelSize: Typography.micro
+                    maximumLineCount: 2
+                    elide: Text.ElideRight
+                    wrapMode: Text.WordWrap
+                    opacity: boxRoot.hovered ? 1.0 : 0.72
+                    Behavior on opacity { NumberAnimation { duration: 180 } }
+                }
+            }
+
+            MouseArea {
+                id: boxMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: boxRoot.boxClicked()
+            }
+
+            // Delete button for custom boxes
+            AbstractButton {
+                visible: boxRoot.canDelete && boxRoot.hovered
+                anchors.top: parent.top
+                anchors.right: parent.right
+                anchors.margins: 8
+                width: 26; height: 26
+                z: 4
+                onClicked: boxRoot.deleteClicked()
+                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                background: Rectangle {
+                    radius: 6
+                    color: parent.hovered ? Theme.alpha(Theme.red500, 0.22) : Theme.alpha(Theme.zinc900, 0.85)
+                    border.width: 1
+                    border.color: Theme.borderGlass
+                }
+                contentItem: Icon {
+                    anchors.centerIn: parent
+                    name: "trash-2"
+                    size: 12
+                    color: Theme.zinc300
+                }
+            }
+        }
+    }
+
+    // =========================================================================
+    // APPROVED DESIGN 4: ISOMETRIC 3D SHOWCASE CARD
+    // Strictly 3 colors: green (#10b981), blue (#3b82f6), red (#ef4444)
+    // Zero cursor glare, zero emojis, 3D flip, integrated note, discreet export
+    // =========================================================================
+    component ShowcaseCard3D: Item {
+        id: cardRoot
+        required property var cardData
+        property bool flipped: false
+        property bool exportMenuOpen: false
+        readonly property string status: cardData.status || "unseen"
+        readonly property color accent: page.statusAccent(status)
+        readonly property var foldersList: cardData.folders || []
+        readonly property string noteText: cardData.note || ""
+
+        implicitHeight: 206
+
+        // Gentle isometric 3D rest tilt -> straightens on hover (zero glare!)
+        property bool hovered: cardHover.hovered
+        transform: [
+            Rotation {
+                origin.x: cardRoot.width / 2
+                origin.y: cardRoot.height / 2
+                axis { x: 1; y: 0; z: 0 }
+                angle: cardRoot.hovered || cardRoot.flipped ? 0 : 4
+                Behavior on angle { NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }
+            },
+            Rotation {
+                origin.x: cardRoot.width / 2
+                origin.y: cardRoot.height / 2
+                axis { x: 0; y: 1; z: 0 }
+                angle: cardRoot.flipped ? 180 : (cardRoot.hovered ? 0 : -3)
+                Behavior on angle { NumberAnimation { duration: 480; easing.type: Easing.OutCubic } }
+            }
+        ]
+
+        HoverHandler { id: cardHover }
+
+        // Front Face (visible when angle <= 90)
+        Rectangle {
+            id: frontFace
+            anchors.fill: parent
+            visible: !cardRoot.flipped
+            radius: Theme.radiusMd
+            color: cardRoot.hovered ? "#161b28" : "#121622"
+            border.width: 1
+            border.color: cardRoot.hovered ? Theme.alpha(cardRoot.accent, 0.55) : Theme.borderGlass
+            Behavior on color { ColorAnimation { duration: 160 } }
+            Behavior on border.color { ColorAnimation { duration: 180 } }
+
+            // Clean inset top status accent bar (never protrudes past rounded corners)
+            Rectangle {
+                anchors.top: parent.top
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.leftMargin: Theme.radiusMd
+                anchors.rightMargin: Theme.radiusMd
+                height: 2
+                radius: 1
+                color: cardRoot.accent
+            }
+
+            ColumnLayout {
+                anchors.fill: parent
+                anchors.margins: 14
+                spacing: 10
+
+                // Minimalist monochrome meta row + discreet export icon
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 6
+
+                    Rectangle {
+                        width: 6; height: 6; radius: 3
+                        color: cardRoot.accent
+                    }
+
+                    MonoText {
+                        Layout.fillWidth: true
+                        text: (cardRoot.cardData.directionTitle || "").toUpperCase()
+                              + " / " + (cardRoot.cardData.levelLabel || "").toUpperCase()
+                              + (cardRoot.cardData.isCustom ? " / ШІ" : "")
+                        color: Theme.zinc400
+                        font.pixelSize: Typography.tiny
+                        elide: Text.ElideRight
+                    }
+
+                    // Discreet per-card PNG/PDF export trigger
+                    AbstractButton {
+                        id: moreBtn
+                        width: 24; height: 24
+                        opacity: cardRoot.hovered || cardRoot.exportMenuOpen ? 0.88 : 0.24
+                        Behavior on opacity { NumberAnimation { duration: 150 } }
+                        onClicked: cardRoot.exportMenuOpen = !cardRoot.exportMenuOpen
+                        HoverHandler { cursorShape: Qt.PointingHandCursor }
+                        background: Rectangle {
+                            radius: 6
+                            color: moreBtn.hovered ? Qt.rgba(1, 1, 1, 0.09) : "transparent"
+                        }
+                        contentItem: AppText {
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                            text: "⋯"
+                            color: Theme.zinc300
+                            font.pixelSize: 13
+                        }
+                    }
+                }
+
+                // Question body (click flips card in 3D)
+                Item {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+
+                    AppText {
+                        anchors.fill: parent
+                        text: cardRoot.cardData.question || ""
+                        font.pixelSize: Typography.sm
+                        font.weight: Typography.semibold
+                        lineHeight: 1.4
+                        wrapMode: Text.WordWrap
+                        elide: Text.ElideRight
+                        maximumLineCount: 3
+                        color: Theme.textPrimary
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            cardRoot.exportMenuOpen = false
+                            cardRoot.flipped = true
+                        }
+                    }
+                }
+
+                // Interactive note pill (clear hover state so clicking is immediately intuitive)
+                AbstractButton {
+                    id: noteRowBtn
+                    Layout.fillWidth: true
+                    implicitHeight: 30
+                    hoverEnabled: true
+                    onClicked: page.openNoteEditor(cardRoot.cardData.id, cardRoot.noteText)
+                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+
+                    background: Rectangle {
+                        radius: 7
+                        color: noteRowBtn.hovered
+                            ? "#1c2334"
+                            : (cardRoot.noteText !== "" ? Theme.alpha(Theme.blue500, 0.08) : "#0e121b")
+                        border.width: 1
+                        border.color: noteRowBtn.hovered
+                            ? Theme.alpha(Theme.blue400, 0.5)
+                            : (cardRoot.noteText !== "" ? Theme.alpha(Theme.blue400, 0.24) : Theme.borderFaint)
+                        Behavior on color { ColorAnimation { duration: 140 } }
+                        Behavior on border.color { ColorAnimation { duration: 140 } }
+                    }
+
+                    contentItem: RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 9
+                        anchors.rightMargin: 9
+                        spacing: 7
+
+                        Icon {
+                            name: "sticky-note"
+                            size: 12
+                            color: noteRowBtn.hovered || cardRoot.noteText !== "" ? Theme.blue400 : Theme.zinc400
+                        }
+                        AppText {
+                            Layout.fillWidth: true
+                            text: cardRoot.noteText !== ""
+                                ? cardRoot.noteText
+                                : I18n.t("Додати нотатку…", "Add note…")
+                            color: noteRowBtn.hovered
+                                ? Theme.textPrimary
+                                : (cardRoot.noteText !== "" ? Theme.zinc200 : Theme.zinc400)
+                            font.pixelSize: Typography.tiny
+                            elide: Text.ElideRight
+                            verticalAlignment: Text.AlignVCenter
+                        }
+                        Icon {
+                            name: "pencil"
+                            size: 11
+                            color: Theme.zinc400
+                            opacity: noteRowBtn.hovered ? 0.95 : 0.35
+                            Behavior on opacity { NumberAnimation { duration: 140 } }
+                        }
+                    }
+                }
+
+                // Bottom action row: Known / Review / Box Picker (properly centered text)
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 6
+
+                    AbstractButton {
+                        id: knownBtn
+                        implicitHeight: 28
+                        leftPadding: 10; rightPadding: 10
+                        hoverEnabled: true
+                        onClicked: trainingVM.setCardStatusDirect(cardRoot.cardData.id, "known")
+                        HoverHandler { cursorShape: Qt.PointingHandCursor }
+                        background: Rectangle {
+                            radius: 7
+                            color: cardRoot.status === "known"
+                                ? Theme.alpha("#10b981", 0.22)
+                                : (knownBtn.hovered ? Theme.zinc800 : Theme.zinc900)
+                            border.width: 1
+                            border.color: cardRoot.status === "known" ? "#10b981" : Theme.borderGlass
+                        }
+                        contentItem: AppText {
+                            text: I18n.t("Знаю", "Known")
+                            font.pixelSize: Typography.tiny
+                            font.weight: Typography.medium
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                            color: cardRoot.status === "known" ? "#6ee7b7" : Theme.zinc300
+                        }
+                    }
+
+                    AbstractButton {
+                        id: reviewBtn
+                        implicitHeight: 28
+                        leftPadding: 10; rightPadding: 10
+                        hoverEnabled: true
+                        onClicked: trainingVM.setCardStatusDirect(cardRoot.cardData.id, "review")
+                        HoverHandler { cursorShape: Qt.PointingHandCursor }
+                        background: Rectangle {
+                            radius: 7
+                            color: cardRoot.status === "review"
+                                ? Theme.alpha("#ef4444", 0.22)
+                                : (reviewBtn.hovered ? Theme.zinc800 : Theme.zinc900)
+                            border.width: 1
+                            border.color: cardRoot.status === "review" ? "#ef4444" : Theme.borderGlass
+                        }
+                        contentItem: AppText {
+                            text: I18n.t("Не знаю", "Review")
+                            font.pixelSize: Typography.tiny
+                            font.weight: Typography.medium
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                            color: cardRoot.status === "review" ? "#fca5a5" : Theme.zinc300
+                        }
+                    }
+
+                    Item { Layout.fillWidth: true }
+
+                    AbstractButton {
+                        id: boxBtn
+                        implicitHeight: 28
+                        leftPadding: 10; rightPadding: 10
+                        hoverEnabled: true
+                        onClicked: page.openBoxPicker(cardRoot.cardData.id, cardRoot.cardData.question)
+                        HoverHandler { cursorShape: Qt.PointingHandCursor }
+                        background: Rectangle {
+                            radius: 7
+                            color: cardRoot.foldersList.length > 0
+                                ? Theme.alpha("#3b82f6", 0.16)
+                                : (boxBtn.hovered ? Theme.zinc800 : Theme.zinc900)
+                            border.width: 1
+                            border.color: cardRoot.foldersList.length > 0 ? Theme.alpha("#3b82f6", 0.5) : Theme.borderGlass
+                        }
+                        contentItem: AppText {
+                            text: cardRoot.foldersList.length > 0
+                                ? I18n.t("Коробки (%1)", "Boxes (%1)").arg(cardRoot.foldersList.length)
+                                : I18n.t("+ У коробку", "+ Box")
+                            font.pixelSize: Typography.tiny
+                            font.weight: Typography.medium
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                            color: cardRoot.foldersList.length > 0 ? "#93c5fd" : Theme.zinc300
+                        }
+                    }
+                }
+            }
+
+            // Solid discreet export popover
+            Rectangle {
+                visible: cardRoot.exportMenuOpen
+                anchors.top: parent.top
+                anchors.right: parent.right
+                anchors.topMargin: 36
+                anchors.rightMargin: 12
+                width: 152
+                implicitHeight: exportCol.implicitHeight + 10
+                radius: 8
+                color: "#141925"
+                border.width: 1
+                border.color: Theme.borderGlass
+                z: 20
+
+                ColumnLayout {
+                    id: exportCol
+                    anchors.fill: parent
+                    anchors.margins: 5
+                    spacing: 2
+
+                    AbstractButton {
+                        Layout.fillWidth: true
+                        implicitHeight: 28
+                        onClicked: {
+                            cardRoot.exportMenuOpen = false
+                            const p = trainingVM.exportCardPng(cardRoot.cardData.id)
+                            if (p !== "") toast.show(I18n.t("Збережено PNG у Завантаження", "Saved PNG to Downloads"), "success")
+                        }
+                        HoverHandler { cursorShape: Qt.PointingHandCursor }
+                        background: Rectangle { radius: 6; color: parent.hovered ? Qt.rgba(1,1,1,0.07) : "transparent" }
+                        contentItem: AppText { leftPadding: 8; verticalAlignment: Text.AlignVCenter; text: I18n.t("Зберегти .PNG", "Save .PNG"); font.pixelSize: Typography.tiny }
+                    }
+                    AbstractButton {
+                        Layout.fillWidth: true
+                        implicitHeight: 28
+                        onClicked: {
+                            cardRoot.exportMenuOpen = false
+                            const p = trainingVM.exportCardPdf(cardRoot.cardData.id)
+                            if (p !== "") toast.show(I18n.t("Збережено PDF у Завантаження", "Saved PDF to Downloads"), "success")
+                        }
+                        HoverHandler { cursorShape: Qt.PointingHandCursor }
+                        background: Rectangle { radius: 6; color: parent.hovered ? Qt.rgba(1,1,1,0.07) : "transparent" }
+                        contentItem: AppText { leftPadding: 8; verticalAlignment: Text.AlignVCenter; text: I18n.t("Зберегти .PDF", "Save .PDF"); font.pixelSize: Typography.tiny }
+                    }
+                    AbstractButton {
+                        visible: Boolean(cardRoot.cardData.isCustom)
+                        Layout.fillWidth: true
+                        implicitHeight: 28
+                        onClicked: {
+                            cardRoot.exportMenuOpen = false
+                            trainingVM.deleteCustomCard(cardRoot.cardData.id)
+                        }
+                        HoverHandler { cursorShape: Qt.PointingHandCursor }
+                        background: Rectangle { radius: 6; color: parent.hovered ? Theme.alpha("#ef4444", 0.16) : "transparent" }
+                        contentItem: AppText { leftPadding: 8; verticalAlignment: Text.AlignVCenter; text: I18n.t("Видалити картку", "Delete card"); color: "#fca5a5"; font.pixelSize: Typography.tiny }
+                    }
+                }
+            }
+        }
+
+        // Back Face (Answer — counter-rotated 180 so text reads cleanly)
+        Rectangle {
+            id: backFace
+            anchors.fill: parent
+            visible: cardRoot.flipped
+            radius: Theme.radiusMd
+            color: "#0f1420"
+            border.width: 1
+            border.color: Theme.alpha(cardRoot.accent, 0.55)
+            transform: Rotation {
+                origin.x: backFace.width / 2
+                origin.y: backFace.height / 2
+                axis { x: 0; y: 1; z: 0 }
+                angle: 180
+            }
+
+            Rectangle {
+                anchors.top: parent.top
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.leftMargin: Theme.radiusMd
+                anchors.rightMargin: Theme.radiusMd
+                height: 2
+                radius: 1
+                color: cardRoot.accent
+            }
+
+            ColumnLayout {
+                anchors.fill: parent
+                anchors.margins: 13
+                spacing: 8
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    MonoText {
+                        text: I18n.t("ВІДПОВІДЬ", "ANSWER")
+                        color: Theme.blue400
+                        font.pixelSize: Typography.tiny
+                        font.weight: Typography.bold
+                    }
+                    Item { Layout.fillWidth: true }
+                    Icon { name: "rotate-ccw"; size: 12; color: Theme.zinc400 }
+                }
+
+                Flickable {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    contentHeight: ansLabel.implicitHeight
+                    clip: true
+                    AppText {
+                        id: ansLabel
+                        width: parent.width
+                        text: cardRoot.cardData.answer || ""
+                        color: Theme.zinc200
+                        font.pixelSize: Typography.xs
+                        lineHeight: 1.44
+                        wrapMode: Text.WordWrap
+                    }
+                }
+            }
+
+            MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onClicked: cardRoot.flipped = false
+            }
+        }
+    }
+
+    // =========================================================================
+    // TOP ACTIONS BAR
+    // =========================================================================
     actions: [
         TactileButton {
             visible: !trainingVM.sessionActive
             variant: "secondary"
             iconLeft: "bot"
-            text: I18n.t("Створити з ШІ", "Create with AI")
-            implicitHeight: 38
+            iconSize: 14
+            text: page.aiReady
+                ? I18n.t("Створити з ШІ", "Create with AI")
+                : page.aiNotReadyText
+            fontSize: Typography.xs
+            implicitHeight: 34
+            enabled: page.aiReady
+            opacity: enabled ? 1.0 : 0.48
             onClicked: {
                 trainingVM.clearGeneratedDraft()
                 page.aiModalOpen = true
             }
-        },
-        TactileButton {
-            visible: trainingVM.sessionActive
-            variant: "secondary"
-            iconLeft: "rotate-ccw"
-            text: I18n.t("Назад", "Back")
-            implicitHeight: 38
-            onClicked: trainingVM.exitSession()
         }
     ]
 
-    // Reusable minimalist filter pill button
-    component FilterPill: TactileButton {
-        property bool activePill: false
-        property bool excludeTone: false
-        variant: activePill ? (excludeTone ? "danger" : "primary") : "secondary"
-        fontSize: Typography.xs
-        implicitHeight: 32
-        leftPadding: 13
-        rightPadding: 13
-    }
-
     // =========================================================================
-    // VOLUMETRIC 3D BOX COMPONENT (isometric canvas crate + animated lid + fanning cards)
-    // =========================================================================
-    component VaultBox3D: Rectangle {
-        id: boxRoot
-        property string boxId: ""
-        property string boxName: ""
-        property string boxDesc: ""
-        property string boxColor: "#3b82f6"
-        property int boxCount: 0
-        property bool isSystem: true
-        signal opened()
-
-        property real openAmount: boxHover.hovered ? 1.0 : 0.0
-        Behavior on openAmount {
-            NumberAnimation { duration: 320; easing.type: Easing.OutCubic }
-        }
-        onOpenAmountChanged: crateCanvas.requestPaint()
-        onBoxColorChanged: crateCanvas.requestPaint()
-        onBoxCountChanged: crateCanvas.requestPaint()
-
-        implicitHeight: 224
-        radius: Theme.radiusLg
-        color: Theme.backgroundCard
-        border.width: 1
-        border.color: boxHover.hovered ? boxColor : Theme.borderGlass
-        scale: boxHover.pressed ? 0.985 : (boxHover.hovered ? 1.015 : 1.0)
-        Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
-        Behavior on border.color { ColorAnimation { duration: 200 } }
-
-        HoverHandler { id: boxHover }
-        TapHandler { onTapped: boxRoot.opened() }
-
-        ColumnLayout {
-            anchors.fill: parent
-            anchors.margins: 16
-            spacing: 4
-
-            // Isometric 3D Box Stage
-            Canvas {
-                id: crateCanvas
-                Layout.alignment: Qt.AlignHCenter
-                implicitWidth: 144
-                implicitHeight: 112
-
-                onPaint: {
-                    const ctx = getContext("2d")
-                    ctx.clearRect(0, 0, width, height)
-                    const t = boxRoot.openAmount
-                    const accent = boxRoot.boxColor
-                    const cx = width / 2
-                    const baseY = 92 - t * 4
-
-                    // 1. Soft colored floor shadow
-                    const grad = ctx.createRadialGradient(cx, 100, 6, cx, 100, 48 + t * 8)
-                    grad.addColorStop(0, Qt.rgba(0, 0, 0, 0.55))
-                    grad.addColorStop(1, "transparent")
-                    ctx.fillStyle = grad
-                    ctx.beginPath()
-                    ctx.ellipse(cx - 50, 86, 100, 24, 0, 0, Math.PI * 2)
-                    ctx.fill()
-
-                    // Isometric box geometry
-                    const dx = 40
-                    const dy = 18
-                    const h = 38
-
-                    const topCenterX = cx
-                    const topCenterY = baseY - h - dy
-
-                    // 2. Inside dark cavity (visible when lid lifts)
-                    ctx.fillStyle = "#0a0d14"
-                    ctx.beginPath()
-                    ctx.moveTo(cx, baseY - h - 2 * dy)
-                    ctx.lineTo(cx + dx, baseY - h - dy)
-                    ctx.lineTo(cx, baseY - h)
-                    ctx.lineTo(cx - dx, baseY - h - dy)
-                    ctx.closePath()
-                    ctx.fill()
-
-                    // Inner accent glow when open
-                    if (t > 0.05) {
-                        const glow = ctx.createRadialGradient(cx, baseY - h - dy, 2, cx, baseY - h - dy, 36)
-                        glow.addColorStop(0, accent)
-                        glow.addColorStop(1, "transparent")
-                        ctx.globalAlpha = 0.35 * t
-                        ctx.fillStyle = glow
-                        ctx.beginPath()
-                        ctx.ellipse(cx - 32, baseY - h - dy - 16, 64, 32, 0, 0, Math.PI * 2)
-                        ctx.fill()
-                        ctx.globalAlpha = 1.0
-                    }
-
-                    // 3. Fanning flashcards rising out of the open box
-                    const cardsSpec = [
-                        { ox: -14, rot: -0.22 * t, lift: 22 * t, fill: "#1e2638" },
-                        { ox: 12,  rot:  0.20 * t, lift: 18 * t, fill: "#263047" },
-                        { ox: 0,   rot:  0.03 * t, lift: 29 * t, fill: "#2e3b57" }
-                    ]
-                    for (let i = 0; i < cardsSpec.length; ++i) {
-                        const cs = cardsSpec[i]
-                        ctx.save()
-                        ctx.translate(cx + cs.ox * (0.4 + 0.6 * t), baseY - h - dy + 4 - cs.lift)
-                        ctx.rotate(cs.rot)
-                        ctx.fillStyle = cs.fill
-                        ctx.strokeStyle = "rgba(255,255,255,0.22)"
-                        ctx.lineWidth = 1
-                        ctx.beginPath()
-                        ctx.roundedRect(-20, -16, 40, 28, 5, 5)
-                        ctx.fill()
-                        ctx.stroke()
-                        // tiny text lines on mini card
-                        ctx.fillStyle = i === 2 ? accent : "rgba(255,255,255,0.25)"
-                        ctx.fillRect(-13, -8, 18, 2.5)
-                        ctx.fillStyle = "rgba(255,255,255,0.16)"
-                        ctx.fillRect(-13, -2, 24, 2)
-                        ctx.restore()
-                    }
-
-                    // 4. Left isometric wall (brighter)
-                    const leftGrad = ctx.createLinearGradient(cx - dx, baseY - h - dy, cx, baseY)
-                    leftGrad.addColorStop(0, "#1c2233")
-                    leftGrad.addColorStop(1, "#121622")
-                    ctx.fillStyle = leftGrad
-                    ctx.strokeStyle = accent
-                    ctx.lineWidth = 1.2
-                    ctx.beginPath()
-                    ctx.moveTo(cx - dx, baseY - h - dy)
-                    ctx.lineTo(cx, baseY - h)
-                    ctx.lineTo(cx, baseY)
-                    ctx.lineTo(cx - dx, baseY - dy)
-                    ctx.closePath()
-                    ctx.fill()
-                    ctx.globalAlpha = 0.65
-                    ctx.stroke()
-                    ctx.globalAlpha = 1.0
-
-                    // 5. Right isometric wall (darker shaded)
-                    const rightGrad = ctx.createLinearGradient(cx, baseY - h, cx + dx, baseY)
-                    rightGrad.addColorStop(0, "#151a27")
-                    rightGrad.addColorStop(1, "#0d1018")
-                    ctx.fillStyle = rightGrad
-                    ctx.beginPath()
-                    ctx.moveTo(cx, baseY - h)
-                    ctx.lineTo(cx + dx, baseY - h - dy)
-                    ctx.lineTo(cx + dx, baseY - dy)
-                    ctx.lineTo(cx, baseY)
-                    ctx.closePath()
-                    ctx.fill()
-                    ctx.globalAlpha = 0.45
-                    ctx.stroke()
-                    ctx.globalAlpha = 1.0
-
-                    // Accent stripe on left front edge
-                    ctx.fillStyle = accent
-                    ctx.globalAlpha = 0.26 + 0.16 * t
-                    ctx.beginPath()
-                    ctx.moveTo(cx - dx, baseY - h - dy)
-                    ctx.lineTo(cx, baseY - h)
-                    ctx.lineTo(cx, baseY - h + 7)
-                    ctx.lineTo(cx - dx, baseY - h - dy + 7)
-                    ctx.closePath()
-                    ctx.fill()
-                    ctx.globalAlpha = 1.0
-
-                    // 6. Animated hinged 3D Lid (tilts back along the back-left edge)
-                    ctx.save()
-                    const lidLiftY = -t * 16
-                    const lidShiftX = -t * 7
-                    const lidSquash = 1.0 - t * 0.58
-                    ctx.translate(cx + lidShiftX, baseY - h - dy + lidLiftY)
-                    ctx.scale(1.0, lidSquash)
-                    const lidGrad = ctx.createLinearGradient(-dx, -dy, dx, dy)
-                    lidGrad.addColorStop(0, "#263047")
-                    lidGrad.addColorStop(1, "#181f30")
-                    ctx.fillStyle = lidGrad
-                    ctx.strokeStyle = accent
-                    ctx.lineWidth = 1.3
-                    ctx.beginPath()
-                    ctx.moveTo(0, -dy - 2)
-                    ctx.lineTo(dx + 2, 0)
-                    ctx.lineTo(0, dy + 2)
-                    ctx.lineTo(-dx - 2, 0)
-                    ctx.closePath()
-                    ctx.fill()
-                    ctx.globalAlpha = 0.85
-                    ctx.stroke()
-                    ctx.globalAlpha = 1.0
-                    ctx.restore()
-
-                    // 7. Count pill badge floating on front corner
-                    ctx.fillStyle = "#0e121b"
-                    ctx.strokeStyle = accent
-                    ctx.lineWidth = 1.2
-                    ctx.beginPath()
-                    ctx.roundedRect(cx - 18, baseY - 22, 36, 20, 10, 10)
-                    ctx.fill()
-                    ctx.stroke()
-                    ctx.fillStyle = "#ffffff"
-                    ctx.font = "bold 11px 'Segoe UI'"
-                    ctx.textAlign = "center"
-                    ctx.textBaseline = "middle"
-                    ctx.fillText(String(boxRoot.boxCount), cx, baseY - 11.5)
-                }
-            }
-
-            AppText {
-                Layout.alignment: Qt.AlignHCenter
-                text: boxRoot.boxName
-                font.pixelSize: Typography.base
-                font.weight: Typography.semibold
-            }
-
-            MonoText {
-                Layout.alignment: Qt.AlignHCenter
-                text: I18n.t("%1 карток", "%1 cards").arg(boxRoot.boxCount)
-                color: Theme.zinc400
-                font.pixelSize: Typography.tiny
-            }
-
-            AppText {
-                Layout.fillWidth: true
-                Layout.topMargin: 4
-                horizontalAlignment: Text.AlignHCenter
-                text: boxRoot.boxDesc
-                color: Theme.zinc400
-                font.pixelSize: Typography.tiny
-                wrapMode: Text.WordWrap
-                maximumLineCount: 2
-                elide: Text.ElideRight
-                opacity: boxHover.hovered ? 1.0 : 0.0
-                Behavior on opacity { NumberAnimation { duration: 200 } }
-            }
-        }
-    }
-
-    // =========================================================================
-    // TOP SEGMENTED SWITCHER (Start vs Vault)
+    // PROMINENT 3-MODE NAVIGATION: Старт | Коробочки | Усі картки
     // =========================================================================
     RowLayout {
         visible: !trainingVM.sessionActive
         Layout.fillWidth: true
-        spacing: 8
+        spacing: 10
 
-        Rectangle {
-            implicitHeight: 38
-            implicitWidth: segRow.implicitWidth + 8
-            radius: Theme.radiusMd
-            color: Theme.backgroundCard
-            border.width: 1
-            border.color: Theme.borderGlass
-
-            RowLayout {
-                id: segRow
-                anchors.centerIn: parent
-                spacing: 4
-
-                TactileButton {
-                    variant: page.activeTab === "start" ? "primary" : "ghost"
-                    text: I18n.t("Старт", "Start")
-                    fontSize: Typography.xs
-                    implicitHeight: 30
-                    leftPadding: 16
-                    rightPadding: 16
-                    onClicked: page.activeTab = "start"
+        Repeater {
+            model: [
+                {
+                    value: "start",
+                    icon: "refresh-cw",
+                    title: I18n.t("Старт тренування", "Start training"),
+                    sub: I18n.t("Налаштувати та запустити сесію", "Configure and run a session")
+                },
+                {
+                    value: "vault",
+                    icon: "book-open",
+                    title: I18n.t("Коробочки", "Boxes"),
+                    sub: I18n.t("Сховище за статусом, стеком і власними", "Status, track & custom decks")
+                },
+                {
+                    value: "catalog",
+                    icon: "library",
+                    title: I18n.t("Усі картки (%1)", "All cards (%1)").arg(trainingVM.totalBankCount),
+                    sub: I18n.t("Повний каталог із фільтрами та пошуком", "Full searchable card catalog")
                 }
-                TactileButton {
-                    variant: page.activeTab === "vault" ? "primary" : "ghost"
-                    text: I18n.t("Сховище", "Vault")
-                    fontSize: Typography.xs
-                    implicitHeight: 30
-                    leftPadding: 16
-                    rightPadding: 16
-                    onClicked: {
-                        page.openedBoxId = ""
-                        page.activeTab = "vault"
+            ]
+
+            AbstractButton {
+                id: modeTabBtn
+                required property var modelData
+                readonly property bool selected: page.activeTab === modelData.value
+                Layout.fillWidth: true
+                implicitHeight: 58
+                hoverEnabled: true
+                onClicked: {
+                    page.activeTab = modelData.value
+                    if (modelData.value === "vault") page.openBoxId = ""
+                    if (modelData.value === "catalog") page.refreshCatalog()
+                }
+                HoverHandler { cursorShape: Qt.PointingHandCursor }
+
+                background: Rectangle {
+                    radius: Theme.radiusMd
+                    color: modeTabBtn.selected
+                        ? Theme.alpha(Theme.blue500, 0.14)
+                        : (modeTabBtn.hovered ? "#161c2a" : "#111520")
+                    border.width: 1
+                    border.color: modeTabBtn.selected
+                        ? Theme.alpha(Theme.blue400, 0.65)
+                        : (modeTabBtn.hovered ? Theme.borderGlass : Theme.borderFaint)
+                    Behavior on color { ColorAnimation { duration: 160 } }
+                    Behavior on border.color { ColorAnimation { duration: 160 } }
+                }
+
+                contentItem: RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 14
+                    anchors.rightMargin: 14
+                    spacing: 12
+
+                    Rectangle {
+                        width: 34; height: 34; radius: 9
+                        color: modeTabBtn.selected ? Theme.alpha(Theme.blue500, 0.24) : Theme.zinc900
+                        border.width: 1
+                        border.color: modeTabBtn.selected ? Theme.alpha(Theme.blue400, 0.5) : Theme.borderFaint
+                        Icon {
+                            anchors.centerIn: parent
+                            name: modeTabBtn.modelData.icon
+                            size: 16
+                            color: modeTabBtn.selected ? Theme.blue300 : Theme.zinc400
+                        }
+                    }
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 1
+                        AppText {
+                            Layout.fillWidth: true
+                            text: modeTabBtn.modelData.title
+                            font.pixelSize: Typography.sm
+                            font.weight: Typography.semibold
+                            color: modeTabBtn.selected ? Theme.textPrimary : Theme.zinc200
+                            elide: Text.ElideRight
+                        }
+                        AppText {
+                            Layout.fillWidth: true
+                            text: modeTabBtn.modelData.sub
+                            font.pixelSize: Typography.tiny
+                            color: modeTabBtn.selected ? Theme.blue200 : Theme.zinc400
+                            elide: Text.ElideRight
+                        }
                     }
                 }
             }
         }
 
-        Item { Layout.fillWidth: true }
-
         TactileButton {
-            visible: page.activeTab === "vault" && page.openedBoxId === ""
+            visible: page.activeTab === "vault" && page.openBoxId === ""
             variant: "secondary"
             iconLeft: "plus"
-            text: I18n.t("Нова папка", "New folder")
+            iconSize: 13
+            text: I18n.t("Нова коробка", "New box")
             fontSize: Typography.xs
-            implicitHeight: 34
-            onClicked: page.folderModalOpen = true
+            implicitHeight: 58
+            leftPadding: 16
+            rightPadding: 16
+            onClicked: {
+                page.newFolderName = ""
+                page.newFolderDesc = ""
+                page.newFolderColor = "#3b82f6"
+                page.folderModalOpen = true
+            }
         }
     }
 
     // =========================================================================
-    // TAB 1: MINIMALIST RUN SETUP
+    // TAB 1: MINIMALIST START SESSION
     // =========================================================================
     DarkCard {
         visible: !trainingVM.sessionActive && page.activeTab === "start"
         Layout.fillWidth: true
-        Layout.maximumWidth: 860
-        padding: 24
+        padding: 22
 
         ColumnLayout {
             anchors.left: parent.left
             anchors.right: parent.right
             spacing: 16
 
-            // Row 1: Track
+            // Direction
             RowLayout {
                 Layout.fillWidth: true
-                spacing: 16
+                spacing: 12
                 AppText {
-                    Layout.preferredWidth: 140
+                    Layout.preferredWidth: 132
                     text: I18n.t("Напрям", "Track")
                     color: Theme.zinc400
-                    font.pixelSize: Typography.sm
+                    font.pixelSize: Typography.xs
                 }
                 Flow {
                     Layout.fillWidth: true
                     spacing: 8
                     Repeater {
-                        model: page.trackOptions
-                        FilterPill {
+                        model: [
+                            { value: "all", label: I18n.t("Усі", "All") },
+                            { value: "frontend", label: "Frontend" },
+                            { value: "backend", label: "Backend" },
+                            { value: "devops", label: "DevOps" },
+                            { value: "qa", label: "QA" },
+                            { value: "pm", label: "PM" }
+                        ]
+                        TactileButton {
                             required property var modelData
+                            variant: trainingVM.direction === modelData.value ? "primary" : "secondary"
                             text: modelData.label
-                            activePill: trainingVM.direction === modelData.id
-                            onClicked: trainingVM.direction = modelData.id
+                            fontSize: Typography.xs
+                            implicitHeight: 32
+                            onClicked: trainingVM.direction = modelData.value
                         }
                     }
                 }
             }
 
-            Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.borderSubtle }
-
-            // Row 2: Level
+            // Difficulty
             RowLayout {
                 Layout.fillWidth: true
-                spacing: 16
+                spacing: 12
                 AppText {
-                    Layout.preferredWidth: 140
+                    Layout.preferredWidth: 132
                     text: I18n.t("Складність", "Level")
                     color: Theme.zinc400
-                    font.pixelSize: Typography.sm
+                    font.pixelSize: Typography.xs
                 }
                 Flow {
                     Layout.fillWidth: true
                     spacing: 8
                     Repeater {
-                        model: page.levelOptions
-                        FilterPill {
+                        model: [
+                            { value: "all", label: I18n.t("Усі", "All") },
+                            { value: "junior", label: "Junior" },
+                            { value: "middle", label: "Middle" },
+                            { value: "senior", label: "Senior" }
+                        ]
+                        TactileButton {
                             required property var modelData
+                            variant: trainingVM.level === modelData.value ? "primary" : "secondary"
                             text: modelData.label
-                            activePill: trainingVM.level === modelData.id
-                            onClicked: trainingVM.level = modelData.id
+                            fontSize: Typography.xs
+                            implicitHeight: 32
+                            onClicked: trainingVM.level = modelData.value
                         }
                     }
                 }
             }
 
-            Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.borderSubtle }
-
-            // Row 3: Question Kind
+            // Question Kind
             RowLayout {
                 Layout.fillWidth: true
-                spacing: 16
+                spacing: 12
                 AppText {
-                    Layout.preferredWidth: 140
+                    Layout.preferredWidth: 132
                     text: I18n.t("Вид питань", "Question type")
                     color: Theme.zinc400
-                    font.pixelSize: Typography.sm
+                    font.pixelSize: Typography.xs
                 }
                 Flow {
                     Layout.fillWidth: true
                     spacing: 8
                     Repeater {
-                        model: page.kindOptions
-                        FilterPill {
+                        model: [
+                            { value: "any", label: I18n.t("Будь-який", "Any"), needsAi: false },
+                            { value: "classic", label: I18n.t("Питання з бази", "Classic"), needsAi: false },
+                            { value: "cases", label: I18n.t("Практичні кейси", "Cases"), needsAi: false },
+                            { value: "transform", label: I18n.t("Кейс із бази (ШІ)", "AI Case"), needsAi: true }
+                        ]
+                        TactileButton {
                             required property var modelData
+                            variant: trainingVM.questionKind === modelData.value ? "primary" : "secondary"
                             text: modelData.label
-                            activePill: trainingVM.questionKind === modelData.id
-                            onClicked: trainingVM.questionKind = modelData.id
+                            fontSize: Typography.xs
+                            implicitHeight: 32
+                            enabled: !modelData.needsAi || page.aiReady
+                            opacity: enabled ? 1.0 : 0.45
+                            onClicked: trainingVM.questionKind = modelData.value
                         }
                     }
                 }
             }
 
-            Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.borderSubtle }
-
-            // Row 4: Folders filter (All / Only selected / Except selected)
+            // Custom boxes include/exclude filter
             RowLayout {
+                visible: trainingVM.customFolders.length > 0
                 Layout.fillWidth: true
-                spacing: 16
+                spacing: 12
                 AppText {
-                    Layout.preferredWidth: 140
-                    Layout.alignment: Qt.AlignTop
-                    Layout.topMargin: 6
-                    text: I18n.t("Папки", "Folders")
+                    Layout.preferredWidth: 132
+                    text: I18n.t("Коробки", "Boxes")
                     color: Theme.zinc400
-                    font.pixelSize: Typography.sm
+                    font.pixelSize: Typography.xs
                 }
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 8
-
                     Flow {
                         Layout.fillWidth: true
                         spacing: 8
-                        FilterPill {
-                            text: I18n.t("Усі картки", "All cards")
-                            activePill: trainingVM.folderFilterMode === "all"
-                            onClicked: trainingVM.folderFilterMode = "all"
-                        }
-                        FilterPill {
-                            text: I18n.t("Тільки з обраних", "Only selected folders")
-                            activePill: trainingVM.folderFilterMode === "only"
-                            onClicked: trainingVM.folderFilterMode = "only"
-                        }
-                        FilterPill {
-                            text: I18n.t("Усі, окрім обраних", "All except selected")
-                            activePill: trainingVM.folderFilterMode === "except"
-                            excludeTone: true
-                            onClicked: trainingVM.folderFilterMode = "except"
+                        Repeater {
+                            model: [
+                                { value: "all", label: I18n.t("Усі картки", "All cards") },
+                                { value: "only", label: I18n.t("Тільки з обраних", "Only selected") },
+                                { value: "exclude", label: I18n.t("Усі, окрім обраних", "Exclude selected") }
+                            ]
+                            TactileButton {
+                                required property var modelData
+                                variant: trainingVM.folderFilterMode === modelData.value ? "primary" : "secondary"
+                                text: modelData.label
+                                fontSize: Typography.xs
+                                implicitHeight: 30
+                                onClicked: trainingVM.folderFilterMode = modelData.value
+                            }
                         }
                     }
-
                     Flow {
                         visible: trainingVM.folderFilterMode !== "all"
                         Layout.fillWidth: true
-                        spacing: 8
-
+                        spacing: 6
                         Repeater {
                             model: trainingVM.customFolders
-                            FilterPill {
+                            TactileButton {
                                 required property var modelData
-                                readonly property bool picked: trainingVM.selectedFolderIds.indexOf(modelData.id) >= 0
-                                text: (trainingVM.folderFilterMode === "except" && picked ? "✕ " : "")
-                                    + modelData.name + " (" + modelData.count + ")"
-                                activePill: picked
-                                excludeTone: trainingVM.folderFilterMode === "except"
+                                readonly property bool chosen: trainingVM.selectedFolderIds.indexOf(modelData.id) >= 0
+                                variant: chosen ? "primary" : "ghost"
+                                text: modelData.name + " (" + modelData.count + ")"
+                                fontSize: Typography.tiny
+                                implicitHeight: 28
                                 onClicked: trainingVM.toggleSelectedFolder(modelData.id)
                             }
-                        }
-
-                        AppText {
-                            visible: trainingVM.customFolders.length === 0
-                            text: I18n.t("Створіть власну папку у вкладці «Сховище».", "Create a folder in the Vault tab.")
-                            color: Theme.zinc500
-                            font.pixelSize: Typography.xs
                         }
                     }
                 }
             }
 
-            Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.borderSubtle }
-
-            // Row 5: Session count
+            // Session size
             RowLayout {
                 Layout.fillWidth: true
-                spacing: 16
+                spacing: 12
                 AppText {
-                    Layout.preferredWidth: 140
+                    Layout.preferredWidth: 132
                     text: I18n.t("Кількість карток", "Card count")
                     color: Theme.zinc400
-                    font.pixelSize: Typography.sm
+                    font.pixelSize: Typography.xs
                 }
                 Flow {
                     Layout.fillWidth: true
                     spacing: 8
                     Repeater {
-                        model: page.countOptions
-                        FilterPill {
+                        model: [
+                            { value: 5, label: "5" },
+                            { value: 10, label: "10" },
+                            { value: 15, label: "15" },
+                            { value: 20, label: "20" },
+                            { value: 0, label: I18n.t("Усі", "All") }
+                        ]
+                        TactileButton {
                             required property var modelData
+                            variant: trainingVM.sessionLimit === modelData.value ? "primary" : "secondary"
                             text: modelData.label
-                            activePill: trainingVM.sessionLimit === modelData.val
-                            onClicked: trainingVM.sessionLimit = modelData.val
+                            fontSize: Typography.xs
+                            implicitHeight: 32
+                            onClicked: trainingVM.sessionLimit = modelData.value
                         }
                     }
                 }
             }
 
-            Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.borderSubtle }
+            Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.borderFaint }
 
-            // Footer summary + Launch CTA
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 12
@@ -631,20 +1174,16 @@ AppPage {
                 AppText {
                     Layout.fillWidth: true
                     text: I18n.t("Знайдено %1 карток · у сесію піде %2", "Found %1 cards · %2 in session")
-                        .arg(trainingVM.deckTotalCount)
-                        .arg(trainingVM.sessionPlannedCount)
-                    color: Theme.zinc300
-                    font.pixelSize: Typography.sm
+                              .arg(trainingVM.deckTotalCount).arg(trainingVM.sessionPlannedCount)
+                    color: Theme.zinc400
+                    font.pixelSize: Typography.xs
                 }
 
                 TactileButton {
                     variant: "primary"
-                    iconRight: "arrow-right"
                     text: I18n.t("Почати тренування", "Start training")
-                    implicitHeight: 42
-                    leftPadding: 20
-                    rightPadding: 20
-                    glow: true
+                    iconRight: "arrow-right"
+                    implicitHeight: 40
                     enabled: trainingVM.sessionPlannedCount > 0
                     onClicked: trainingVM.startSession()
                 }
@@ -653,683 +1192,562 @@ AppPage {
     }
 
     // =========================================================================
-    // TAB 2: ANIMATED 3D BOXES VAULT & OPENED BOX VIEW
+    // TAB 2: 3D DECK BOXES VAULT (Status + Auto-Stack + Custom Boxes)
     // =========================================================================
     ColumnLayout {
-        visible: !trainingVM.sessionActive && page.activeTab === "vault"
+        visible: !trainingVM.sessionActive && page.activeTab === "vault" && page.openBoxId === ""
         Layout.fillWidth: true
         spacing: 20
 
-        // Overview: System 3D Boxes + Custom Folder 3D Boxes
+        // Status boxes
         ColumnLayout {
-            visible: page.openedBoxId === ""
             Layout.fillWidth: true
-            spacing: 16
-
-            RowLayout {
-                Layout.fillWidth: true
-                MonoText {
-                    caps: true
-                    text: I18n.t("Системні коробочки", "System boxes")
-                    font.weight: Typography.semibold
-                }
-                Item { Layout.fillWidth: true }
-                AppText {
-                    text: I18n.t("Наведіть для опису · клікніть, щоб відкрити", "Hover for description · click to open")
-                    color: Theme.zinc500
-                    font.pixelSize: Typography.tiny
-                }
-            }
-
+            spacing: 10
+            MonoText { caps: true; text: I18n.t("За статусом", "By status"); color: Theme.zinc400; font.pixelSize: Typography.tiny; font.weight: Typography.bold }
             GridLayout {
                 Layout.fillWidth: true
-                columns: width > 860 ? 4 : (width > 540 ? 2 : 1)
-                columnSpacing: 16
-                rowSpacing: 16
-
+                columns: Math.max(2, Math.min(5, Math.floor(page.width / 230)))
+                columnSpacing: 12
+                rowSpacing: 12
                 Repeater {
                     model: trainingVM.systemBoxes
-                    VaultBox3D {
+                    DeckBox3D {
                         required property var modelData
                         Layout.fillWidth: true
                         boxId: modelData.id
                         boxName: modelData.name
                         boxDesc: modelData.description
-                        boxColor: modelData.color
-                        boxCount: modelData.count
-                        isSystem: true
-                        onOpened: {
-                            page.openedBoxId = modelData.id
-                            page.openedBoxName = modelData.name
-                            page.openedBoxDesc = modelData.description
-                            page.openedBoxIsCustom = false
-                            page.vaultSearchText = ""
-                        }
-                    }
-                }
-            }
-
-            MonoText {
-                Layout.topMargin: 8
-                caps: true
-                text: I18n.t("Мої папки", "My folders")
-                font.weight: Typography.semibold
-            }
-
-            GridLayout {
-                Layout.fillWidth: true
-                columns: width > 860 ? 4 : (width > 540 ? 2 : 1)
-                columnSpacing: 16
-                rowSpacing: 16
-
-                Repeater {
-                    model: trainingVM.customFolders
-                    VaultBox3D {
-                        required property var modelData
-                        Layout.fillWidth: true
-                        boxId: modelData.id
-                        boxName: modelData.name
-                        boxDesc: modelData.description
-                        boxColor: modelData.color
-                        boxCount: modelData.count
-                        isSystem: false
-                        onOpened: {
-                            page.openedBoxId = modelData.id
-                            page.openedBoxName = modelData.name
-                            page.openedBoxDesc = modelData.description
-                            page.openedBoxIsCustom = true
-                            page.vaultSearchText = ""
-                        }
-                    }
-                }
-
-                // "+ Create Folder" card
-                Rectangle {
-                    Layout.fillWidth: true
-                    implicitHeight: 224
-                    radius: Theme.radiusLg
-                    color: addFolderHover.hovered ? Theme.alpha(Theme.blue500, 0.08) : "transparent"
-                    border.width: 1.5
-                    border.color: addFolderHover.hovered ? Theme.blue400 : Theme.borderGlass
-
-                    HoverHandler { id: addFolderHover }
-                    TapHandler { onTapped: page.folderModalOpen = true }
-
-                    ColumnLayout {
-                        anchors.centerIn: parent
-                        spacing: 8
-                        Icon {
-                            Layout.alignment: Qt.AlignHCenter
-                            name: "plus"
-                            size: 26
-                            color: addFolderHover.hovered ? Theme.blue400 : Theme.zinc400
-                        }
-                        AppText {
-                            Layout.alignment: Qt.AlignHCenter
-                            text: I18n.t("Створити папку", "Create folder")
-                            font.weight: Typography.semibold
-                            color: addFolderHover.hovered ? Theme.textPrimary : Theme.zinc300
-                        }
-                        AppText {
-                            Layout.alignment: Qt.AlignHCenter
-                            text: I18n.t("Згрупуйте потрібні картки", "Group selected flashcards")
-                            color: Theme.zinc500
-                            font.pixelSize: Typography.tiny
-                        }
+                        cardCount: modelData.count
+                        accentColor: modelData.color
+                        canDelete: false
+                        onBoxClicked: page.openBox(modelData.id, modelData.name, modelData.description)
                     }
                 }
             }
         }
 
-        // Inside an Opened Box
+        // Stack boxes (auto-grouped)
         ColumnLayout {
-            visible: page.openedBoxId !== ""
             Layout.fillWidth: true
-            spacing: 14
-
-            readonly property var boxCards: {
-                void(page.vaultRefreshRev)
-                if (page.openedBoxId === "") return []
-                const all = trainingVM.cardsForBox(page.openedBoxId)
-                const q = page.vaultSearchText.trim().toLowerCase()
-                if (q === "") return all
-                let res = []
-                for (let i = 0; i < all.length; ++i) {
-                    const c = all[i]
-                    if ((c.question || "").toLowerCase().indexOf(q) >= 0
-                        || (c.answer || "").toLowerCase().indexOf(q) >= 0
-                        || (c.note || "").toLowerCase().indexOf(q) >= 0) {
-                        res.push(c)
-                    }
-                }
-                return res
-            }
-
-            RowLayout {
+            spacing: 10
+            MonoText { caps: true; text: I18n.t("За стеком", "By track"); color: Theme.zinc400; font.pixelSize: Typography.tiny; font.weight: Typography.bold }
+            GridLayout {
                 Layout.fillWidth: true
-                spacing: 10
-
-                TactileButton {
-                    variant: "secondary"
-                    iconLeft: "rotate-ccw"
-                    text: I18n.t("Усі коробочки", "All boxes")
-                    fontSize: Typography.xs
-                    implicitHeight: 34
-                    onClicked: page.openedBoxId = ""
-                }
-
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 2
-                    AppText {
-                        text: page.openedBoxName + " (" + parent.parent.parent.boxCards.length + ")"
-                        font.pixelSize: Typography.lg
-                        font.weight: Typography.bold
-                    }
-                    AppText {
-                        text: page.openedBoxDesc
-                        color: Theme.zinc400
-                        font.pixelSize: Typography.xs
-                    }
-                }
-
-                DarkTextField {
-                    Layout.preferredWidth: 220
-                    text: page.vaultSearchText
-                    onTextChanged: page.vaultSearchText = text
-                    placeholderText: I18n.t("Пошук у коробці…", "Search box…")
-                }
-
-                TactileButton {
-                    variant: "primary"
-                    iconRight: "arrow-right"
-                    text: I18n.t("Тренувати коробку", "Train this box")
-                    fontSize: Typography.xs
-                    implicitHeight: 36
-                    enabled: parent.parent.boxCards.length > 0
-                    onClicked: trainingVM.startSessionForBox(page.openedBoxId)
-                }
-
-                TactileButton {
-                    visible: page.openedBoxIsCustom
-                    variant: "danger"
-                    iconLeft: "trash-2"
-                    text: ""
-                    implicitWidth: 36
-                    implicitHeight: 36
-                    onClicked: {
-                        const fid = page.openedBoxId
-                        page.openedBoxId = ""
-                        trainingVM.deleteFolder(fid)
+                columns: Math.max(2, Math.min(5, Math.floor(page.width / 230)))
+                columnSpacing: 12
+                rowSpacing: 12
+                Repeater {
+                    model: trainingVM.stackBoxes
+                    DeckBox3D {
+                        required property var modelData
+                        Layout.fillWidth: true
+                        boxId: modelData.id
+                        boxName: modelData.name
+                        boxDesc: modelData.description
+                        cardCount: modelData.count
+                        accentColor: modelData.color
+                        canDelete: false
+                        onBoxClicked: page.openBox(modelData.id, modelData.name, modelData.description)
                     }
                 }
             }
+        }
 
-            DarkCard {
-                visible: parent.boxCards.length === 0
+        // Custom user boxes (NO duplicate "+ Створити папку" card!)
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 10
+            MonoText { caps: true; text: I18n.t("Мої коробки", "My boxes"); color: Theme.zinc400; font.pixelSize: Typography.tiny; font.weight: Typography.bold }
+
+            AppText {
+                visible: trainingVM.customFolders.length === 0
+                text: I18n.t("Власних коробок поки немає. Створіть першу кнопкою «Нова коробка» зверху.", "No custom boxes yet. Create one using the New box button above.")
+                color: Theme.zinc500
+                font.pixelSize: Typography.xs
+            }
+
+            Flow {
+                visible: trainingVM.customFolders.length > 0
                 Layout.fillWidth: true
-                padding: 28
-                AppText {
-                    anchors.centerIn: parent
-                    text: I18n.t("У цій коробочці поки немає карток.", "No cards in this box yet.")
-                    color: Theme.zinc400
-                }
-            }
+                spacing: 12
+                readonly property int cols: Math.max(2, Math.min(5, Math.floor(page.width / 230)))
+                readonly property real cardWidth: Math.max(196, (width - spacing * (cols - 1)) / cols)
 
-            Repeater {
-                model: parent.boxCards
-                DarkCard {
-                    id: vaultRowCard
-                    required property var modelData
-                    Layout.fillWidth: true
-                    padding: 16
-
-                    ColumnLayout {
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        spacing: 8
-
-                        RowLayout {
-                            Layout.fillWidth: true
-                            spacing: 8
-
-                            AppText {
-                                Layout.fillWidth: true
-                                text: vaultRowCard.modelData.baseQuestion || vaultRowCard.modelData.question
-                                font.weight: Typography.semibold
-                                font.pixelSize: Typography.sm
-                                wrapMode: Text.WordWrap
-                            }
-
-                            TactileButton {
-                                variant: vaultRowCard.modelData.status === "known" ? "primary" : "secondary"
-                                text: I18n.t("Знаю", "Known")
-                                fontSize: Typography.tiny
-                                implicitHeight: 26
-                                onClicked: trainingVM.setCardStatusDirect(vaultRowCard.modelData.id, "known")
-                            }
-
-                            TactileButton {
-                                variant: vaultRowCard.modelData.status === "review" ? "danger" : "secondary"
-                                text: I18n.t("Не знаю", "Review")
-                                fontSize: Typography.tiny
-                                implicitHeight: 26
-                                onClicked: trainingVM.setCardStatusDirect(vaultRowCard.modelData.id, "review")
-                            }
-
-                            TactileButton {
-                                visible: vaultRowCard.modelData.isCustom === true
-                                variant: "ghost"
-                                iconLeft: "trash-2"
-                                iconSize: 13
-                                text: ""
-                                implicitWidth: 28
-                                implicitHeight: 26
-                                onClicked: trainingVM.deleteCustomCard(vaultRowCard.modelData.id)
-                            }
-                        }
-
-                        AppText {
-                            Layout.fillWidth: true
-                            text: vaultRowCard.modelData.answer || ""
-                            color: Theme.zinc300
-                            font.pixelSize: Typography.xs
-                            wrapMode: Text.WordWrap
-                        }
-
-                        Rectangle {
-                            visible: (vaultRowCard.modelData.note || "") !== ""
-                            Layout.fillWidth: true
-                            implicitHeight: notePreviewTxt.implicitHeight + 12
-                            radius: Theme.radiusSm
-                            color: Theme.alpha(Theme.zinc800, 0.5)
-                            border.width: 1
-                            border.color: Theme.borderSubtle
-                            AppText {
-                                id: notePreviewTxt
-                                anchors.left: parent.left
-                                anchors.right: parent.right
-                                anchors.verticalCenter: parent.verticalCenter
-                                anchors.margins: 8
-                                text: I18n.t("Нотатка: ", "Note: ") + (vaultRowCard.modelData.note || "")
-                                color: Theme.zinc200
-                                font.pixelSize: Typography.tiny
-                                wrapMode: Text.WordWrap
-                            }
-                        }
-
-                        Flow {
-                            Layout.fillWidth: true
-                            spacing: 6
-
-                            Badge { tone: "blue"; text: vaultRowCard.modelData.directionTitle || ""; fontSize: Typography.tiny }
-                            Badge { tone: "neutral"; text: vaultRowCard.modelData.levelLabel || ""; fontSize: Typography.tiny }
-                            Badge {
-                                visible: vaultRowCard.modelData.isCustom === true
-                                tone: "emerald"
-                                text: I18n.t("Моя (ШІ)", "My AI card")
-                                fontSize: Typography.tiny
-                            }
-
-                            Repeater {
-                                model: trainingVM.customFolders
-                                TactileButton {
-                                    required property var modelData
-                                    readonly property bool inFolder: (vaultRowCard.modelData.folders || []).indexOf(modelData.id) >= 0
-                                    variant: inFolder ? "primary" : "ghost"
-                                    text: (inFolder ? "✓ " : "+ ") + modelData.name
-                                    fontSize: Typography.tiny
-                                    implicitHeight: 24
-                                    leftPadding: 8
-                                    rightPadding: 8
-                                    onClicked: trainingVM.toggleCardInFolder(vaultRowCard.modelData.id, modelData.id)
-                                }
-                            }
-                        }
+                Repeater {
+                    model: trainingVM.customFolders
+                    DeckBox3D {
+                        required property var modelData
+                        width: parent.cardWidth
+                        boxId: modelData.id
+                        boxName: modelData.name
+                        boxDesc: modelData.description !== "" ? modelData.description : I18n.t("Власна добірка карток", "Custom card collection")
+                        cardCount: modelData.count
+                        accentColor: modelData.color || "#3b82f6"
+                        canDelete: true
+                        onBoxClicked: page.openBox(modelData.id, modelData.name, modelData.description)
+                        onDeleteClicked: trainingVM.deleteFolder(modelData.id)
                     }
                 }
             }
         }
     }
 
+    // Opened Box View (Design 4 3D Cards Grid)
+    ColumnLayout {
+        visible: !trainingVM.sessionActive && page.activeTab === "vault" && page.openBoxId !== ""
+        Layout.fillWidth: true
+        spacing: 14
+
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 12
+
+            TactileButton {
+                variant: "secondary"
+                iconLeft: "rotate-ccw"
+                iconSize: 13
+                text: I18n.t("Усі коробочки", "All boxes")
+                fontSize: Typography.xs
+                implicitHeight: 34
+                onClicked: page.openBoxId = ""
+            }
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 2
+                AppText {
+                    text: page.openBoxName + " (" + page.openBoxCards.length + ")"
+                    font.pixelSize: Typography.base
+                    font.weight: Typography.semibold
+                }
+                AppText {
+                    visible: page.openBoxDesc !== ""
+                    text: page.openBoxDesc
+                    color: Theme.zinc400
+                    font.pixelSize: Typography.micro
+                }
+            }
+
+            DarkTextField {
+                Layout.preferredWidth: 220
+                appearance: "solid"
+                placeholderText: I18n.t("Пошук у коробці…", "Search in box…")
+                text: page.vaultSearch
+                onTextChanged: page.vaultSearch = text
+            }
+
+            TactileButton {
+                variant: "primary"
+                text: I18n.t("Тренувати коробку", "Practice box")
+                iconRight: "arrow-right"
+                fontSize: Typography.xs
+                implicitHeight: 34
+                enabled: page.openBoxCards.length > 0
+                onClicked: trainingVM.startSessionForBox(page.openBoxId)
+            }
+        }
+
+        GridLayout {
+            Layout.fillWidth: true
+            columns: Math.max(1, Math.min(3, Math.floor(page.width / 320)))
+            columnSpacing: 14
+            rowSpacing: 14
+
+            Repeater {
+                model: page.openBoxCards.filter(c => {
+                    const q = page.vaultSearch.trim().toLowerCase()
+                    if (!q) return true
+                    return (c.question || "").toLowerCase().indexOf(q) >= 0 || (c.answer || "").toLowerCase().indexOf(q) >= 0
+                })
+                ShowcaseCard3D {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    cardData: modelData
+                }
+            }
+        }
+    }
+
     // =========================================================================
-    // ACTIVE SESSION: 3D FLIP FLASHCARD + INLINE VISIBLE NOTE
+    // TAB 3: FULL CATALOG ("Усі картки") — SAME DESIGN 4 3D CARDS + FILTERS
+    // =========================================================================
+    ColumnLayout {
+        visible: !trainingVM.sessionActive && page.activeTab === "catalog"
+        Layout.fillWidth: true
+        spacing: 14
+
+        DarkCard {
+            Layout.fillWidth: true
+            padding: 14
+
+            ColumnLayout {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                spacing: 10
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 10
+
+                    Flow {
+                        Layout.fillWidth: true
+                        spacing: 6
+                        Repeater {
+                            model: [
+                                { value: "all", label: I18n.t("Усі стеки", "All tracks") },
+                                { value: "frontend", label: "Frontend" },
+                                { value: "backend", label: "Backend" },
+                                { value: "devops", label: "DevOps" },
+                                { value: "qa", label: "QA" },
+                                { value: "pm", label: "PM" }
+                            ]
+                            TactileButton {
+                                required property var modelData
+                                variant: page.catDirection === modelData.value ? "primary" : "secondary"
+                                text: modelData.label
+                                fontSize: Typography.tiny
+                                implicitHeight: 28
+                                onClicked: { page.catDirection = modelData.value; page.refreshCatalog() }
+                            }
+                        }
+                    }
+
+                    DarkTextField {
+                        Layout.preferredWidth: 230
+                        appearance: "solid"
+                        placeholderText: I18n.t("Пошук карток…", "Search cards…")
+                        text: page.catSearch
+                        onTextChanged: { page.catSearch = text; page.refreshCatalog() }
+                    }
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 14
+
+                    Flow {
+                        spacing: 6
+                        Repeater {
+                            model: [
+                                { value: "all", label: I18n.t("Усі рівні", "All levels") },
+                                { value: "junior", label: "Junior" },
+                                { value: "middle", label: "Middle" },
+                                { value: "senior", label: "Senior" }
+                            ]
+                            TactileButton {
+                                required property var modelData
+                                variant: page.catLevel === modelData.value ? "primary" : "ghost"
+                                text: modelData.label
+                                fontSize: Typography.tiny
+                                implicitHeight: 26
+                                onClicked: { page.catLevel = modelData.value; page.refreshCatalog() }
+                            }
+                        }
+                    }
+
+                    Rectangle { width: 1; height: 18; color: Theme.borderFaint }
+
+                    Flow {
+                        spacing: 6
+                        Repeater {
+                            model: [
+                                { value: "all", label: I18n.t("Будь-який статус", "Any status") },
+                                { value: "known", label: I18n.t("Вивчені", "Known") },
+                                { value: "review", label: I18n.t("Не знаю", "Review") },
+                                { value: "unseen", label: I18n.t("Нові", "New") }
+                            ]
+                            TactileButton {
+                                required property var modelData
+                                variant: page.catStatus === modelData.value ? "primary" : "ghost"
+                                text: modelData.label
+                                fontSize: Typography.tiny
+                                implicitHeight: 26
+                                onClicked: { page.catStatus = modelData.value; page.refreshCatalog() }
+                            }
+                        }
+                    }
+
+                    Item { Layout.fillWidth: true }
+
+                    MonoText {
+                        text: I18n.t("Показано: %1", "Shown: %1").arg(page.catalogCards.length)
+                        color: Theme.zinc400
+                        font.pixelSize: Typography.tiny
+                    }
+                }
+            }
+        }
+
+        GridLayout {
+            Layout.fillWidth: true
+            columns: Math.max(1, Math.min(3, Math.floor(page.width / 320)))
+            columnSpacing: 14
+            rowSpacing: 14
+
+            Repeater {
+                model: page.catalogCards
+                ShowcaseCard3D {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    cardData: modelData
+                }
+            }
+        }
+    }
+
+    // =========================================================================
+    // ACTIVE FLASHCARD SESSION VIEW (3D Flip + Inline Note)
     // =========================================================================
     ColumnLayout {
         visible: trainingVM.sessionActive && !trainingVM.sessionCompleted
         Layout.fillWidth: true
-        Layout.fillHeight: true
-        Layout.maximumWidth: 780
+        Layout.maximumWidth: 760
         Layout.alignment: Qt.AlignHCenter
-        spacing: 14
+        spacing: 16
 
-        // Progress header
         RowLayout {
             Layout.fillWidth: true
-            MonoText {
-                text: I18n.t("Картка %1 з %2", "Card %1 of %2")
-                    .arg(trainingVM.currentIndex + 1)
-                    .arg(trainingVM.totalCount)
-                color: Theme.zinc400
-                font.pixelSize: Typography.xs
+            spacing: 12
+            TactileButton {
+                variant: "ghost"
+                iconLeft: "x"
+                iconSize: 13
+                text: I18n.t("Вийти", "Exit")
+                fontSize: Typography.xs
+                implicitHeight: 32
+                onClicked: trainingVM.exitSession()
             }
             Item { Layout.fillWidth: true }
-            Badge {
-                visible: trainingVM.currentCard.showingCase === true
-                tone: "blue"
-                text: I18n.t("Практичний кейс", "Practical case")
-                fontSize: Typography.tiny
+            MonoText {
+                text: (trainingVM.currentIndex + 1) + " / " + trainingVM.totalCount
+                color: Theme.zinc300
+                font.pixelSize: Typography.xs
             }
-            Badge {
-                tone: "neutral"
-                text: (trainingVM.currentCard.directionTitle || "") + " · " + (trainingVM.currentCard.levelLabel || "")
+            TactileButton {
+                variant: "secondary"
+                text: I18n.t("+ У коробку", "+ Box")
                 fontSize: Typography.tiny
+                implicitHeight: 28
+                onClicked: page.openBoxPicker(trainingVM.currentCard.id || "", trainingVM.currentCard.question || "")
             }
         }
 
         Rectangle {
             Layout.fillWidth: true
-            implicitHeight: 4
-            radius: 2
+            implicitHeight: 5
+            radius: 3
             color: Theme.zinc800
             Rectangle {
-                width: trainingVM.totalCount > 0 ? parent.width * ((trainingVM.currentIndex + 1) / trainingVM.totalCount) : 0
                 height: parent.height
-                radius: 2
+                radius: 3
                 color: Theme.blue500
-                Behavior on width { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+                width: parent.width * (trainingVM.totalCount > 0 ? Math.min(1.0, (trainingVM.currentIndex + 1) / trainingVM.totalCount) : 0)
+                Behavior on width { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
             }
         }
 
-        // 3D Flippable Card Container
+        // Active 3D Flip Card (explicit id so Rotation origin stays strictly centered)
         Item {
-            id: flipContainer
+            id: activeFlipCard
             Layout.fillWidth: true
-            Layout.fillHeight: true
-            Layout.minimumHeight: 360
+            implicitHeight: 320
 
-            property real flipAngle: trainingVM.answerRevealed ? 180 : 0
-            Behavior on flipAngle {
-                NumberAnimation { duration: 420; easing.type: Easing.InOutCubic }
+            readonly property string st: trainingVM.currentCard && trainingVM.currentCard.status ? trainingVM.currentCard.status : "unseen"
+            readonly property color accent: page.statusAccent(st)
+
+            transform: Rotation {
+                id: activeFlipRot
+                origin.x: activeFlipCard.width / 2
+                origin.y: activeFlipCard.height / 2
+                axis { x: 0; y: 1; z: 0 }
+                angle: trainingVM.answerRevealed ? 180 : 0
+                Behavior on angle { NumberAnimation { duration: 480; easing.type: Easing.OutCubic } }
             }
 
-            readonly property bool showingBack: flipAngle >= 90
-
+            // Question side
             Rectangle {
                 anchors.fill: parent
+                visible: activeFlipRot.angle < 90
                 radius: Theme.radiusLg
-                color: flipContainer.showingBack ? Theme.alpha(Theme.blue500, 0.06) : Theme.backgroundCard
+                color: "#121622"
                 border.width: 1
-                border.color: flipContainer.showingBack ? Theme.alpha(Theme.blue400, 0.45) : Theme.borderGlass
-
-                transform: Rotation {
-                    origin.x: flipContainer.width / 2
-                    origin.y: flipContainer.height / 2
-                    axis { x: 0; y: 1; z: 0 }
-                    angle: flipContainer.showingBack ? (flipContainer.flipAngle - 180) : flipContainer.flipAngle
-                }
+                border.color: Theme.alpha(activeFlipCard.accent, 0.5)
 
                 ColumnLayout {
                     anchors.fill: parent
                     anchors.margins: 24
                     spacing: 14
 
-                    // Card Header Row
                     RowLayout {
                         Layout.fillWidth: true
-                        Badge {
-                            tone: flipContainer.showingBack ? "emerald" : "blue"
-                            text: flipContainer.showingBack
-                                ? I18n.t("Еталонна відповідь", "Reference answer")
-                                : I18n.t("Питання", "Question")
-                            fontSize: Typography.tiny
+                        spacing: 8
+                        Rectangle { width: 7; height: 7; radius: 4; color: activeFlipCard.accent }
+                        MonoText {
+                            text: ((trainingVM.currentCard.directionTitle || "") + " / " + (trainingVM.currentCard.levelLabel || "")).toUpperCase()
+                            color: Theme.zinc400
+                            font.pixelSize: Typography.xs
                         }
                         Item { Layout.fillWidth: true }
-                        TactileButton {
-                            variant: "secondary"
-                            iconLeft: "refresh-cw"
-                            text: flipContainer.showingBack
-                                ? I18n.t("До питання", "Show question")
-                                : I18n.t("Обернути картку", "Flip card")
-                            fontSize: Typography.xs
-                            implicitHeight: 30
-                            onClicked: trainingVM.toggleFlip()
-                        }
+                        Spinner { visible: trainingVM.isTransformingCase; size: 14 }
                     }
 
-                    // Main Question / Answer Content
+                    Item { Layout.fillHeight: true }
+                    AppText {
+                        Layout.fillWidth: true
+                        text: trainingVM.currentCard.question || ""
+                        font.pixelSize: Typography.lg
+                        font.weight: Typography.semibold
+                        lineHeight: 1.4
+                        wrapMode: Text.WordWrap
+                    }
+                    Item { Layout.fillHeight: true }
+                }
+
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: trainingVM.toggleFlip()
+                }
+            }
+
+            // Answer side
+            Rectangle {
+                id: activeBack
+                anchors.fill: parent
+                visible: activeFlipRot.angle >= 90
+                radius: Theme.radiusLg
+                color: "#0f1420"
+                border.width: 1
+                border.color: Theme.alpha(activeFlipCard.accent, 0.55)
+                transform: Rotation {
+                    origin.x: activeBack.width / 2
+                    origin.y: activeBack.height / 2
+                    axis { x: 0; y: 1; z: 0 }
+                    angle: 180
+                }
+
+                ColumnLayout {
+                    anchors.fill: parent
+                    anchors.margins: 24
+                    spacing: 12
+
+                    MonoText {
+                        text: I18n.t("ВІДПОВІДЬ", "ANSWER")
+                        color: Theme.blue400
+                        font.pixelSize: Typography.xs
+                        font.weight: Typography.bold
+                    }
+
                     Flickable {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
-                        contentWidth: width
-                        contentHeight: cardContentCol.implicitHeight
+                        contentHeight: activeAns.implicitHeight
                         clip: true
-
-                        ColumnLayout {
-                            id: cardContentCol
-                            width: parent.width
-                            spacing: 10
-
-                            RowLayout {
-                                visible: trainingVM.isTransformingCase && !flipContainer.showingBack
-                                spacing: 8
-                                Spinner { size: 16; color: Theme.blue400 }
-                                AppText {
-                                    text: I18n.t("ШІ перетворює питання на робочий кейс…", "AI is turning this into a workplace case…")
-                                    color: Theme.blue300
-                                    font.pixelSize: Typography.xs
-                                }
-                            }
-
-                            AppText {
-                                Layout.fillWidth: true
-                                text: flipContainer.showingBack
-                                    ? (trainingVM.currentCard.answer || "")
-                                    : (trainingVM.currentCard.question || "")
-                                font.pixelSize: flipContainer.showingBack ? Typography.base : Typography.lg
-                                font.weight: flipContainer.showingBack ? Typography.normal : Typography.semibold
-                                color: flipContainer.showingBack ? Theme.zinc200 : Theme.textPrimary
-                                lineHeight: Typography.leadingRelaxed
-                                wrapMode: Text.WordWrap
-                            }
-                        }
-                    }
-
-                    // Immediately Visible Inline Note right on the card!
-                    Rectangle {
-                        Layout.fillWidth: true
-                        implicitHeight: inlineNoteCol.implicitHeight + 16
-                        radius: Theme.radiusMd
-                        color: Theme.alpha(Theme.zinc950, 0.7)
-                        border.width: 1
-                        border.color: Theme.borderSubtle
-
-                        ColumnLayout {
-                            id: inlineNoteCol
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.verticalCenter: parent.verticalCenter
-                            anchors.margins: 10
-                            spacing: 6
-
-                            RowLayout {
-                                Layout.fillWidth: true
-                                MonoText {
-                                    caps: true
-                                    text: I18n.t("Нотатка до картки", "Card note")
-                                    color: Theme.zinc500
-                                    font.pixelSize: Typography.micro
-                                }
-                                Item { Layout.fillWidth: true }
-                                TactileButton {
-                                    variant: "ghost"
-                                    text: I18n.t("Зберегти", "Save")
-                                    fontSize: Typography.micro
-                                    implicitHeight: 22
-                                    onClicked: {
-                                        const cid = trainingVM.currentCard.id || ""
-                                        if (cid !== "") {
-                                            notesVM.saveNote("question", cid, inlineNoteInput.text)
-                                        }
-                                    }
-                                }
-                            }
-
-                            TextArea {
-                                id: inlineNoteInput
-                                Layout.fillWidth: true
-                                implicitHeight: 54
-                                color: Theme.zinc200
-                                font.family: Theme.fontSans
-                                font.pixelSize: Typography.xs
-                                wrapMode: TextEdit.Wrap
-                                placeholderText: I18n.t("Ваша нотатка видно одразу тут — запишіть підказку або приклад…",
-                                                        "Your note is always visible here — add a hint or example…")
-                                placeholderTextColor: Theme.zinc500
-                                background: Item {}
-                                text: {
-                                    void(notesVM.revision)
-                                    const cid = trainingVM.currentCard.id || ""
-                                    return cid !== "" ? notesVM.noteText("question", cid) : ""
-                                }
-                                onEditingFinished: {
-                                    const cid = trainingVM.currentCard.id || ""
-                                    if (cid !== "") {
-                                        notesVM.saveNote("question", cid, text)
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // Quick Custom Folders Bar directly on card
-                    Flow {
-                        visible: trainingVM.customFolders.length > 0
-                        Layout.fillWidth: true
-                        spacing: 6
-
                         AppText {
-                            text: I18n.t("Папки:", "Folders:")
-                            color: Theme.zinc500
-                            font.pixelSize: Typography.tiny
-                        }
-
-                        Repeater {
-                            model: trainingVM.customFolders
-                            TactileButton {
-                                required property var modelData
-                                readonly property bool inF: (trainingVM.currentCard.folders || []).indexOf(modelData.id) >= 0
-                                variant: inF ? "primary" : "ghost"
-                                text: (inF ? "✓ " : "+ ") + modelData.name
-                                fontSize: Typography.tiny
-                                implicitHeight: 24
-                                leftPadding: 8
-                                rightPadding: 8
-                                onClicked: trainingVM.toggleCardInFolder(trainingVM.currentCard.id, modelData.id)
-                            }
+                            id: activeAns
+                            width: parent.width
+                            text: trainingVM.currentCard.answer || ""
+                            color: Theme.zinc100
+                            font.pixelSize: Typography.base
+                            lineHeight: 1.5
+                            wrapMode: Text.WordWrap
                         }
                     }
+                }
+
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: trainingVM.toggleFlip()
                 }
             }
         }
 
-        // Session Controls Row
+        // Inline session note
+        DarkCard {
+            Layout.fillWidth: true
+            padding: 12
+            RowLayout {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                spacing: 10
+                Icon { name: "sticky-note"; size: 14; color: Theme.blue400 }
+                DarkTextField {
+                    Layout.fillWidth: true
+                    appearance: "solid"
+                    placeholderText: I18n.t("Нотатка до цієї картки…", "Note for this card…")
+                    text: trainingVM.currentCard.note || ""
+                    onEditingFinished: trainingVM.saveCardNote(trainingVM.currentCard.id || "", text)
+                }
+            }
+        }
+
         RowLayout {
             Layout.fillWidth: true
-            spacing: 10
-
+            spacing: 12
             TactileButton {
-                visible: trainingVM.canGoBack
                 variant: "ghost"
-                iconLeft: "rotate-ccw"
-                text: I18n.t("Назад", "Prev")
-                implicitHeight: 42
+                text: I18n.t("Назад", "Back")
+                enabled: trainingVM.canGoBack
                 onClicked: trainingVM.previousCard()
             }
-
             TactileButton {
-                Layout.fillWidth: true
                 variant: "secondary"
                 iconLeft: "rotate-ccw"
-                text: I18n.t("Не знаю / Повторити", "Review again")
-                implicitHeight: 42
-                onClicked: trainingVM.markForReview()
-            }
-
-            TactileButton {
-                variant: "secondary"
-                iconLeft: "refresh-cw"
-                text: I18n.t("Обернути", "Flip")
-                implicitHeight: 42
+                text: trainingVM.answerRevealed ? I18n.t("Питання", "Question") : I18n.t("Показати відповідь", "Show answer")
                 onClicked: trainingVM.toggleFlip()
             }
-
+            Item { Layout.fillWidth: true }
             TactileButton {
-                Layout.fillWidth: true
+                variant: "secondary"
+                text: I18n.t("Не знаю", "Needs review")
+                onClicked: trainingVM.markForReview()
+            }
+            TactileButton {
                 variant: "primary"
-                iconLeft: "circle-check"
-                text: I18n.t("Знаю", "Know it")
-                implicitHeight: 42
-                glow: true
+                text: I18n.t("Знаю", "I know")
                 onClicked: trainingVM.markKnown()
             }
         }
     }
 
-    // =========================================================================
-    // SESSION COMPLETED SUMMARY
-    // =========================================================================
+    // Session Completed Summary
     DarkCard {
         visible: trainingVM.sessionActive && trainingVM.sessionCompleted
         Layout.fillWidth: true
-        Layout.maximumWidth: 720
+        Layout.maximumWidth: 620
         Layout.alignment: Qt.AlignHCenter
         padding: 28
 
         ColumnLayout {
             anchors.left: parent.left
             anchors.right: parent.right
-            spacing: 16
+            spacing: 14
 
             AppText {
-                text: I18n.t("Сесію завершено!", "Session complete!")
+                text: I18n.t("Сесію завершено", "Session completed")
                 font.pixelSize: Typography.xl
                 font.weight: Typography.bold
             }
-
+            AppText {
+                text: I18n.t("Знаю: %1 · Повторити: %2", "Known: %1 · Review: %2")
+                          .arg(trainingVM.knownInSessionCount).arg(trainingVM.reviewInSessionCount)
+                color: Theme.zinc300
+                font.pixelSize: Typography.base
+            }
             RowLayout {
                 Layout.fillWidth: true
-                spacing: 12
-                Badge { tone: "emerald"; text: I18n.t("Знаю: %1", "Known: %1").arg(trainingVM.knownInSessionCount) }
-                Badge { tone: "amber"; text: I18n.t("На повторення: %1", "For review: %1").arg(trainingVM.reviewInSessionCount) }
-            }
-
-            Repeater {
-                model: trainingVM.reviewMaterials
-                ResourceLinkRow {
-                    required property var modelData
-                    Layout.fillWidth: true
-                    title: modelData.title
-                    url: modelData.url
-                }
-            }
-
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 12
-
+                spacing: 10
                 TactileButton {
                     visible: trainingVM.hardCardsCount > 0
-                    variant: "primary"
-                    iconLeft: "refresh-cw"
-                    text: I18n.t("Повторити складні (%1)", "Retry hard cards (%1)").arg(trainingVM.hardCardsCount)
-                    implicitHeight: 42
+                    variant: "secondary"
+                    text: I18n.t("Повторити складні (%1)", "Retry hard (%1)").arg(trainingVM.hardCardsCount)
                     onClicked: trainingVM.retryHardCards()
                 }
+                Item { Layout.fillWidth: true }
                 TactileButton {
-                    variant: "secondary"
-                    text: I18n.t("Повернутися", "Done")
-                    implicitHeight: 42
+                    variant: "primary"
+                    text: I18n.t("Готово", "Done")
                     onClicked: trainingVM.exitSession()
                 }
             }
@@ -1337,63 +1755,104 @@ AppPage {
     }
 
     // =========================================================================
-    // MODAL OVERLAY: CREATE NEW FOLDER
+    // SOLID OPAQUE MODAL 1: NEW BOX ("Нова коробка")
     // =========================================================================
     Rectangle {
         parent: Overlay.overlay
         anchors.fill: parent
         visible: page.folderModalOpen
-        color: Qt.rgba(0, 0, 0, 0.72)
-        z: 90
+        color: Qt.rgba(0.02, 0.03, 0.05, 0.84)
+        z: 100
 
         MouseArea { anchors.fill: parent; onClicked: page.folderModalOpen = false }
 
-        DarkCard {
+        Rectangle {
             anchors.centerIn: parent
-            width: Math.min(440, parent.width - 40)
-            padding: 22
+            width: Math.min(parent.width - 40, 440)
+            implicitHeight: folderModalCol.implicitHeight + 44
+            radius: Theme.radiusLg
+            color: "#131722"
+            border.width: 1
+            border.color: Theme.alpha(Theme.zinc400, 0.22)
 
             MouseArea { anchors.fill: parent }
 
             ColumnLayout {
+                id: folderModalCol
                 anchors.left: parent.left
                 anchors.right: parent.right
-                spacing: 12
+                anchors.top: parent.top
+                anchors.margins: 22
+                spacing: 14
 
-                AppText {
-                    text: I18n.t("Нова папка для карток", "New flashcard folder")
-                    font.pixelSize: Typography.lg
-                    font.weight: Typography.bold
+                RowLayout {
+                    Layout.fillWidth: true
+                    AppText {
+                        Layout.fillWidth: true
+                        text: I18n.t("Нова коробка для карток", "New card box")
+                        font.pixelSize: Typography.base
+                        font.weight: Typography.bold
+                    }
+                    TactileButton {
+                        variant: "ghost"
+                        iconLeft: "x"
+                        iconSize: 14
+                        implicitHeight: 28
+                        onClicked: page.folderModalOpen = false
+                    }
                 }
 
-                DarkTextField {
-                    id: folderNameInput
+                ColumnLayout {
                     Layout.fillWidth: true
-                    placeholderText: I18n.t("Назва (напр., Перед співбесідою Python)…", "Name (e.g., Python interview)…")
+                    spacing: 5
+                    AppText { text: I18n.t("Назва коробки", "Box name"); color: Theme.zinc400; font.pixelSize: Typography.xs }
+                    DarkTextField {
+                        Layout.fillWidth: true
+                        appearance: "solid"
+                        placeholderText: I18n.t("Напр.: Перед співбесідою в Google", "e.g., Interview prep")
+                        text: page.newFolderName
+                        onTextChanged: page.newFolderName = text
+                    }
                 }
 
-                DarkTextField {
-                    id: folderDescInput
+                ColumnLayout {
                     Layout.fillWidth: true
-                    placeholderText: I18n.t("Короткий опис (необов'язково)…", "Short description (optional)…")
-                }
-
-                Flow {
-                    Layout.fillWidth: true
-                    spacing: 8
-                    Repeater {
-                        model: page.folderColors
-                        FilterPill {
-                            required property var modelData
-                            text: modelData.label
-                            activePill: page.newFolderColor === modelData.hex
-                            onClicked: page.newFolderColor = modelData.hex
-                        }
+                    spacing: 5
+                    AppText { text: I18n.t("Опис (необов'язково)", "Description (optional)"); color: Theme.zinc400; font.pixelSize: Typography.xs }
+                    DarkTextField {
+                        Layout.fillWidth: true
+                        appearance: "solid"
+                        placeholderText: I18n.t("Короткий опис добірки", "Short description")
+                        text: page.newFolderDesc
+                        onTextChanged: page.newFolderDesc = text
                     }
                 }
 
                 RowLayout {
                     Layout.fillWidth: true
+                    spacing: 8
+                    AppText { text: I18n.t("Акцент:", "Accent:"); color: Theme.zinc400; font.pixelSize: Typography.xs }
+                    Repeater {
+                        model: ["#3b82f6", "#10b981", "#ef4444"]
+                        Rectangle {
+                            required property string modelData
+                            width: 24; height: 24; radius: 12
+                            color: modelData
+                            border.width: page.newFolderColor === modelData ? 2 : 0
+                            border.color: "#ffffff"
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: page.newFolderColor = modelData
+                            }
+                        }
+                    }
+                    Item { Layout.fillWidth: true }
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 10
                     Item { Layout.fillWidth: true }
                     TactileButton {
                         variant: "ghost"
@@ -1405,11 +1864,11 @@ AppPage {
                         variant: "primary"
                         text: I18n.t("Створити", "Create")
                         implicitHeight: 34
+                        enabled: page.newFolderName.trim().length > 0
                         onClicked: {
-                            if (trainingVM.createFolder(folderNameInput.text, page.newFolderColor, folderDescInput.text)) {
-                                folderNameInput.text = ""
-                                folderDescInput.text = ""
+                            if (trainingVM.createFolder(page.newFolderName, page.newFolderColor, page.newFolderDesc)) {
                                 page.folderModalOpen = false
+                                toast.show(I18n.t("Коробку створено", "Box created"), "success")
                             }
                         }
                     }
@@ -1419,152 +1878,164 @@ AppPage {
     }
 
     // =========================================================================
-    // MODAL OVERLAY: AI FLASHCARD GENERATOR (UP TO 20 CARDS, PERSISTED)
+    // SOLID OPAQUE MODAL 2: AI CARD GENERATOR ("Створити власні картки з ШІ")
     // =========================================================================
     Rectangle {
         parent: Overlay.overlay
         anchors.fill: parent
         visible: page.aiModalOpen
-        color: Qt.rgba(0, 0, 0, 0.74)
-        z: 95
+        color: Qt.rgba(0.02, 0.03, 0.05, 0.86)
+        z: 100
 
-        MouseArea {
-            anchors.fill: parent
-            onClicked: if (!trainingVM.isGeneratingCards) page.aiModalOpen = false
-        }
+        MouseArea { anchors.fill: parent; onClicked: page.aiModalOpen = false }
 
-        DarkCard {
+        Rectangle {
             anchors.centerIn: parent
-            width: Math.min(640, parent.width - 40)
-            implicitHeight: Math.min(aiModalCol.implicitHeight + 48, parent.height - 60)
-            padding: 24
+            width: Math.min(parent.width - 40, 620)
+            height: Math.min(parent.height - 60, aiModalScroll.contentHeight + 48)
+            radius: Theme.radiusLg
+            color: "#131722"
+            border.width: 1
+            border.color: Theme.alpha(Theme.zinc400, 0.22)
 
             MouseArea { anchors.fill: parent }
 
             Flickable {
+                id: aiModalScroll
                 anchors.fill: parent
-                contentWidth: width
+                anchors.margins: 22
                 contentHeight: aiModalCol.implicitHeight
                 clip: true
 
                 ColumnLayout {
                     id: aiModalCol
-                    width: parent.width
-                    spacing: 12
+                    width: aiModalScroll.width
+                    spacing: 14
 
                     RowLayout {
                         Layout.fillWidth: true
-                        Icon { name: "bot"; size: 18; color: Theme.blue400 }
                         AppText {
                             Layout.fillWidth: true
-                            text: I18n.t("Створити власні картки з ШІ", "Create custom flashcards with AI")
-                            font.pixelSize: Typography.lg
+                            text: I18n.t("Створити власні картки з ШІ", "Create custom cards with AI")
+                            font.pixelSize: Typography.base
                             font.weight: Typography.bold
                         }
                         TactileButton {
                             variant: "ghost"
                             iconLeft: "x"
-                            text: ""
-                            implicitWidth: 32
-                            implicitHeight: 32
-                            enabled: !trainingVM.isGeneratingCards
+                            iconSize: 14
+                            implicitHeight: 28
                             onClicked: page.aiModalOpen = false
                         }
                     }
 
-                    MonoText { caps: true; text: I18n.t("Напрям", "Track"); font.weight: Typography.semibold }
-                    Flow {
+                    // Track
+                    ColumnLayout {
                         Layout.fillWidth: true
-                        spacing: 8
-                        Repeater {
-                            model: ["backend", "frontend", "devops", "qa", "pm"]
-                            FilterPill {
-                                required property string modelData
-                                text: modelData.toUpperCase()
-                                activePill: page.aiTrack === modelData
-                                onClicked: page.aiTrack = modelData
-                            }
-                        }
-                    }
-
-                    MonoText { caps: true; text: I18n.t("Тема або стек (необов'язково)", "Topic or stack (optional)"); font.weight: Typography.semibold }
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 8
-                        DarkTextField {
-                            id: aiTopicField
+                        spacing: 6
+                        MonoText { caps: true; text: I18n.t("Напрям", "Track"); color: Theme.zinc400; font.pixelSize: Typography.tiny }
+                        Flow {
                             Layout.fillWidth: true
-                            placeholderText: I18n.t("Напр.: FastAPI, Docker мережі, індекси PostgreSQL…",
-                                                    "e.g., FastAPI, Docker networking, PostgreSQL indexes…")
-                        }
-                        TactileButton {
-                            visible: backendVM.hasUserProfile
-                            variant: "secondary"
-                            text: I18n.t("З профілю", "From profile")
-                            fontSize: Typography.xs
-                            implicitHeight: 40
-                            onClicked: {
-                                const p = backendVM.userProfile
-                                const skills = (p.unknownSkills || []).concat(p.knownSkills || [])
-                                aiTopicField.text = skills.join(", ") || p.targetRole || ""
+                            spacing: 6
+                            Repeater {
+                                model: ["backend", "frontend", "devops", "qa", "pm"]
+                                TactileButton {
+                                    required property string modelData
+                                    variant: page.genDirection === modelData ? "primary" : "secondary"
+                                    text: modelData.toUpperCase()
+                                    fontSize: Typography.tiny
+                                    implicitHeight: 30
+                                    onClicked: page.genDirection = modelData
+                                }
                             }
                         }
                     }
 
+                    // Topic / stack
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
+                        MonoText { caps: true; text: I18n.t("Тема або стек (необов'язково)", "Topic or stack (optional)"); color: Theme.zinc400; font.pixelSize: Typography.tiny }
+                        DarkTextField {
+                            Layout.fillWidth: true
+                            appearance: "solid"
+                            placeholderText: I18n.t("Напр.: FastAPI, Docker мережі, індекси PostgreSQL…", "e.g., FastAPI, Docker networking…")
+                            text: page.genTopic
+                            onTextChanged: page.genTopic = text
+                        }
+                    }
+
+                    // Level & Count
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: 16
-
                         ColumnLayout {
                             Layout.fillWidth: true
                             spacing: 6
-                            MonoText { caps: true; text: I18n.t("Складність", "Level"); font.weight: Typography.semibold }
+                            MonoText { caps: true; text: I18n.t("Складність", "Level"); color: Theme.zinc400; font.pixelSize: Typography.tiny }
                             Flow {
-                                Layout.fillWidth: true
                                 spacing: 6
                                 Repeater {
-                                    model: page.levelOptions
-                                    FilterPill {
+                                    model: [
+                                        { value: "all", label: I18n.t("Усі", "All") },
+                                        { value: "junior", label: "Junior" },
+                                        { value: "middle", label: "Middle" },
+                                        { value: "senior", label: "Senior" }
+                                    ]
+                                    TactileButton {
                                         required property var modelData
+                                        variant: page.genLevel === modelData.value ? "primary" : "secondary"
                                         text: modelData.label
-                                        activePill: page.aiLevel === modelData.id
-                                        onClicked: page.aiLevel = modelData.id
+                                        fontSize: Typography.tiny
+                                        implicitHeight: 28
+                                        onClicked: page.genLevel = modelData.value
                                     }
                                 }
                             }
                         }
-
                         ColumnLayout {
-                            Layout.fillWidth: true
                             spacing: 6
-                            MonoText { caps: true; text: I18n.t("Кількість (макс. 20)", "Count (max 20)"); font.weight: Typography.semibold }
-                            Flow {
-                                Layout.fillWidth: true
+                            MonoText { caps: true; text: I18n.t("Кількість (макс. 20)", "Count (max 20)"); color: Theme.zinc400; font.pixelSize: Typography.tiny }
+                            RowLayout {
                                 spacing: 6
                                 Repeater {
                                     model: [5, 10, 15, 20]
-                                    FilterPill {
+                                    TactileButton {
                                         required property int modelData
+                                        variant: page.genCount === modelData ? "primary" : "secondary"
                                         text: String(modelData)
-                                        activePill: page.aiCount === modelData
-                                        onClicked: page.aiCount = modelData
+                                        fontSize: Typography.tiny
+                                        implicitHeight: 28
+                                        onClicked: page.genCount = modelData
                                     }
                                 }
                             }
                         }
                     }
 
-                    MonoText { caps: true; text: I18n.t("Вид питань", "Question type"); font.weight: Typography.semibold }
-                    Flow {
+                    // Kind
+                    ColumnLayout {
                         Layout.fillWidth: true
-                        spacing: 8
-                        Repeater {
-                            model: page.kindOptions
-                            FilterPill {
-                                required property var modelData
-                                text: modelData.label
-                                activePill: page.aiKind === modelData.id
-                                onClicked: page.aiKind = modelData.id
+                        spacing: 6
+                        MonoText { caps: true; text: I18n.t("Вид питань", "Question type"); color: Theme.zinc400; font.pixelSize: Typography.tiny }
+                        Flow {
+                            Layout.fillWidth: true
+                            spacing: 6
+                            Repeater {
+                                model: [
+                                    { value: "any", label: I18n.t("Будь-який", "Any") },
+                                    { value: "classic", label: I18n.t("Питання з бази", "Classic") },
+                                    { value: "cases", label: I18n.t("Практичні кейси", "Cases") },
+                                    { value: "transform", label: I18n.t("Кейс із бази (ШІ)", "AI Case") }
+                                ]
+                                TactileButton {
+                                    required property var modelData
+                                    variant: page.genKind === modelData.value ? "primary" : "secondary"
+                                    text: modelData.label
+                                    fontSize: Typography.tiny
+                                    implicitHeight: 28
+                                    onClicked: page.genKind = modelData.value
+                                }
                             }
                         }
                     }
@@ -1581,105 +2052,285 @@ AppPage {
                         TactileButton {
                             variant: "primary"
                             iconLeft: "bot"
-                            text: trainingVM.isGeneratingCards
-                                ? I18n.t("Генерація карток…", "Generating cards…")
-                                : I18n.t("Згенерувати картки", "Generate cards")
-                            implicitHeight: 38
-                            enabled: !trainingVM.isGeneratingCards
-                            onClicked: trainingVM.generateAiCards(page.aiTrack, page.aiLevel, aiTopicField.text, page.aiKind, page.aiCount)
+                            text: !page.aiReady
+                                ? page.aiNotReadyText
+                                : (trainingVM.isGeneratingCards ? I18n.t("Генерація…", "Generating…") : I18n.t("Згенерувати картки", "Generate cards"))
+                            busy: trainingVM.isGeneratingCards
+                            enabled: page.aiReady && !trainingVM.isGeneratingCards
+                            implicitHeight: 36
+                            onClicked: trainingVM.generateAiCards(page.genDirection, page.genLevel, page.genTopic, page.genKind, page.genCount)
                         }
-                        Spinner { visible: trainingVM.isGeneratingCards; size: 18; color: Theme.blue400 }
+                        Item { Layout.fillWidth: true }
                     }
 
-                    // Preview generated draft cards before saving
+                    // Generated drafts preview
                     ColumnLayout {
                         visible: trainingVM.generatedDraftCards.length > 0
                         Layout.fillWidth: true
                         spacing: 8
 
-                        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.borderSubtle }
-
-                        RowLayout {
-                            Layout.fillWidth: true
-                            AppText {
-                                Layout.fillWidth: true
-                                text: I18n.t("Згенеровано %1 карток — оберіть, які зберегти:", "Generated %1 cards — pick which to save:")
-                                    .arg(trainingVM.generatedDraftCards.length)
-                                font.weight: Typography.semibold
-                                font.pixelSize: Typography.sm
-                            }
-                            TactileButton {
-                                variant: "primary"
-                                iconLeft: "circle-check"
-                                text: I18n.t("Зберегти обрані", "Save selected")
-                                fontSize: Typography.xs
-                                implicitHeight: 32
-                                onClicked: {
-                                    let chosen = []
-                                    for (let i = 0; i < trainingVM.generatedDraftCards.length; ++i) {
-                                        if (page.aiSelectedMap[i] !== false) chosen.push(i)
-                                    }
-                                    trainingVM.saveGeneratedDraftCards(chosen, page.aiTargetFolderId)
-                                    page.aiModalOpen = false
-                                }
-                            }
+                        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.borderFaint }
+                        AppText {
+                            text: I18n.t("Згенеровано %1 карток — оберіть для збереження:", "Generated %1 cards — select to save:").arg(trainingVM.generatedDraftCards.length)
+                            color: Theme.zinc300
+                            font.pixelSize: Typography.xs
+                            font.weight: Typography.semibold
                         }
 
                         Repeater {
                             model: trainingVM.generatedDraftCards
                             Rectangle {
-                                id: draftRow
                                 required property var modelData
                                 required property int index
-                                readonly property bool checked: page.aiSelectedMap[index] !== false
-
+                                readonly property bool checked: Boolean(page.genSelectedIndices[index])
                                 Layout.fillWidth: true
-                                implicitHeight: draftCol.implicitHeight + 16
+                                implicitHeight: draftRow.implicitHeight + 16
                                 radius: Theme.radiusSm
-                                color: checked ? Theme.alpha(Theme.blue500, 0.08) : Theme.alpha(Theme.zinc950, 0.5)
+                                color: checked ? Theme.alpha("#3b82f6", 0.14) : "#171c28"
                                 border.width: 1
-                                border.color: checked ? Theme.alpha(Theme.blue400, 0.45) : Theme.borderSubtle
+                                border.color: checked ? Theme.alpha("#3b82f6", 0.5) : Theme.borderGlass
 
-                                TapHandler {
-                                    onTapped: {
-                                        let next = Object.assign({}, page.aiSelectedMap)
-                                        next[draftRow.index] = !draftRow.checked
-                                        page.aiSelectedMap = next
-                                    }
-                                }
-
-                                ColumnLayout {
-                                    id: draftCol
+                                RowLayout {
+                                    id: draftRow
                                     anchors.left: parent.left
                                     anchors.right: parent.right
                                     anchors.verticalCenter: parent.verticalCenter
                                     anchors.margins: 10
-                                    spacing: 4
-
-                                    RowLayout {
-                                        Layout.fillWidth: true
-                                        Icon {
-                                            name: draftRow.checked ? "circle-check" : "circle-plus"
-                                            size: 15
-                                            color: draftRow.checked ? Theme.blue400 : Theme.zinc500
-                                        }
-                                        AppText {
-                                            Layout.fillWidth: true
-                                            text: draftRow.modelData.question
-                                            font.weight: Typography.semibold
-                                            font.pixelSize: Typography.xs
-                                            wrapMode: Text.WordWrap
-                                        }
+                                    spacing: 10
+                                    Icon {
+                                        name: checked ? "circle-check" : "circle-plus"
+                                        size: 16
+                                        color: checked ? "#60a5fa" : Theme.zinc500
                                     }
-                                    AppText {
+                                    ColumnLayout {
                                         Layout.fillWidth: true
-                                        text: draftRow.modelData.answer
-                                        color: Theme.zinc400
-                                        font.pixelSize: Typography.tiny
-                                        wrapMode: Text.WordWrap
+                                        spacing: 2
+                                        AppText { Layout.fillWidth: true; text: modelData.question || ""; font.pixelSize: Typography.xs; font.weight: Typography.medium; wrapMode: Text.WordWrap }
+                                        AppText { Layout.fillWidth: true; text: modelData.answer || ""; color: Theme.zinc400; font.pixelSize: Typography.micro; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight }
+                                    }
+                                }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: {
+                                        const next = Object.assign({}, page.genSelectedIndices)
+                                        next[index] = !checked
+                                        page.genSelectedIndices = next
                                     }
                                 }
                             }
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 10
+                            Item { Layout.fillWidth: true }
+                            TactileButton {
+                                variant: "primary"
+                                text: I18n.t("Зберегти обрані", "Save selected")
+                                implicitHeight: 36
+                                onClicked: {
+                                    const idxs = []
+                                    for (let i = 0; i < trainingVM.generatedDraftCards.length; ++i) {
+                                        if (page.genSelectedIndices[i]) idxs.push(i)
+                                    }
+                                    const saved = trainingVM.saveGeneratedDraftCards(idxs, page.genTargetFolderId)
+                                    if (saved > 0) {
+                                        page.aiModalOpen = false
+                                        toast.show(I18n.t("Збережено карток: %1", "Saved cards: %1").arg(saved), "success")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // =========================================================================
+    // SOLID OPAQUE MODAL 3: CUSTOM BOX PICKER ("Додати у власну коробку")
+    // =========================================================================
+    Rectangle {
+        parent: Overlay.overlay
+        anchors.fill: parent
+        visible: page.boxPickerOpen
+        color: Qt.rgba(0.02, 0.03, 0.05, 0.84)
+        z: 100
+
+        MouseArea { anchors.fill: parent; onClicked: page.boxPickerOpen = false }
+
+        Rectangle {
+            anchors.centerIn: parent
+            width: Math.min(parent.width - 40, 420)
+            implicitHeight: pickerCol.implicitHeight + 40
+            radius: Theme.radiusLg
+            color: "#131722"
+            border.width: 1
+            border.color: Theme.alpha(Theme.zinc400, 0.22)
+
+            MouseArea { anchors.fill: parent }
+
+            ColumnLayout {
+                id: pickerCol
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.margins: 20
+                spacing: 12
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    AppText {
+                        Layout.fillWidth: true
+                        text: I18n.t("Додати у власні коробки", "Add to custom boxes")
+                        font.pixelSize: Typography.base
+                        font.weight: Typography.bold
+                    }
+                    TactileButton {
+                        variant: "ghost"
+                        iconLeft: "x"
+                        iconSize: 14
+                        implicitHeight: 28
+                        onClicked: page.boxPickerOpen = false
+                    }
+                }
+
+                AppText {
+                    Layout.fillWidth: true
+                    text: page.boxPickerCardTitle
+                    color: Theme.zinc400
+                    font.pixelSize: Typography.xs
+                    maximumLineCount: 2
+                    elide: Text.ElideRight
+                    wrapMode: Text.WordWrap
+                }
+
+                AppText {
+                    visible: trainingVM.customFolders.length === 0
+                    Layout.fillWidth: true
+                    text: I18n.t("У вас ще немає власних коробок. Створіть першу нижче.", "No custom boxes yet. Create one below.")
+                    color: Theme.zinc500
+                    font.pixelSize: Typography.xs
+                    wrapMode: Text.WordWrap
+                }
+
+                Repeater {
+                    model: trainingVM.customFolders
+                    Rectangle {
+                        required property var modelData
+                        readonly property var cardMatch: page.catalogCards.find(c => c.id === page.boxPickerCardId)
+                        readonly property bool inBox: cardMatch ? (cardMatch.folders || []).indexOf(modelData.id) >= 0 : false
+                        Layout.fillWidth: true
+                        implicitHeight: 38
+                        radius: Theme.radiusSm
+                        color: inBox ? Theme.alpha("#3b82f6", 0.16) : "#171c28"
+                        border.width: 1
+                        border.color: inBox ? Theme.alpha("#3b82f6", 0.55) : Theme.borderGlass
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 12
+                            anchors.rightMargin: 12
+                            spacing: 10
+                            Icon { name: inBox ? "circle-check" : "circle-plus"; size: 15; color: inBox ? "#60a5fa" : Theme.zinc500 }
+                            AppText { Layout.fillWidth: true; text: modelData.name; font.pixelSize: Typography.xs }
+                            MonoText { text: modelData.count; color: Theme.zinc400; font.pixelSize: Typography.tiny }
+                        }
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: trainingVM.toggleCardInFolder(page.boxPickerCardId, modelData.id)
+                        }
+                    }
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    TactileButton {
+                        variant: "secondary"
+                        iconLeft: "plus"
+                        iconSize: 12
+                        text: I18n.t("Нова коробка", "New box")
+                        fontSize: Typography.xs
+                        implicitHeight: 32
+                        onClicked: {
+                            page.boxPickerOpen = false
+                            page.newFolderName = ""
+                            page.newFolderDesc = ""
+                            page.folderModalOpen = true
+                        }
+                    }
+                    Item { Layout.fillWidth: true }
+                    TactileButton {
+                        variant: "primary"
+                        text: I18n.t("Готово", "Done")
+                        fontSize: Typography.xs
+                        implicitHeight: 32
+                        onClicked: page.boxPickerOpen = false
+                    }
+                }
+            }
+        }
+    }
+
+    // =========================================================================
+    // SOLID OPAQUE MODAL 4: INLINE CARD NOTE EDITOR
+    // =========================================================================
+    Rectangle {
+        parent: Overlay.overlay
+        anchors.fill: parent
+        visible: page.noteModalOpen
+        color: Qt.rgba(0.02, 0.03, 0.05, 0.84)
+        z: 100
+
+        MouseArea { anchors.fill: parent; onClicked: page.noteModalOpen = false }
+
+        Rectangle {
+            anchors.centerIn: parent
+            width: Math.min(parent.width - 40, 440)
+            implicitHeight: noteCol.implicitHeight + 40
+            radius: Theme.radiusLg
+            color: "#131722"
+            border.width: 1
+            border.color: Theme.alpha(Theme.zinc400, 0.22)
+
+            MouseArea { anchors.fill: parent }
+
+            ColumnLayout {
+                id: noteCol
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.margins: 20
+                spacing: 12
+
+                AppText {
+                    text: I18n.t("Нотатка до картки", "Card note")
+                    font.pixelSize: Typography.base
+                    font.weight: Typography.bold
+                }
+                DarkTextArea {
+                    id: cardNoteInput
+                    Layout.fillWidth: true
+                    implicitHeight: 110
+                    text: page.noteEditText
+                    onTextChanged: page.noteEditText = text
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    Item { Layout.fillWidth: true }
+                    TactileButton { variant: "ghost"; text: I18n.t("Скасувати", "Cancel"); implicitHeight: 32; onClicked: page.noteModalOpen = false }
+                    TactileButton {
+                        variant: "primary"
+                        text: I18n.t("Зберегти", "Save")
+                        implicitHeight: 32
+                        onClicked: {
+                            trainingVM.saveCardNote(page.noteEditCardId, page.noteEditText)
+                            page.noteModalOpen = false
+                            toast.show(I18n.t("Нотатку збережено", "Note saved"), "success")
                         }
                     }
                 }

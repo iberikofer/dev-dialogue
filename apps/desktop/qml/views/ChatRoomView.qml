@@ -902,30 +902,10 @@ AppPage {
                             AppToolTip {
                                 visible: camPrivacyClick.containsMouse
                                 text: chatVM.sessionLanguage === "uk"
-                                    ? "Локальний аналіз (%1 FPS + %2): кадри не виходять за межі ПК\nЗагалом: %3/100 (%9) · Наявність: %4 · Руки: %5 · Світло: %6 · Вигляд: %7 · Постава: %8 · Емоції: %10\nВрахування камери в балі відповіді: %11 (натисніть щоб перемкнути)"
-                                        .arg(webcamService.visionFps)
-                                        .arg(webcamService.visionModelName)
-                                        .arg(webcamService.visualScore)
-                                        .arg(webcamService.presenceScore)
-                                        .arg(webcamService.handsScore)
-                                        .arg(webcamService.lightingScore)
-                                        .arg(webcamService.appearanceScore)
-                                        .arg(webcamService.postureScore)
-                                        .arg(webcamService.detectedEmotionLabel)
-                                        .arg(webcamService.emotionScore)
-                                        .arg(webcamService.includeInScore ? "УВІМК. (15%)" : "ВИМК.")
-                                    : qsTr("Local privacy-first analysis (%1 FPS + %2): frames stay on device\nOverall: %3/100 (%9) · Presence: %4 · Hands: %5 · Light: %6 · Look: %7 · Posture: %8 · Emotion: %10\nInclude camera in answer score: %11 (click to toggle)")
-                                        .arg(webcamService.visionFps)
-                                        .arg(webcamService.visionModelName)
-                                        .arg(webcamService.visualScore)
-                                        .arg(webcamService.presenceScore)
-                                        .arg(webcamService.handsScore)
-                                        .arg(webcamService.lightingScore)
-                                        .arg(webcamService.appearanceScore)
-                                        .arg(webcamService.postureScore)
-                                        .arg(webcamService.detectedEmotionLabel)
-                                        .arg(webcamService.emotionScore)
-                                        .arg(webcamService.includeInScore ? "ON (15%)" : "OFF")
+                                    ? "Локальний аналіз відео — кадри не покидають ваш пристрій.\nВрахування камери в оцінці: %1"
+                                        .arg(webcamService.includeInScore ? "увімкнено (15%)" : "вимкнено")
+                                    : qsTr("Local video analysis — frames never leave your device.\nCamera contribution to score: %1")
+                                        .arg(webcamService.includeInScore ? "enabled (15%)" : "disabled")
                             }
                         }
                     }

@@ -295,6 +295,8 @@ void LocalStore::load() {
                 p.analysisSource = readJsonString(pJson, "analysisSource");
                 p.aiParagraphRaw = readJsonString(pJson, "aiParagraphRaw");
                 p.folderId = readJsonString(pJson, "folderId");
+                p.notes = readJsonString(pJson, "notes");
+                p.interviewCompleted = readJsonBool(pJson, "interviewCompleted", false);
                 p.createdAtIso = readJsonString(pJson, "createdAtIso");
                 p.updatedAtIso = readJsonString(pJson, "updatedAtIso");
                 if (pJson.contains("missingFrameworks") && pJson["missingFrameworks"].is_array()) {
@@ -319,6 +321,7 @@ void LocalStore::load() {
                         q.question = readJsonString(qj, "question");
                         q.answer = readJsonString(qj, "answer");
                         q.isGap = isGap;
+                        q.pinnedToPrompt = readJsonBool(qj, "pinnedToPrompt", false);
                         if (!q.question.isEmpty()) out.append(q);
                     }
                     return out;
@@ -349,6 +352,23 @@ void LocalStore::load() {
                             }
                         }
                         if (!t.id.isEmpty()) p.topics.append(t);
+                    }
+                }
+                if (pJson.contains("sessions") && pJson["sessions"].is_array()) {
+                    for (const auto& sj : pJson["sessions"]) {
+                        if (!sj.is_object()) continue;
+                        models::StudyPlanSession s;
+                        s.id = readJsonString(sj, "id");
+                        s.name = readJsonString(sj, "name");
+                        s.cardCount = readJsonInt(sj, "cardCount", 5);
+                        s.progressWeight = readJsonInt(sj, "progressWeight", 20);
+                        s.completed = readJsonBool(sj, "completed", false);
+                        if (sj.contains("cardIds") && sj["cardIds"].is_array()) {
+                            for (const auto& cid : sj["cardIds"]) {
+                                if (cid.is_string()) s.cardIds.append(toQt(cid.get<std::string>()));
+                            }
+                        }
+                        if (!s.id.isEmpty()) p.sessions.append(s);
                     }
                 }
                 m_studyPlans.append(p);
@@ -565,7 +585,8 @@ void LocalStore::save() {
                     {"topicId", toStd(q.topicId)},
                     {"tag", toStd(q.tag)},
                     {"question", toStd(q.question)},
-                    {"answer", toStd(q.answer)}
+                    {"answer", toStd(q.answer)},
+                    {"pinnedToPrompt", q.pinnedToPrompt}
                 });
             }
             return arr;
@@ -592,6 +613,19 @@ void LocalStore::save() {
                 {"materials", mats}
             });
         }
+        nlohmann::json sessionsArr = nlohmann::json::array();
+        for (const auto& s : p.sessions) {
+            nlohmann::json sCardIds = nlohmann::json::array();
+            for (const QString& cid : s.cardIds) sCardIds.push_back(toStd(cid));
+            sessionsArr.push_back({
+                {"id", toStd(s.id)},
+                {"name", toStd(s.name)},
+                {"cardCount", s.cardCount},
+                {"progressWeight", s.progressWeight},
+                {"completed", s.completed},
+                {"cardIds", sCardIds}
+            });
+        }
         studyPlansArr.push_back({
             {"id", toStd(p.id)},
             {"title", toStd(p.title)},
@@ -607,6 +641,9 @@ void LocalStore::save() {
             {"knownQuestions", writePlanQs(p.knownQuestions)},
             {"gapQuestions", writePlanQs(p.gapQuestions)},
             {"topics", topicsArr},
+            {"sessions", sessionsArr},
+            {"notes", toStd(p.notes)},
+            {"interviewCompleted", p.interviewCompleted},
             {"createdAtIso", toStd(p.createdAtIso)},
             {"updatedAtIso", toStd(p.updatedAtIso)}
         });

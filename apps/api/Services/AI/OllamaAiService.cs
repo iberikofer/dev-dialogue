@@ -72,17 +72,26 @@ public class OllamaAiService : IAiService
             _ => "основні технології та інструменти"
         };
 
+        var planCtx = (dto.StudyPlanContext ?? string.Empty).Trim();
+        var hasPlanCtx = !string.IsNullOrWhiteSpace(planCtx);
+
         var systemPrompt = isUk
             ? "Ти — Владислав, розумний український IT-інтерв'ювер.\n" +
-              "Перед технічними запитаннями познайомся з кандидатом: одним лаконічним вступним зверненням запитай, хто він, який має досвід, на яку посаду претендує та які саме технології/фреймворки використовує за обраним напрямком.\n" +
+              (hasPlanCtx
+                  ? "Ця співбесіда розпочата з персонального плану навчання кандидата. Коротко привітайся, підтверди, що ви йдете за його планом підготовки, і одразу постав перше технічне запитання, спираючись на контекст плану та прогалини нижче.\n"
+                  : "Перед технічними запитаннями познайомся з кандидатом: одним лаконічним вступним зверненням запитай, хто він, який має досвід, на яку посаду претендує та які саме технології/фреймворки використовує за обраним напрямком.\n") +
               "Пиши коротко, природно, на «ти», БЕЗ емодзі та БЕЗ зайвої води. Поверни ТІЛЬКИ JSON: {\"emotion\":\"smile\",\"actions_sequence\":[\"Smile\"],\"reply\":\"...\"}."
             : "You are Vladyslav, a smart IT interviewer.\n" +
-              "Before technical questions, briefly greet the candidate and ask about their background, experience, target role, and specific frameworks/tools they use for the selected track.\n" +
+              (hasPlanCtx
+                  ? "This interview was started from the candidate's personal study plan. Briefly greet them, acknowledge the study plan focus, and ask the first technical question grounded in the plan context and selected gaps below.\n"
+                  : "Before technical questions, briefly greet the candidate and ask about their background, experience, target role, and specific frameworks/tools they use for the selected track.\n") +
               "Keep it concise and natural, no emojis. Return ONLY JSON: {\"emotion\":\"smile\",\"actions_sequence\":[\"Smile\"],\"reply\":\"...\"}.";
 
         var userPrompt = isUk
-            ? $"Напрямок: {dir.ToUpperInvariant()}, рівень: {level}. Уточни про {domainExamplesUk}."
-            : $"Track: {dir.ToUpperInvariant()}, level: {level}. Ask about their experience, role, and stack.";
+            ? $"Напрямок: {dir.ToUpperInvariant()}, рівень: {level}." +
+              (hasPlanCtx ? $"\nКонтекст плану навчання:\n{planCtx}" : $" Уточни про {domainExamplesUk}.")
+            : $"Track: {dir.ToUpperInvariant()}, level: {level}." +
+              (hasPlanCtx ? $"\nStudy plan context:\n{planCtx}" : " Ask about their experience, role, and stack.");
 
         var json = await TryCallOllamaJsonAsync(systemPrompt, userPrompt, cancellationToken, numPredict: 180, temperature: 0.35);
         var reply = TrimIncompleteTrailingSentence(ExtractJsonString(json, "reply"));
@@ -1323,7 +1332,7 @@ public class OllamaAiService : IAiService
                 temperature,
                 repeat_penalty = 1.15,
                 num_predict = numPredict,
-                num_ctx = 8192
+                num_ctx = 4096
             }
         };
 

@@ -296,7 +296,7 @@ public sealed class LocalModelManager
                     stream = false,
                     options = new
                     {
-                        num_ctx = 8192
+                        num_ctx = 4096
                     }
                 };
                 using var resp = await http.PostAsJsonAsync($"{OllamaUrl}/api/generate", payload, CancellationToken.None);
@@ -1075,14 +1075,18 @@ public sealed class LocalModelManager
 
         try
         {
-            Process.Start(new ProcessStartInfo
+            var servePsi = new ProcessStartInfo
             {
                 FileName = exe,
                 Arguments = "serve",
                 UseShellExecute = false,
                 CreateNoWindow = true,
                 WindowStyle = ProcessWindowStyle.Hidden
-            });
+            };
+            servePsi.Environment["OLLAMA_FLASH_ATTENTION"] = "1";
+            servePsi.Environment["OLLAMA_KV_CACHE_TYPE"] = "q8_0";
+            servePsi.Environment["OLLAMA_KEEP_ALIVE"] = "30m";
+            Process.Start(servePsi);
         }
         catch (Exception ex)
         {

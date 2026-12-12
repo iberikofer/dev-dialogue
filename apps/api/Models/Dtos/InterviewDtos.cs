@@ -10,7 +10,10 @@ public record CreateInterviewDto(
     string Level,
 
     [Required(ErrorMessage = "Мова (Language) є обов'язковою")]
-    string Language
+    string Language,
+
+    [property: JsonPropertyName("studyPlanContext")]
+    string? StudyPlanContext = null
 );
 
 public record AvatarUiCommandDto(
