@@ -4,6 +4,7 @@
 #include <QString>
 #include <QStringList>
 #include <QVariantList>
+#include <QVariantMap>
 #include <memory>
 
 #include "services/InterviewService.hpp"
@@ -26,28 +27,22 @@ class ReportViewModel : public QObject, public support::BackendAware {
     Q_PROPERTY(QVariantList recommendations READ recommendations NOTIFY reportChanged)
     // Each entry: { question, score, comment, responseSeconds, userAnswer, accuracy, completeness, terminology, clarity, hasCriteria }
     Q_PROPERTY(QVariantList questionScores READ questionScores NOTIFY reportChanged)
+    // Up to two criteria whose average over the scored answers is below 75, weakest first:
+    // [{key: "completeness", score: 55}]. Drives the "how to answer" tips.
+    Q_PROPERTY(QVariantList weakCriteria READ weakCriteria NOTIFY reportChanged)
+    // The advice of the "Tips" block (see ReportTips.hpp), shared with the PDF.
+    Q_PROPERTY(QVariantMap tips READ tips NOTIFY uiLanguageChanged)
     Q_PROPERTY(int averageResponseSeconds READ averageResponseSeconds NOTIFY reportChanged)
     Q_PROPERTY(int totalDurationSeconds READ totalDurationSeconds NOTIFY reportChanged)
     Q_PROPERTY(QString timingAnalysis READ timingAnalysis NOTIFY reportChanged)
-    Q_PROPERTY(bool hasVisualAssessment READ hasVisualAssessment NOTIFY reportChanged)
-    Q_PROPERTY(int visualScore READ visualScore NOTIFY reportChanged)
-    Q_PROPERTY(int visualPresence READ visualPresence NOTIFY reportChanged)
-    Q_PROPERTY(int visualHands READ visualHands NOTIFY reportChanged)
-    Q_PROPERTY(int visualLighting READ visualLighting NOTIFY reportChanged)
-    Q_PROPERTY(int visualAppearance READ visualAppearance NOTIFY reportChanged)
-    Q_PROPERTY(int visualPosture READ visualPosture NOTIFY reportChanged)
-    Q_PROPERTY(int visualEmotionScore READ visualEmotionScore NOTIFY reportChanged)
-    Q_PROPERTY(QString visualDominantEmotion READ visualDominantEmotion NOTIFY reportChanged)
-    Q_PROPERTY(bool visualIncludedInScore READ visualIncludedInScore NOTIFY reportChanged)
-    Q_PROPERTY(QString visualSummary READ visualSummary NOTIFY reportChanged)
-    Q_PROPERTY(QString visualModel READ visualModel NOTIFY reportChanged)
-    Q_PROPERTY(int visualSamples READ visualSamples NOTIFY reportChanged)
     Q_PROPERTY(QString lastExportPath READ lastExportPath NOTIFY exportChanged)
     Q_PROPERTY(QString exportError READ exportError NOTIFY exportChanged)
     // Which interview the report is about: "frontend", "junior", "16.11.2026  10:49".
     Q_PROPERTY(QString direction READ direction NOTIFY reportChanged)
     Q_PROPERTY(QString level READ level NOTIFY reportChanged)
     Q_PROPERTY(QString dateText READ dateText NOTIFY reportChanged)
+    // The interview ran in adaptive mode (questions and level followed the profile).
+    Q_PROPERTY(bool adaptiveMode READ adaptiveMode NOTIFY reportChanged)
     // Why the report of a server interview could not be loaded; empty otherwise.
     Q_PROPERTY(QString errorMessage READ errorMessage NOTIFY reportChanged)
     // Language of the sample report shown when the backend is unreachable.
@@ -66,26 +61,16 @@ public:
     QStringList weaknesses() const;
     QVariantList recommendations() const;
     QVariantList questionScores() const;
+    QVariantList weakCriteria() const;
+    QVariantMap tips() const;
     int averageResponseSeconds() const { return m_report.averageResponseSeconds; }
     int totalDurationSeconds() const { return m_report.totalDurationSeconds; }
     QString timingAnalysis() const { return QString::fromStdString(m_report.timingAnalysis); }
-    bool hasVisualAssessment() const { return m_report.visualAssessment.has_value(); }
-    int visualScore() const { return m_report.visualAssessment ? m_report.visualAssessment->overallScore : 0; }
-    int visualPresence() const { return m_report.visualAssessment ? m_report.visualAssessment->presenceScore : 0; }
-    int visualHands() const { return m_report.visualAssessment ? m_report.visualAssessment->handsScore : 0; }
-    int visualLighting() const { return m_report.visualAssessment ? m_report.visualAssessment->lightingScore : 0; }
-    int visualAppearance() const { return m_report.visualAssessment ? m_report.visualAssessment->appearanceScore : 0; }
-    int visualPosture() const { return m_report.visualAssessment ? m_report.visualAssessment->postureScore : 0; }
-    int visualEmotionScore() const { return m_report.visualAssessment ? m_report.visualAssessment->emotionScore : 0; }
-    QString visualDominantEmotion() const { return m_report.visualAssessment ? QString::fromStdString(m_report.visualAssessment->dominantEmotion) : QStringLiteral("neutral"); }
-    bool visualIncludedInScore() const { return m_report.visualAssessment ? m_report.visualAssessment->includedInScore : false; }
-    QString visualSummary() const { return m_report.visualAssessment ? QString::fromStdString(m_report.visualAssessment->summary) : QString(); }
-    QString visualModel() const { return m_report.visualAssessment ? QString::fromStdString(m_report.visualAssessment->model) : QString(); }
-    int visualSamples() const { return m_report.visualAssessment ? m_report.visualAssessment->samplesAnalyzed : 0; }
     QString lastExportPath() const { return m_lastExportPath; }
     QString exportError() const { return m_exportError; }
     QString direction() const { return m_direction; }
     QString level() const { return m_level; }
+    bool adaptiveMode() const { return m_adaptiveMode; }
     QString dateText() const { return m_dateText; }
     QString errorMessage() const { return m_errorMessage; }
     QString uiLanguage() const { return m_uiLanguage; }
@@ -121,6 +106,7 @@ private:
     QString m_direction;
     QString m_level;
     QString m_dateText;
+    bool m_adaptiveMode{false};
     QString m_errorMessage;
     QString m_lastExportPath;
     QString m_exportError;

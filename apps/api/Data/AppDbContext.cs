@@ -1,6 +1,7 @@
 using DevDialogue.Api.Models.Entities;
 using DevDialogue.Models;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 namespace DevDialogue.Api.Data;
 
@@ -17,6 +18,15 @@ public class AppDbContext : DbContext
     // Legacy table for backwards compatibility
     public DbSet<Question> Questions => Set<Question>();
 
+    // Every time in the database is UTC, but SQLite keeps no mark of that: without the mark the JSON has no «Z»
+    // and the app shows UTC as if it were local time.
+    protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
+        => configurationBuilder.Properties<DateTime>().HaveConversion<UtcConverter>();
+
+    private sealed class UtcConverter() : ValueConverter<DateTime, DateTime>(
+        value => value,
+        value => DateTime.SpecifyKind(value, DateTimeKind.Utc));
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -28,6 +38,7 @@ public class AppDbContext : DbContext
             entity.HasKey(u => u.Id);
             entity.Property(u => u.Email).IsRequired();
             entity.Property(u => u.Role).HasDefaultValue("user");
+            entity.Property(u => u.LeaderboardOptIn).HasDefaultValue(false);
             entity.Property(u => u.DailyInterviewsCount).HasDefaultValue(0);
         });
 
@@ -41,6 +52,7 @@ public class AppDbContext : DbContext
             entity.Property(i => i.Language).HasDefaultValue("uk");
             entity.Property(i => i.Stage).HasDefaultValue("hard_skills");
             entity.Property(i => i.Status).HasDefaultValue("active");
+            entity.Property(i => i.AdaptiveMode).HasDefaultValue(false);
 
             entity.HasOne(i => i.User)
                   .WithMany(u => u.Interviews)
@@ -49,6 +61,8 @@ public class AppDbContext : DbContext
 
             entity.HasIndex(i => i.UserId).HasDatabaseName("idx_interviews_user_id");
             entity.HasIndex(i => i.CreatedAt).HasDatabaseName("idx_interviews_created_at");
+            entity.HasIndex(i => new { i.Status, i.Direction, i.Level, i.Score })
+                  .HasDatabaseName("idx_interviews_leaderboard");
         });
 
         // QuestionsBank mapping

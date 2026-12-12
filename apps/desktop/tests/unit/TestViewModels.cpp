@@ -19,6 +19,7 @@
 #include "services/AuthService.hpp"
 #include "services/InMemorySecureStorage.hpp"
 #include "services/InterviewService.hpp"
+#include "services/MicConsent.hpp"
 #include "tests/helpers/MockHttpServer.hpp"
 #include "viewmodels/AdminViewModel.hpp"
 #include "viewmodels/BackendStatusViewModel.hpp"
@@ -376,6 +377,49 @@ TEST_F(ViewModelTest, ChatSendsTheAnswerAndAppendsTheInterviewersReply) {
     ASSERT_EQ(requests.size(), 1);
     EXPECT_EQ(requests.first().toStdString(), "POST /api/interviews/interview-42/message");
     EXPECT_EQ(sentBody.value("content", ""), "A function with its scope.");
+    EXPECT_FALSE(sentBody.contains("voice"));
+}
+
+TEST_F(ViewModelTest, SubtitlesShowTheLastLineWithoutCode_AndMarkTheCandidatesOne) {
+    serve([](const Request&) {
+        models::SendMessageResponse reply;
+        reply.message = "Ось приклад:\n\n```js\nuseEffect(() => {}, []);\n```\n\nТут масив порожній.";
+        return jsonResponse(200, reply);
+    });
+
+    NavigationViewModel navigation;
+    ChatViewModel chat(interviewService, &navigation);
+    EXPECT_TRUE(chat.subtitleText().isEmpty());
+    chat.beginSession("interview-42", "frontend", "junior", "uk", "Що таке useEffect?", false);
+    EXPECT_EQ(chat.subtitleText().toStdString(), "Що таке useEffect?");
+    EXPECT_FALSE(chat.subtitleFromCandidate());
+
+    chat.sendAnswer(QString::fromUtf8("Ефект після рендеру."), true);
+    EXPECT_TRUE(chat.subtitleFromCandidate());
+    EXPECT_EQ(chat.subtitleText().toStdString(), "Ефект після рендеру.");
+    ASSERT_TRUE(waitUntil([&]() { return !chat.isBusy(); }));
+
+    EXPECT_FALSE(chat.subtitleFromCandidate());
+    EXPECT_EQ(chat.subtitleText().toStdString(), "Ось приклад: [приклад коду в чаті] Тут масив порожній.");
+}
+
+TEST_F(ViewModelTest, DictatedAnswerIsSentWithTheVoiceMark) {
+    nlohmann::json sentBody;
+    serve([&sentBody](const Request& request) {
+        sentBody = nlohmann::json::parse(request.body.toStdString(), nullptr, false);
+        models::SendMessageResponse reply;
+        reply.message = "Thanks.";
+        return jsonResponse(200, reply);
+    });
+
+    NavigationViewModel navigation;
+    ChatViewModel chat(interviewService, &navigation);
+    chat.beginSession("interview-42", "frontend", "junior", "uk", "What is useEffect?", false);
+
+    EXPECT_TRUE(chat.handleVoiceInput(QString::fromUtf8("юз-ефект запускає код після рендеру в ракет")).isEmpty());
+    ASSERT_TRUE(waitUntil([&]() { return !chat.isBusy(); }));
+
+    EXPECT_EQ(sentBody.value("voice", false), true);
 }
 
 TEST_F(ViewModelTest, ChatIgnoresBlankAnswersAndAnswersWithoutASession) {
@@ -595,6 +639,182 @@ TEST_F(ViewModelTest, ChatANewSessionDiscardsThePreviousTranscript) {
     EXPECT_EQ(chat.interviewId().toStdString(), "session-b");
 }
 
+TEST_F(ViewModelTest, ChatFollowsTheServerQuestionFlow) {
+    serve([](const Request& request) {
+        const nlohmann::json body = nlohmann::json::parse(request.body.toStdString());
+        const std::string action = body.contains("action") ? body.at("action").get<std::string>() : "";
+        const std::string content = body.value("content", "");
+        models::SendMessageResponse resp;
+        resp.totalQuestions = 5;
+        if (action == "next_question") {
+            resp.message = "Second question?";
+            resp.questionNumber = 2;
+            resp.answeredQuestions = 1;
+        } else if (content == "I am a frontend developer.") {
+            // Intro: a short reaction and the first question, no score.
+            resp.message = "Got it.\n\nFirst question?";
+            resp.questionNumber = 1;
+            resp.answeredQuestions = 0;
+        } else {
+            resp.message = "Partly right.";
+            resp.awaitingNextAction = true;
+            resp.lastScore = 64;
+            resp.criteriaBreakdown = {{"Accuracy", 70, 0.45}, {"Completeness", 60, 0.25},
+                                      {"Terminology", 65, 0.15}, {"Clarity", 55, 0.15}};
+            resp.suggestedActions = {"explain_reference", "explain_answer", "next_question"};
+            resp.questionNumber = 1;
+            resp.answeredQuestions = 1;
+        }
+        return jsonResponse(200, resp);
+    });
+
+    NavigationViewModel navigation;
+    ChatViewModel chat(interviewService, &navigation);
+    chat.beginSession("interview-5", "frontend", "junior", "en", "Hi, tell me about yourself?", false, 5);
+    EXPECT_EQ(chat.questionNumber(), 0);
+    EXPECT_EQ(chat.totalQuestions(), 5);
+
+    QString lastEmotion;
+    QObject::connect(&chat, &ChatViewModel::avatarReactRequested, &chat,
+                     [&](const QString& emotion, const QStringList&, const QJsonArray&) { lastEmotion = emotion; });
+
+    chat.sendAnswer("I am a frontend developer.");
+    // The interviewer thinks while the server answers.
+    EXPECT_EQ(lastEmotion, QString("thinking"));
+    ASSERT_TRUE(waitUntil([&]() { return !chat.isBusy(); }));
+    EXPECT_EQ(chat.questionNumber(), 1);
+    EXPECT_EQ(chat.candidateAnswersCount(), 0); // the intro is not an answer
+    EXPECT_EQ(chat.lastScore(), -1);
+
+    chat.sendAnswer("A closure keeps its scope.");
+    ASSERT_TRUE(waitUntil([&]() { return !chat.isBusy(); }));
+    EXPECT_EQ(chat.candidateAnswersCount(), 1);
+    EXPECT_EQ(chat.lastScore(), 64);
+    ASSERT_EQ(chat.lastCriteria().size(), 4);
+    EXPECT_EQ(chat.lastCriteria().at(0).toMap().value("name").toString(), QString("Accuracy"));
+    EXPECT_EQ(chat.lastCriteria().at(3).toMap().value("score").toInt(), 55);
+
+    chat.triggerFollowUpAction("next_question");
+    ASSERT_TRUE(waitUntil([&]() { return !chat.isBusy(); }));
+    EXPECT_EQ(chat.questionNumber(), 2);
+    EXPECT_EQ(chat.lastScore(), -1);
+    EXPECT_TRUE(chat.lastCriteria().isEmpty());
+}
+
+TEST_F(ViewModelTest, ChatFinishActionCompletesWithoutAClosingSpeech) {
+    serve([](const Request& request) {
+        if (request.path.endsWith("/complete")) {
+            models::CompleteInterviewResponse done;
+            done.score = 72;
+            return jsonResponse(200, done);
+        }
+        models::SendMessageResponse resp;
+        resp.message = "Right.";
+        resp.awaitingNextAction = true;
+        resp.lastScore = 80;
+        resp.suggestedActions = {"explain_answer", "finish"};
+        resp.questionNumber = 5;
+        resp.totalQuestions = 5;
+        resp.answeredQuestions = 5;
+        return jsonResponse(200, resp);
+    });
+
+    NavigationViewModel navigation;
+    ChatViewModel chat(interviewService, &navigation);
+    chat.beginSession("interview-8", "frontend", "junior", "en", "Last question?", false, 5);
+    chat.sendAnswer("Final answer.");
+    ASSERT_TRUE(waitUntil([&]() { return !chat.isBusy(); }));
+    ASSERT_TRUE(chat.hasSuggestedAction("finish"));
+
+    int score = -100;
+    QObject::connect(&chat, &ChatViewModel::interviewCompletedWithScore, &chat,
+                     [&](const QString&, const QString&, const QString&, int s) { score = s; });
+    const int rowsBefore = chat.messagesModel()->rowCount();
+
+    chat.triggerFollowUpAction("finish");
+    ASSERT_TRUE(waitUntil([&]() { return score != -100; }));
+
+    EXPECT_EQ(score, 72);
+    EXPECT_EQ(chat.messagesModel()->rowCount(), rowsBefore); // nothing said, nothing asked
+    EXPECT_EQ(navigation.currentViewIndex(), NavigationViewModel::Report);
+    EXPECT_EQ(requests.last().toStdString(), "POST /api/interviews/interview-8/complete");
+}
+
+TEST_F(ViewModelTest, ChatStaysInTheRoomWhenSavingTheResultFails) {
+    serve([](const Request&) { return jsonResponse(500, {{"message", "database is locked"}}); });
+
+    NavigationViewModel navigation;
+    ChatViewModel chat(interviewService, &navigation);
+    chat.beginSession("interview-9", "frontend", "junior", "uk", "Питання?", false, 5);
+
+    bool completed = false;
+    QObject::connect(&chat, &ChatViewModel::interviewCompleted, &chat, [&]() { completed = true; });
+
+    chat.completeInterview();
+    ASSERT_TRUE(waitUntil([&]() { return !chat.isCompleting(); }));
+
+    EXPECT_FALSE(completed);
+    EXPECT_TRUE(chat.hasActiveSession());
+    EXPECT_NE(navigation.currentViewIndex(), NavigationViewModel::Report);
+    EXPECT_TRUE(chat.errorMessage().contains("database is locked"));
+}
+
+TEST_F(ViewModelTest, ChatResumesServerProgressAndButtons) {
+    serve([](const Request&) {
+        models::InterviewDetail detail;
+        detail.id = "interview-3";
+        detail.language = models::InterviewLanguage::Uk;
+        detail.transcript = {
+            {"assistant", "Hi, tell me about yourself?", "2026-12-01T10:00:00Z"},
+            {"user", "I am a developer.", "2026-12-01T10:00:10Z"},
+            {"assistant", "Got it.", "2026-12-01T10:00:12Z"},
+            {"assistant", "First question?", "2026-12-01T10:00:12Z"},
+            {"user", "My answer.", "2026-12-01T10:01:00Z"},
+            {"assistant", "Partly right.", "2026-12-01T10:01:05Z"},
+        };
+        detail.questionNumber = 1;
+        detail.totalQuestions = 5;
+        detail.answeredQuestions = 1;
+        detail.awaitingNextAction = true;
+        detail.suggestedActions = {"explain_reference", "explain_answer", "next_question"};
+        return jsonResponse(200, detail);
+    });
+
+    NavigationViewModel navigation;
+    ChatViewModel chat(interviewService, &navigation);
+    chat.openSession("interview-3");
+    ASSERT_TRUE(waitUntil([&]() { return chat.messagesModel()->rowCount() == 6; }));
+
+    // Two user messages, but only one of them answered a question.
+    EXPECT_EQ(chat.candidateAnswersCount(), 1);
+    EXPECT_EQ(chat.questionNumber(), 1);
+    EXPECT_EQ(chat.totalQuestions(), 5);
+    EXPECT_TRUE(chat.awaitingNextAction());
+    EXPECT_EQ(chat.suggestedActions().size(), 3);
+}
+
+TEST_F(ViewModelTest, ChatWithoutServerProgressKeepsCountingItself) {
+    // The demo API sends no progress: the chat counts answers as before.
+    serve([](const Request&) {
+        models::SendMessageResponse resp;
+        resp.message = "Next question?";
+        resp.questionCount = 2;
+        return jsonResponse(200, resp);
+    });
+
+    NavigationViewModel navigation;
+    ChatViewModel chat(interviewService, &navigation);
+    chat.beginSession("interview-4", "frontend", "junior", "en", "First question?", false);
+    EXPECT_EQ(chat.questionNumber(), -1);
+
+    chat.sendAnswer("An answer.");
+    ASSERT_TRUE(waitUntil([&]() { return !chat.isBusy(); }));
+
+    EXPECT_EQ(chat.questionNumber(), -1);
+    EXPECT_EQ(chat.totalQuestions(), 5);
+    EXPECT_EQ(chat.candidateAnswersCount(), 0); // not scored, so the old rule takes it back
+}
+
 // ===========================================================================
 // ReportViewModel
 // ===========================================================================
@@ -689,6 +909,111 @@ TEST_F(ViewModelTest, ReportOfAServerInterviewThatFailsToLoadShowsAnError) {
     EXPECT_TRUE(report.errorMessage().contains("Database unavailable"));
 }
 
+TEST_F(ViewModelTest, ReportOfAnOldInterviewWithCameraData_ShowsNoCamera) {
+    serve([](const Request&) {
+        models::InterviewDetail detail;
+        detail.id = "interview-camera";
+        detail.direction = models::InterviewDirection::Frontend;
+        detail.level = models::InterviewLevel::Junior;
+        detail.createdAt = "2026-11-20T10:00:00Z";
+        models::InterviewFeedbackReport feedback;
+        feedback.summary = "Solid answers.";
+        feedback.score = 70;
+        models::QuestionScoreItem q1;
+        q1.question = "What does useEffect do?";
+        q1.score = 70;
+        q1.comment = "Missing the cleanup.";
+        q1.criteria = {{"accuracy", 75}, {"completeness", 60}, {"terminology", 70}, {"clarity", 72}};
+        feedback.questionScores = {q1};
+        detail.feedback = feedback;
+
+        // Saved before the camera was removed: a camera criterion and a camera summary in the JSON.
+        nlohmann::json body = detail;
+        body["feedback"]["question_scores"][0]["criteria"]["visual"] = 12;
+        body["feedback"]["visual_assessment"] = {
+            {"overall_score", 12}, {"presence_score", 0}, {"hands_score", 10}, {"lighting_score", 20},
+            {"appearance_score", 30}, {"posture_score", 10}, {"emotion_score", 15},
+            {"dominant_emotion", "absent"}, {"included_in_score", true}, {"samples_analyzed", 40}};
+        return jsonResponse(200, body);
+    });
+
+    ReportViewModel report(interviewService);
+    report.load("interview-camera");
+    ASSERT_TRUE(waitUntil([&]() { return !report.loading(); }));
+
+    ASSERT_TRUE(report.hasReport());
+    EXPECT_EQ(report.metaObject()->indexOfProperty("hasVisualAssessment"), -1);
+    ASSERT_EQ(report.questionScores().size(), 1);
+    const QVariantMap q = report.questionScores().first().toMap();
+    EXPECT_TRUE(q.value("hasCriteria").toBool());
+    EXPECT_FALSE(q.contains("hasVisual"));
+    EXPECT_FALSE(q.contains("visual"));
+}
+
+TEST_F(ViewModelTest, ReportTipsPickTheTwoWeakestCriteriaBelow75) {
+    serve([](const Request&) {
+        models::InterviewDetail detail;
+        detail.id = "interview-tips";
+        detail.direction = models::InterviewDirection::Backend;
+        detail.level = models::InterviewLevel::Junior;
+        detail.createdAt = "2026-11-20T10:00:00Z";
+        models::InterviewFeedbackReport feedback;
+        feedback.summary = "Mixed answers.";
+        feedback.score = 68;
+        models::QuestionScoreItem q1;
+        q1.question = "Q1";
+        q1.score = 70;
+        q1.criteria = {{"accuracy", 90}, {"completeness", 50}, {"terminology", 70}, {"clarity", 60}};
+        models::QuestionScoreItem q2;
+        q2.question = "Q2";
+        q2.score = 66;
+        q2.criteria = {{"accuracy", 80}, {"completeness", 60}, {"terminology", 76}, {"clarity", 70}};
+        models::QuestionScoreItem noCriteria;
+        noCriteria.question = "Intro";
+        noCriteria.score = 80;
+        feedback.questionScores = {q1, q2, noCriteria};
+        detail.feedback = feedback;
+        return jsonResponse(200, detail);
+    });
+
+    ReportViewModel report(interviewService);
+    report.load("interview-tips");
+    ASSERT_TRUE(waitUntil([&]() { return !report.loading(); }));
+
+    // Averages: accuracy 85, completeness 55, terminology 73, clarity 65.
+    const QVariantList weak = report.weakCriteria();
+    ASSERT_EQ(weak.size(), 2);
+    EXPECT_EQ(weak.at(0).toMap().value("key").toString(), QString("completeness"));
+    EXPECT_EQ(weak.at(0).toMap().value("score").toInt(), 55);
+    EXPECT_EQ(weak.at(1).toMap().value("key").toString(), QString("clarity"));
+    EXPECT_EQ(weak.at(1).toMap().value("score").toInt(), 65);
+}
+
+TEST_F(ViewModelTest, ReportTipsHaveNoWeakCriteriaWhenAllAre75OrMore) {
+    serve([](const Request&) {
+        models::InterviewDetail detail;
+        detail.id = "interview-strong";
+        detail.direction = models::InterviewDirection::Qa;
+        detail.level = models::InterviewLevel::Middle;
+        detail.createdAt = "2026-11-20T10:00:00Z";
+        models::InterviewFeedbackReport feedback;
+        feedback.score = 85;
+        models::QuestionScoreItem q1;
+        q1.question = "Q1";
+        q1.score = 85;
+        q1.criteria = {{"accuracy", 90}, {"completeness", 75}, {"terminology", 80}, {"clarity", 88}};
+        feedback.questionScores = {q1};
+        detail.feedback = feedback;
+        return jsonResponse(200, detail);
+    });
+
+    ReportViewModel report(interviewService);
+    report.load("interview-strong");
+    ASSERT_TRUE(waitUntil([&]() { return !report.loading(); }));
+    ASSERT_TRUE(report.hasReport());
+    EXPECT_TRUE(report.weakCriteria().isEmpty());
+}
+
 TEST_F(ViewModelTest, ReportShowsTimingMetricsAndExportsValidPdf) {
     serve([](const Request&) {
         models::InterviewDetail detail;
@@ -745,6 +1070,18 @@ TEST_F(ViewModelTest, ReportShowsTimingMetricsAndExportsValidPdf) {
     const QByteArray header = pdfFile.read(8);
     EXPECT_TRUE(header.startsWith("%PDF-"));
     EXPECT_GT(pdfFile.size(), 1500);
+}
+
+TEST_F(ViewModelTest, PdfExportSpeaksTheInterfaceLanguage) {
+    ReportViewModel report(interviewService);
+
+    report.setUiLanguage("uk");
+    report.exportPdf();
+    EXPECT_EQ(report.exportError().toStdString(), "Немає звіту для експорту.");
+
+    report.setUiLanguage("en");
+    report.exportPdf();
+    EXPECT_EQ(report.exportError().toStdString(), "No report loaded to export.");
 }
 
 TEST_F(ViewModelTest, ReportOfAServerInterviewNeedsTheServer) {
@@ -1459,6 +1796,222 @@ TEST_F(ViewModelTest, ChatAppliesBackendAvatarEmotionAndUiCommands) {
     EXPECT_EQ(spokenUi.size(), 2);
     EXPECT_TRUE(chat.glassesVisible());
     EXPECT_EQ(chat.avatarGender(), QString("Female"));
+}
+
+TEST_F(ViewModelTest, ChatSpeechLeavesCodeBlocksInTheChatOnly) {
+    const QString message = QStringLiteral(
+        "useEffect запускає код після рендеру.\n\n"
+        "```js\nuseEffect(() => {\n  return () => clearInterval(id);\n}, []);\n```\n\n"
+        "Часта помилка — **забути** `cleanup`.");
+
+    EXPECT_EQ(ChatViewModel::speechText(message),
+              QString("useEffect запускає код після рендеру. Часта помилка — забути cleanup."));
+    // A block cut off midway is not read out either.
+    EXPECT_EQ(ChatViewModel::speechText(QStringLiteral("Ось приклад.\n```js\nconst x = 1;")),
+              QString("Ось приклад."));
+    EXPECT_EQ(ChatViewModel::speechText(QStringLiteral("```\nlet a = 1;\n```")), QString());
+}
+
+TEST_F(ViewModelTest, LongRepliesAreSpokenByTwoOrThreeWholeSentences) {
+    // Three short sentences fit; the fourth stays in the chat.
+    EXPECT_EQ(ChatViewModel::spokenPart(QStringLiteral(
+                  "Неконтрольований компонент зберігає значення в DOM. Його читають через ref.current.value. Третє речення. Четверте.")),
+              QString("Неконтрольований компонент зберігає значення в DOM. Його читають через ref.current.value. Третє речення."));
+
+    // A third sentence that goes over 300 characters is left out whole, never cut in the middle.
+    const QString first = QStringLiteral("Ви визначили важливість оцінки бізнес-втрат та встановлення RPO/RTO.");
+    const QString second = QStringLiteral("Однак, вам варто було б розширити цю відповідь і сказати, хто вмикає резервний регіон.");
+    const QString third = QStringLiteral(
+        "Я чекав від вас більш конкретного обговорення того, як саме ви плануєте маршрутизувати трафік у разі відмови "
+        "основного регіону, і які інструменти для цього візьмете.");
+    EXPECT_EQ(ChatViewModel::spokenPart(first + " " + second + " " + third), first + " " + second);
+
+    // Two sentences are said even when they are long, so the thought is complete.
+    const QString longOne = QStringLiteral("Слово ").repeated(40).trimmed() + ".";
+    EXPECT_EQ(ChatViewModel::spokenPart(longOne + " " + longOne + " Кінець."), longOne + " " + longOne);
+
+    // Dots inside words, numbers, operators and abbreviations do not end a sentence.
+    EXPECT_EQ(ChatViewModel::spokenPart(QStringLiteral(
+                  "У React.js 18.2 є хуки, напр. Suspense, стан і т. д. в одному місці. Оператор ?. Array не змінює. Третє. Четверте.")),
+              QString("У React.js 18.2 є хуки, напр. Suspense, стан і т. д. в одному місці. Оператор ?. Array не змінює. Третє."));
+    // List numbers are not sentences.
+    EXPECT_EQ(ChatViewModel::spokenPart(QStringLiteral("Є три кроки. 1. Рендер. 2. Коміт. 3. Ефекти.")),
+              QString("Є три кроки. 1. Рендер. 2. Коміт."));
+
+    // A short reply is spoken whole.
+    EXPECT_EQ(ChatViewModel::spokenPart(QStringLiteral("Бал 72. Бракує прикладу з кодом!")),
+              QString("Бал 72. Бракує прикладу з кодом!"));
+    EXPECT_EQ(ChatViewModel::spokenPart(QStringLiteral("Одне речення без крапки")),
+              QString("Одне речення без крапки"));
+    EXPECT_EQ(ChatViewModel::spokenPart(QString()), QString());
+}
+
+TEST_F(ViewModelTest, ReferenceAndScoreExplanationAreSpokenShort_TheChatKeepsTheFullText) {
+    const std::string reference =
+        "Неконтрольований компонент зберігає значення в самому DOM.\n\n"
+        "```jsx\nconst v = inputRef.current.value;\n```\n\n"
+        "Обирайте його для простих форм, а контрольований — коли треба перевіряти ввід.";
+    serve([reference](const Request& request) {
+        const nlohmann::json reqBody = nlohmann::json::parse(request.body.toStdString());
+        const std::string action = reqBody.contains("action") ? reqBody.at("action").get<std::string>() : "";
+        models::SendMessageResponse resp;
+        resp.questionCount = 1;
+        resp.awaitingNextAction = true;
+        if (action == "explain_reference") {
+            resp.message = reference;
+            resp.suggestedActions = {"explain_answer", "next_question"};
+        } else if (action == "explain_answer") {
+            resp.message = "Бал 72. Бракує прикладу з кодом. Решта відповіді точна.";
+            resp.suggestedActions = {"next_question"};
+        } else {
+            resp.message = "Бракує того, як читати значення поля. Решта правильна.";
+            resp.suggestedActions = {"explain_reference", "explain_answer", "next_question"};
+        }
+        return jsonResponse(200, resp);
+    });
+
+    NavigationViewModel navigation;
+    ChatViewModel chat(interviewService, &navigation);
+    chat.beginSession("interview-77", "frontend", "junior", "uk", "First question", false);
+    QStringList spoken;
+    QObject::connect(&chat, &ChatViewModel::avatarSpeakRequested,
+                     [&](const QString& text, const QString&, const QStringList&, const QJsonArray&) { spoken.append(text); });
+
+    chat.sendAnswer("My answer");
+    ASSERT_TRUE(waitUntil([&]() { return !chat.isBusy(); }));
+    chat.triggerFollowUpAction("explain_reference");
+    ASSERT_TRUE(waitUntil([&]() { return !chat.isBusy(); }));
+    chat.triggerFollowUpAction("explain_answer");
+    ASSERT_TRUE(waitUntil([&]() { return !chat.isBusy(); }));
+
+    ASSERT_GE(spoken.size(), 3);
+    // A reaction is short already and is spoken whole.
+    EXPECT_EQ(spoken.at(spoken.size() - 3), QString("Бракує того, як читати значення поля. Решта правильна."));
+    EXPECT_EQ(spoken.at(spoken.size() - 2),
+              QString("Неконтрольований компонент зберігає значення в самому DOM. "
+                      "Обирайте його для простих форм, а контрольований — коли треба перевіряти ввід."));
+    EXPECT_EQ(spoken.last(), QString("Бал 72. Бракує прикладу з кодом. Решта відповіді точна."));
+    // The chat keeps the whole reference, code included.
+    const int rows = chat.messagesModel()->rowCount();
+    EXPECT_TRUE(cell(chat.messagesModel(), rows - 3, MessageListModel::ContentRole).contains("inputRef.current.value"));
+}
+
+TEST_F(ViewModelTest, DictationFillsTheInputAndSendsNothing) {
+    NavigationViewModel navigation;
+    ChatViewModel chat(interviewService, &navigation);
+    chat.beginSession("session-local", "frontend", "junior", "uk", QString(), true);
+    const int rowsBefore = chat.messagesModel()->rowCount();
+
+    EXPECT_EQ(chat.handleDictation(QStringLiteral("  Хук запускає ефект після рендеру. ")),
+              QStringLiteral("Хук запускає ефект після рендеру."));
+    EXPECT_EQ(chat.messagesModel()->rowCount(), rowsBefore);
+    EXPECT_EQ(chat.candidateAnswersCount(), 0);
+
+    EXPECT_EQ(chat.handleDictation(QStringLiteral("Yeah, um.")), QString());
+    EXPECT_FALSE(chat.voiceNotice().isEmpty());
+    EXPECT_EQ(chat.messagesModel()->rowCount(), rowsBefore);
+}
+
+TEST_F(ViewModelTest, VoiceFillerAndNoiseAreNotSpeech) {
+    for (const char* noise : {"", "  ", "...", "Е.", "е-е", "Еее, мм…", "Ну, е.", "Гм", "uh", "Um, hmm.", "Мм-м",
+                              "Yeah, um.", "Okay.", "OK, uh", "Ну, так.", "Так", "Ага, гм"}) {
+        EXPECT_TRUE(ChatViewModel::isFillerSpeech(QString::fromUtf8(noise))) << noise;
+    }
+    for (const char* words : {"Не знаю", "далі", "useEffect", "Е-е, хук запускає ефект після рендеру",
+                              "Так, стан живе в React", "Yeah, um, the hook runs after render", "I don't know"}) {
+        EXPECT_FALSE(ChatViewModel::isFillerSpeech(QString::fromUtf8(words))) << words;
+    }
+}
+
+TEST_F(ViewModelTest, VoiceCommandsAreMatchedOnlyByTheirWords) {
+    EXPECT_EQ(ChatViewModel::voiceCommand(QStringLiteral("Далі, будь ласка")), QString("next_question"));
+    EXPECT_EQ(ChatViewModel::voiceCommand(QStringLiteral("Наступне питання")), QString("next_question"));
+    EXPECT_EQ(ChatViewModel::voiceCommand(QStringLiteral("Next question")), QString("next_question"));
+    EXPECT_EQ(ChatViewModel::voiceCommand(QStringLiteral("Покажи еталон")), QString("explain_reference"));
+    EXPECT_EQ(ChatViewModel::voiceCommand(QStringLiteral("Поясни мій бал")), QString("explain_answer"));
+    EXPECT_EQ(ChatViewModel::voiceCommand(QStringLiteral("Завершити співбесіду")), QString("finish"));
+    // Anything else is not a command: no default action.
+    EXPECT_EQ(ChatViewModel::voiceCommand(QStringLiteral("е-е")), QString());
+    EXPECT_EQ(ChatViewModel::voiceCommand(QStringLiteral("Ну, я думаю, що це про стан")), QString());
+    EXPECT_EQ(ChatViewModel::voiceCommand(QStringLiteral("Не знаю")), QString());
+    // «далі» inside a spoken answer is not a command.
+    EXPECT_EQ(ChatViewModel::voiceCommand(QStringLiteral("Компонент рендериться, а далі запускається ефект і прибирання")),
+              QString());
+}
+
+TEST_F(ViewModelTest, VoiceNoiseAfterAnAnswer_DoesNotMoveToTheNextQuestion) {
+    QStringList actionsSent;
+    serve([&actionsSent](const Request& request) {
+        const nlohmann::json reqBody = nlohmann::json::parse(request.body.toStdString());
+        const std::string action = reqBody.contains("action") ? reqBody.at("action").get<std::string>() : "";
+        actionsSent.append(QString::fromStdString(action.empty() ? std::string("answer") : action));
+        models::SendMessageResponse resp;
+        resp.questionCount = 1;
+        if (action == "next_question") {
+            resp.message = "Second question.";
+            resp.awaitingNextAction = false;
+        } else {
+            resp.message = "Бракує прикладу.";
+            resp.awaitingNextAction = true;
+            resp.suggestedActions = {"explain_reference", "explain_answer", "next_question"};
+        }
+        return jsonResponse(200, resp);
+    });
+
+    NavigationViewModel navigation;
+    ChatViewModel chat(interviewService, &navigation);
+    chat.beginSession("interview-voice", "frontend", "junior", "uk", "First question", false);
+    // Before a score there are no actions, so no buttons and no hint in the subtitles.
+    EXPECT_TRUE(chat.voiceCommandWords().isEmpty());
+
+    // Noise instead of an answer is not sent at all.
+    EXPECT_EQ(chat.handleVoiceInput(QStringLiteral("Е-е.")), QString());
+    EXPECT_TRUE(actionsSent.isEmpty());
+    EXPECT_FALSE(chat.voiceNotice().isEmpty());
+
+    EXPECT_EQ(chat.handleVoiceInput(QStringLiteral("Хук запускає ефект після рендеру")), QString());
+    ASSERT_TRUE(waitUntil([&]() { return !chat.isBusy(); }));
+    ASSERT_TRUE(chat.awaitingNextAction());
+    EXPECT_TRUE(chat.voiceNotice().isEmpty());
+    // The hint under the buttons in the subtitles names the same words.
+    EXPECT_EQ(chat.voiceCommandWords(), QString::fromUtf8("«далі», «еталон», «поясни бал»"));
+
+    // Noise or unrelated words while the buttons are shown change nothing.
+    chat.handleVoiceInput(QStringLiteral("мм"));
+    chat.handleVoiceInput(QStringLiteral("Ну, я думаю, що це про стан"));
+    QCoreApplication::processEvents();
+    EXPECT_EQ(actionsSent, QStringList{"answer"});
+    EXPECT_TRUE(chat.awaitingNextAction());
+    EXPECT_TRUE(chat.voiceNotice().contains(QString::fromUtf8("далі")));
+
+    // A real command still works.
+    chat.handleVoiceInput(QStringLiteral("Далі"));
+    ASSERT_TRUE(waitUntil([&]() { return !chat.isBusy(); }));
+    EXPECT_EQ(actionsSent, (QStringList{"answer", "next_question"}));
+    EXPECT_FALSE(chat.awaitingNextAction());
+}
+
+TEST_F(ViewModelTest, MicIsBlockedWhenWindowsDeniesDesktopApps) {
+    using devdialogue::services::micConsentAllows;
+    EXPECT_TRUE(micConsentAllows("Allow", "Allow", "Allow"));
+    EXPECT_TRUE(micConsentAllows("", "", ""));
+    // "Let desktop apps access your microphone" off: this app cannot record.
+    EXPECT_FALSE(micConsentAllows("Allow", "Deny", "Allow"));
+    EXPECT_FALSE(micConsentAllows("Deny", "Allow", "Allow"));
+    EXPECT_FALSE(micConsentAllows("Allow", "", "deny"));
+}
+
+TEST_F(ViewModelTest, VoiceProblemsAreShownToTheCandidate) {
+    NavigationViewModel navigation;
+    ChatViewModel chat(interviewService, &navigation);
+    chat.beginSession("interview-voice-2", "frontend", "junior", "uk", "First question", false);
+
+    chat.showVoiceNotice(QStringLiteral("no_speech"));
+    EXPECT_FALSE(chat.voiceNotice().isEmpty());
+    const QString noSpeech = chat.voiceNotice();
+    chat.showVoiceNotice(QStringLiteral("error"));
+    EXPECT_NE(chat.voiceNotice(), noSpeech);
+    EXPECT_FALSE(chat.voiceNotice().isEmpty());
 }
 
 TEST_F(ViewModelTest, BackendHardwareRecommenderSelectsAppropriateModelTier) {

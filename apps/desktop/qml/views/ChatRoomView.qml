@@ -8,7 +8,7 @@ import DevDialogue.App
 // Zoom-style Interview Room:
 // - When Chat is closed: Sidebar visible on left; 50/50 Zoom tiles (Vladyslav + You).
 // - When Chat is opened: Sidebar hides (Main.qml), Chat Drawer opens on the LEFT
-//   for maximum space, and BOTH Video Tiles (Vladyslav + your icon/webcam) stay visible.
+//   for maximum space, and BOTH Tiles (Vladyslav + your icon) stay visible.
 AppPage {
     id: page
 
@@ -17,9 +17,56 @@ AppPage {
     property bool sidebarExpanded: true
     property bool chatOpen: false
     property bool devicePromptShownThisRun: false
+    // Which mic started the recording: "input" (chat field) dictates into the answer box,
+    // "send" (panel or shortcut with the chat closed) sends the answer at once.
+    property string micTarget: "send"
+    // Last voice result for the panel status: what was recognised, or what went wrong. Clears after a few seconds.
+    property string voiceResult: ""
+    property bool voiceResultIsProblem: false
+
+    // The candidate's own line stays in the subtitles until the interviewer's reply is there,
+    // and at least four seconds, so a quick reply does not wipe it before it can be read.
+    property string heldAnswer: ""
+
+    function updateHeldAnswer() {
+        if (chatVM.subtitleFromCandidate && chatVM.subtitleText !== "") {
+            if (heldAnswer !== chatVM.subtitleText) {
+                heldAnswer = chatVM.subtitleText
+                heldAnswerTimer.restart()
+            }
+            return
+        }
+        if (!heldAnswerTimer.running && chatVM.subtitleText !== "") {
+            heldAnswer = ""
+        }
+    }
+
+    Timer {
+        id: heldAnswerTimer
+        interval: 4000
+        onTriggered: page.updateHeldAnswer()
+    }
+
+    Connections {
+        target: chatVM
+        function onMessagesChanged() { page.updateHeldAnswer() }
+    }
+
+    function showVoiceResult(text, problem) {
+        voiceResult = text
+        voiceResultIsProblem = problem
+        voiceResultTimer.restart()
+    }
+
+    Timer {
+        id: voiceResultTimer
+        interval: 6000
+        onTriggered: page.voiceResult = ""
+    }
 
     function syncAvatarViewport() {
-        if (!avatarAllowed || !active_ || deviceSettings.open || avatarSlot.width <= 10 || avatarSlot.height <= 10) {
+        if (!avatarAllowed || !active_ || deviceSettings.open || menuCoversAvatar()
+                || avatarSlot.width <= 10 || avatarSlot.height <= 10) {
             avatarHost.setViewport(0, 0, 0, 0, false)
             return
         }
@@ -27,7 +74,34 @@ AppPage {
         avatarHost.setViewport(pt.x, pt.y, avatarSlot.width, avatarSlot.height, true)
     }
 
-    function handleMicPress() {
+    // The avatar is a native window drawn above QML, so it would hide the «⋮» menu where they overlap.
+    function menuCoversAvatar() {
+        if (!moreMenu.visible) {
+            return false
+        }
+        const m = moreBtn.mapToItem(null, moreMenu.x, moreMenu.y)
+        const a = avatarSlot.mapToItem(null, 0, 0)
+        return m.x < a.x + avatarSlot.width && m.x + moreMenu.width > a.x
+            && m.y < a.y + avatarSlot.height && m.y + moreMenu.height > a.y
+    }
+
+    // The microphone service reports a status code; the text follows the interface language.
+    function micStatus() {
+        switch (micService.statusCode) {
+        case "muted": return I18n.t("Мікрофон вимкнено", "Microphone muted")
+        case "unavailable": return I18n.t("Мікрофон недоступний", "Microphone unavailable")
+        case "blocked": return I18n.t("Мікрофон заблоковано в налаштуваннях конфіденційності Windows", "Microphone blocked in Windows Privacy Settings")
+        case "permission": return I18n.t("Потрібен дозвіл на мікрофон", "Microphone permission required")
+        case "listening": return I18n.t("Слухаю…", "Listening...")
+        case "too_short": return I18n.t("Запис закороткий", "Recording too short")
+        case "transcribing": return I18n.t("Розпізнаю мову…", "Transcribing…")
+        case "stt_error": return I18n.t("Помилка розпізнавання мови", "Speech recognition error")
+        case "no_speech": return I18n.t("Слів не чути", "No speech detected")
+        default: return micService.statusText
+        }
+    }
+
+    function handleMicPress(target) {
         if (micService.transcribing || chatVM.isBusy || chatVM.isCompleting) {
             return
         }
@@ -43,12 +117,14 @@ AppPage {
             if (micService.recording) {
                 micService.stopAndTranscribe()
             } else {
+                page.micTarget = target
                 chatVM.stopAvatarSpeech()
                 micService.startRecording()
             }
             return
         }
         if (!micService.recording) {
+            page.micTarget = target
             chatVM.stopAvatarSpeech()
             micService.startRecording()
         }
@@ -58,39 +134,6 @@ AppPage {
         if (settingsVM.micMode === "hold" && micService.recording) {
             micService.stopAndTranscribe()
         }
-    }
-
-    function triggerCameraAction() {
-        if (webcamService.active) {
-            webcamService.setActive(false)
-            return
-        }
-        if (!webcamService.permissionGranted || !webcamService.osPermissionAllowed) {
-            deviceSettings.pendingAction = "cam"
-            deviceSettings.open = true
-            return
-        }
-        webcamService.setActive(true)
-    }
-
-    function visualHeatColor(score) {
-        const s = Math.max(0, Math.min(100, score))
-        if (s >= 50) {
-            const t = (s - 50) / 50.0
-            return Qt.rgba(
-                0.96 + (0.06 - 0.96) * t,
-                0.62 + (0.73 - 0.62) * t,
-                0.04 + (0.51 - 0.04) * t,
-                1.0
-            )
-        }
-        const t = s / 50.0
-        return Qt.rgba(
-            0.94 + (0.96 - 0.94) * t,
-            0.27 + (0.62 - 0.27) * t,
-            0.27 + (0.04 - 0.27) * t,
-            1.0
-        )
     }
 
     function activeSoundShortName() {
@@ -143,9 +186,6 @@ AppPage {
 
     active: active_
     onActiveChanged: {
-        if (!active && webcamService.active) {
-            webcamService.setActive(false)
-        }
         if (!active) {
             micService.cancelRecording()
             micService.stopMicTest()
@@ -154,8 +194,7 @@ AppPage {
             input.area.forceActiveFocus()
         }
         if (active && !page.devicePromptShownThisRun &&
-                (!micService.permissionGranted || !webcamService.permissionGranted ||
-                 !micService.osPermissionAllowed || !webcamService.osPermissionAllowed)) {
+                (!micService.permissionGranted || !micService.osPermissionAllowed)) {
             page.devicePromptShownThisRun = true
             Qt.callLater(() => {
                 deviceSettings.pendingAction = ""
@@ -175,7 +214,8 @@ AppPage {
         target: settingsVM
         function onMicTalkPressed() {
             if (page.active_ && !deviceSettings.open) {
-                page.handleMicPress()
+                // The shortcut dictates into the field while the chat is open, and answers at once while it is closed.
+                page.handleMicPress(page.chatOpen && input.enabled ? "input" : "send")
             }
         }
         function onMicTalkReleased() {
@@ -188,23 +228,10 @@ AppPage {
                 micService.toggleMuted()
             }
         }
-        function onCameraToggleTriggered() {
-            if (page.active_ && !deviceSettings.open) {
-                page.triggerCameraAction()
-            }
-        }
         function onAiMuteTriggered() {
             if (page.active_) {
                 chatVM.toggleAvatarMute()
             }
-        }
-    }
-
-    Connections {
-        target: webcamService
-        function onPermissionRequired() {
-            deviceSettings.pendingAction = "cam"
-            deviceSettings.open = true
         }
     }
 
@@ -216,35 +243,57 @@ AppPage {
         }
         function onTranscriptionReady(text) {
             chatVM.stopAvatarSpeech()
-            page.chatOpen = true
-            if (!chatVM.isBusy && !chatVM.isCompleting) {
-                if (!chatVM.awaitingNextAction) {
-                    chatVM.sendAnswer(text)
-                } else {
-                    const low = text.toLowerCase()
-                    if (low.indexOf("наступн") >= 0 || low.indexOf("next") >= 0 ||
-                            low.indexOf("далі") >= 0 || low.indexOf("продовж") >= 0) {
-                        chatVM.triggerFollowUpAction("next_question")
-                    } else if (low.indexOf("еталон") >= 0 || low.indexOf("reference") >= 0) {
-                        chatVM.triggerFollowUpAction("explain_reference")
-                    } else if (low.indexOf("бал") >= 0 || low.indexOf("відповід") >= 0 || low.indexOf("explain") >= 0) {
-                        chatVM.triggerFollowUpAction("explain_answer")
-                    } else {
-                        // Also move to next question or let user inspect what was recognized
-                        chatVM.triggerFollowUpAction("next_question")
-                    }
-                }
+            if (chatVM.isFillerSpeech(text)) {
+                page.showVoiceResult(chatVM.sessionLanguage === "uk" ? "Слів не чути" : "No words heard", true)
             } else {
-                input.text = text
+                page.showVoiceResult((chatVM.sessionLanguage === "uk" ? "Розпізнано: " : "Heard: ") + text.trim(), false)
+            }
+            if (page.micTarget === "input" && input.enabled) {
+                // Dictation: the text lands in the field and waits for the candidate to fix and send it.
+                const dictated = chatVM.handleDictation(text)
+                if (dictated.length > 0) {
+                    const before = input.text.trim()
+                    input.text = before.length > 0 ? before + " " + dictated : dictated
+                    input.area.cursorPosition = input.text.length
+                    input.area.forceActiveFocus()
+                }
+                return
+            }
+            // Fillers and noise are not sent; after a score only a command runs an action.
+            // A sent answer shows in the subtitles, so the chat opens only for text left in the input or a notice.
+            const forInput = chatVM.handleVoiceInput(text)
+            if (forInput.length > 0) {
+                page.chatOpen = true
+                input.text = forInput
+            } else if (chatVM.voiceNotice !== "") {
+                page.chatOpen = true
+            }
+        }
+        function onNoSpeechDetected() {
+            page.showVoiceResult(chatVM.sessionLanguage === "uk" ? "Слів не чути" : "No words heard", true)
+            // The panel status says it; the chat opens only when its field was the one dictating.
+            if (page.micTarget === "input") {
+                page.chatOpen = true
+            }
+            chatVM.showVoiceNotice("no_speech")
+        }
+        function onStatusChanged() {
+            if (micService.statusCode === "too_short") {
+                page.showVoiceResult(chatVM.sessionLanguage === "uk" ? "Запис закороткий: тримайте кнопку, поки говорите" : "Too short: hold the button while you speak", true)
             }
         }
         function onTranscriptionError(err) {
             console.warn("STT error:", err)
+            page.showVoiceResult(chatVM.sessionLanguage === "uk" ? "Не вдалося розпізнати мову" : "Speech recognition failed", true)
+            if (page.micTarget === "input") {
+                page.chatOpen = true
+            }
+            chatVM.showVoiceNotice("error")
         }
     }
 
-    title: qsTr("Interview")
-    subtitle: qsTr("Answers: %1  ·  Time: %2").arg(chatVM.candidateAnswersCount).arg(chatVM.elapsedText)
+    title: I18n.t("Співбесіда", "Interview")
+    subtitle: I18n.t("Відповідей: %1  ·  Час: %2", "Answers: %1  ·  Time: %2").arg(chatVM.candidateAnswersCount).arg(chatVM.elapsedText)
     badgeText: ""
     bodyPadding: 20
     bodySpacing: 12
@@ -263,6 +312,17 @@ AppPage {
             mono: true
             text: chatVM.currentLevel.charAt(0).toUpperCase() + chatVM.currentLevel.slice(1)
             fontSize: Typography.tiny
+        },
+        // Demo mode never runs silently: without a model the replies are templates, and the candidate should know.
+        Badge {
+            visible: backendVM.aiProvider === "Mock" || chatVM.isLocalSession
+            tone: "amber"
+            text: chatVM.sessionLanguage === "uk" ? "Демо-режим" : "Demo mode"
+            fontSize: Typography.tiny
+            fontWeight: Typography.semibold
+            Accessible.name: chatVM.sessionLanguage === "uk"
+                ? "Демо-режим: відповіді без моделі, за шаблонами"
+                : "Demo mode: replies without a model, from templates"
         }
     ]
 
@@ -275,7 +335,7 @@ AppPage {
                 id: finishButton
                 anchors.fill: parent
                 variant: "success"
-                text: chatVM.isCompleting ? qsTr("Generating...") : qsTr("Finish & report")
+                text: chatVM.isCompleting ? I18n.t("Формуємо звіт...", "Generating...") : I18n.t("Завершити і звіт", "Finish & report")
                 iconLeft: chatVM.isCompleting ? "" : "circle-check-big"
                 busy: chatVM.isCompleting
                 fontSize: Typography.xs
@@ -289,7 +349,7 @@ AppPage {
             AppToolTip {
                 delay: 300
                 visible: finishHover.hovered && chatVM.candidateAnswersCount === 0
-                text: qsTr("Answer at least one question first")
+                text: I18n.t("Спершу дайте відповідь хоча б на одне питання", "Answer at least one question first")
             }
         }
     ]
@@ -343,11 +403,17 @@ AppPage {
                     }
 
                     MonoText {
+                        // The server reports the question number; a demo session counts answers itself.
+                        readonly property int number: chatVM.questionNumber >= 0
+                            ? chatVM.questionNumber
+                            : Math.min(chatVM.totalQuestions, chatVM.candidateAnswersCount + (chatVM.awaitingNextAction ? 0 : 1))
                         Layout.fillWidth: true
                         caps: true
-                        text: chatVM.sessionLanguage === "uk"
-                            ? "Чат · Питання %1/5".arg(Math.min(5, chatVM.candidateAnswersCount + (chatVM.awaitingNextAction ? 0 : 1)))
-                            : qsTr("Chat · Q %1/5").arg(Math.min(5, chatVM.candidateAnswersCount + (chatVM.awaitingNextAction ? 0 : 1)))
+                        text: number === 0
+                            ? (chatVM.sessionLanguage === "uk" ? "Чат · Знайомство" : qsTr("Chat · Intro"))
+                            : (chatVM.sessionLanguage === "uk"
+                                ? "Чат · Питання %1/%2".arg(number).arg(chatVM.totalQuestions)
+                                : qsTr("Chat · Q %1/%2").arg(number).arg(chatVM.totalQuestions))
                         color: Theme.zinc200
                         font.pixelSize: Typography.xs
                         font.weight: Typography.semibold
@@ -487,6 +553,22 @@ AppPage {
                     }
                 }
 
+                // What happened to the last voice input (nothing heard, not a command, an error).
+                RowLayout {
+                    visible: chatVM.voiceNotice.length > 0
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    Icon { Layout.alignment: Qt.AlignTop; name: "mic"; size: 14; color: Theme.amber400 }
+                    Text {
+                        Layout.fillWidth: true
+                        text: chatVM.voiceNotice
+                        color: Theme.amber400
+                        font.pixelSize: Typography.xs
+                        wrapMode: Text.Wrap
+                    }
+                }
+
                 // Answer Input Box (Type Answer -> Send -> AI Reaction + Face + Voice/Sounds)
                 Item {
                     visible: !chatVM.awaitingNextAction
@@ -515,11 +597,13 @@ AppPage {
                             : (micService.recording
                                 ? (settingsVM.micMode === "toggle"
                                     ? (chatVM.sessionLanguage === "uk" ? "Говоріть… Натисніть ще раз (%1), щоб надіслати".arg(settingsVM.micTalkShortcut) : qsTr("Speaking… Click again (%1) to send").arg(settingsVM.micTalkShortcut))
-                                    : (chatVM.sessionLanguage === "uk" ? "Говоріть у мікрофон… Відпустіть щоб надіслати" : qsTr("Speaking… Release to send")))
+                                    : (page.micTarget === "input"
+                                        ? (chatVM.sessionLanguage === "uk" ? "Говоріть… Відпустіть — текст з'явиться тут" : qsTr("Speaking… Release to put the text here"))
+                                        : (chatVM.sessionLanguage === "uk" ? "Говоріть у мікрофон… Відпустіть щоб надіслати" : qsTr("Speaking… Release to send"))))
                                 : (micService.transcribing
-                                    ? "Parakeet TDT..."
+                                    ? (chatVM.sessionLanguage === "uk" ? "Розпізнаю мову…" : qsTr("Transcribing…"))
                                     : (micService.statusText.length > 0
-                                        ? micService.statusText
+                                        ? page.micStatus()
                                         : (settingsVM.micMode === "toggle"
                                             ? (chatVM.sessionLanguage === "uk" ? "Впишіть відповідь або натисніть мікрофон (%1)…".arg(settingsVM.micTalkShortcut) : qsTr("Type answer or click mic (%1)…").arg(settingsVM.micTalkShortcut))
                                             : (chatVM.sessionLanguage === "uk" ? "Впишіть відповідь або затисніть мікрофон (%1)…".arg(settingsVM.micTalkShortcut) : qsTr("Type answer or hold mic (%1)…").arg(settingsVM.micTalkShortcut))))))
@@ -561,7 +645,7 @@ AppPage {
                             hoverEnabled: true
                             preventStealing: true
                             cursorShape: parent.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                            onPressed: page.handleMicPress()
+                            onPressed: page.handleMicPress("input")
                             onReleased: page.handleMicRelease()
                             onCanceled: page.handleMicRelease()
                         }
@@ -572,11 +656,11 @@ AppPage {
                                 ? (chatVM.sessionLanguage === "uk" ? "Мікрофон у муті (%1)".arg(settingsVM.micMuteShortcut) : qsTr("Muted (%1)").arg(settingsVM.micMuteShortcut))
                                 : (micService.recording
                                     ? (settingsVM.micMode === "toggle"
-                                        ? (chatVM.sessionLanguage === "uk" ? "Натисніть щоб зупинити і надіслати" : qsTr("Click to stop & send"))
-                                        : (chatVM.sessionLanguage === "uk" ? "Відпустіть щоб розпізнати й надіслати (Parakeet)" : qsTr("Release to transcribe & send")))
+                                        ? (chatVM.sessionLanguage === "uk" ? "Натисніть, щоб зупинити: текст з'явиться в полі" : qsTr("Click to stop: the text goes into the field"))
+                                        : (chatVM.sessionLanguage === "uk" ? "Відпустіть: текст з'явиться в полі" : qsTr("Release: the text goes into the field")))
                                     : (settingsVM.micMode === "toggle"
-                                        ? (chatVM.sessionLanguage === "uk" ? "Натисніть щоб говорити (%1)".arg(settingsVM.micTalkShortcut) : qsTr("Click to speak (%1)").arg(settingsVM.micTalkShortcut))
-                                        : (chatVM.sessionLanguage === "uk" ? "Натисніть і тримайте (%1), щоб сказати відповідь".arg(settingsVM.micTalkShortcut) : qsTr("Press & hold (%1) to speak").arg(settingsVM.micTalkShortcut))))
+                                        ? (chatVM.sessionLanguage === "uk" ? "Диктувати в поле (%1). Надсилаєте ви самі".arg(settingsVM.micTalkShortcut) : qsTr("Dictate into the field (%1). You send it yourself").arg(settingsVM.micTalkShortcut))
+                                        : (chatVM.sessionLanguage === "uk" ? "Тримайте (%1) і диктуйте в поле. Надсилаєте ви самі".arg(settingsVM.micTalkShortcut) : qsTr("Hold (%1) to dictate into the field. You send it yourself").arg(settingsVM.micTalkShortcut))))
                         }
                     }
 
@@ -595,10 +679,87 @@ AppPage {
                         enabled: input.text.trim().length > 0 && !chatVM.isBusy && !chatVM.isCompleting && !chatVM.awaitingNextAction
                         opacity: enabled ? 1.0 : 0.35
                         onClicked: page.send()
-                        Accessible.name: qsTr("Send answer")
+                        Accessible.name: I18n.t("Надіслати відповідь", "Send answer")
                         AppToolTip {
                             visible: sendButton.hovered
-                            text: qsTr("Send (Enter)")
+                            text: I18n.t("Надіслати (Enter)", "Send (Enter)")
+                        }
+                    }
+                }
+
+                // Score of the last answer: numbers live here, not in the interviewer's words.
+                Rectangle {
+                    id: scoreCard
+                    visible: chatVM.awaitingNextAction && chatVM.lastScore >= 0
+                    Layout.fillWidth: true
+                    implicitHeight: scoreCol.implicitHeight + 20
+                    Layout.preferredHeight: scoreCol.implicitHeight + 20
+                    radius: Theme.radiusMd
+                    color: Theme.surfaceCard
+                    border.width: 1
+                    border.color: Theme.borderGlass
+
+                    function toneColor(value) {
+                        return value >= 75 ? Theme.emerald400 : (value >= 50 ? Theme.amber400 : Theme.rose400)
+                    }
+
+                    ColumnLayout {
+                        id: scoreCol
+                        anchors.fill: parent
+                        anchors.margins: 10
+                        spacing: 6
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            MonoText {
+                                Layout.fillWidth: true
+                                caps: true
+                                text: chatVM.sessionLanguage === "uk" ? "Оцінка відповіді" : qsTr("Answer score")
+                                color: Theme.zinc400
+                                font.pixelSize: Typography.tiny
+                            }
+                            MonoText {
+                                text: chatVM.lastScore + "/100"
+                                color: scoreCard.toneColor(chatVM.lastScore)
+                                font.pixelSize: Typography.sm
+                                font.weight: Typography.semibold
+                            }
+                        }
+
+                        Repeater {
+                            model: chatVM.lastCriteria
+                            RowLayout {
+                                id: criterionRow
+                                required property var modelData
+                                Layout.fillWidth: true
+                                spacing: 8
+                                Text {
+                                    Layout.preferredWidth: 96
+                                    text: criterionRow.modelData.name
+                                    color: Theme.zinc300
+                                    font.pixelSize: Typography.tiny
+                                    elide: Text.ElideRight
+                                }
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    implicitHeight: 4
+                                    radius: 2
+                                    color: Theme.alpha(Theme.zinc700, 0.6)
+                                    Rectangle {
+                                        width: parent.width * Math.max(0, Math.min(100, criterionRow.modelData.score)) / 100
+                                        height: parent.height
+                                        radius: 2
+                                        color: scoreCard.toneColor(criterionRow.modelData.score)
+                                    }
+                                }
+                                MonoText {
+                                    Layout.preferredWidth: 26
+                                    horizontalAlignment: Text.AlignRight
+                                    text: criterionRow.modelData.score
+                                    color: Theme.zinc300
+                                    font.pixelSize: Typography.tiny
+                                }
+                            }
                         }
                     }
                 }
@@ -677,12 +838,29 @@ AppPage {
                             enabled: !chatVM.isBusy && !chatVM.isCompleting
                             onClicked: chatVM.triggerFollowUpAction("next_question")
                         }
+
+                        // After the last answer: just finish, the interviewer does not say goodbye.
+                        TactileButton {
+                            visible: chatVM.suggestedActions.indexOf("finish") >= 0
+                            Layout.fillWidth: true
+                            variant: "success"
+                            text: chatVM.isCompleting
+                                ? (actionCard.ukSession ? "Формуємо звіт..." : qsTr("Generating..."))
+                                : (actionCard.ukSession ? "Завершити" : qsTr("Finish"))
+                            iconLeft: chatVM.isCompleting ? "" : "circle-check-big"
+                            busy: chatVM.isCompleting
+                            iconSize: 14
+                            fontSize: Typography.xs
+                            implicitHeight: 38
+                            enabled: !chatVM.isBusy && !chatVM.isCompleting
+                            onClicked: chatVM.triggerFollowUpAction("finish")
+                        }
                     }
                 }
             }
         }
 
-        // RIGHT: Side-by-side Zoom Video Grid (always keeps both Vladyslav & your Icon/Webcam visible!) + Controls Bar
+        // RIGHT: the AI interviewer stage + controls bar
         ColumnLayout {
             Layout.fillWidth: true
             Layout.minimumWidth: 320
@@ -779,205 +957,144 @@ AppPage {
                                 }
                             }
                         }
-                    }
-                }
 
-                // Tile 2: Candidate Self-View (Your Icon + Name, or Live Webcam when enabled)
-                Rectangle {
-                    id: candidateTile
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    Layout.preferredWidth: page.chatOpen ? 0.72 : 1
-                    radius: Theme.radiusLg
-                    color: "#0b0e14"
-                    border.width: 1
-                    border.color: webcamService.active && webcamService.hasFrame
-                        ? Theme.alpha(Theme.emerald500, 0.45)
-                        : (!chatVM.isBusy && !chatVM.awaitingNextAction
-                            ? Theme.alpha(Theme.blue500, 0.35)
-                            : Theme.borderGlass)
-                    clip: true
-
-                    Rectangle {
-                        anchors.fill: parent
-                        gradient: Gradient {
-                            GradientStop { position: 0.0; color: "#121726" }
-                            GradientStop { position: 1.0; color: "#090b10" }
-                        }
-                    }
-
-                    // Live mirrored webcam feed when activated
-                    Image {
-                        id: webcamPreview
-                        anchors.fill: parent
-                        anchors.margins: 2
-                        visible: webcamService.active && webcamService.hasFrame
-                        source: webcamService.active ? ("image://webcam/frame?" + webcamService.frameRevision) : ""
-                        cache: false
-                        fillMode: Image.PreserveAspectCrop
-                        smooth: true
-                        transform: Scale { origin.x: webcamPreview.width / 2; xScale: -1 }
-                    }
-
-                    // Overlay top label & status when camera is on or errored
-                    RowLayout {
-                        anchors.top: parent.top
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.margins: 10
-                        spacing: 6
-
-                        Badge {
-                            visible: webcamService.active
-                            tone: "emerald"
-                            dot: true
-                            mono: true
-                            text: qsTr("LIVE")
-                            fontSize: Typography.micro
-                        }
-
-                        Item { Layout.fillWidth: true }
-
-                        Badge {
-                            visible: webcamService.statusText !== "" && !(webcamService.active && webcamService.hasFrame)
-                            tone: webcamService.active ? "amber" : "red"
-                            mono: true
-                            text: webcamService.statusText
-                            fontSize: Typography.micro
-                        }
-
-                        // Minimal green-to-red privacy & live visual score + emotion + scoring toggle pill
+                        // Subtitles: the interviewer's current line, or what speech recognition heard from the candidate.
+                        // The avatar is a native window over avatarSlot, so they sit right under it, never over the face.
+                        // Hidden while the chat is open: the same text is there.
+                        // Once an answer is scored, the chat's follow-up buttons show on the right too,
+                        // so the interview goes on without opening the chat.
                         Rectangle {
-                            id: camPrivacyPill
-                            visible: webcamService.active && webcamService.hasFrame
-                            readonly property color scoreColor: page.visualHeatColor(webcamService.visualScore)
-                            implicitWidth: camPrivacyRow.implicitWidth + 16
-                            implicitHeight: 24
-                            radius: 12
-                            color: Theme.alpha("#090b10", 0.82)
+                            id: subtitles
+                            readonly property bool uk: chatVM.sessionLanguage === "uk"
+                            Layout.fillWidth: true
+                            readonly property bool candidate: page.heldAnswer !== ""
+                            readonly property bool actions: chatVM.awaitingNextAction && chatVM.suggestedActions.length > 0
+                            visible: !page.chatOpen && (chatVM.subtitleText !== "" || candidate || actions)
+                            implicitHeight: Math.max(subtitleCol.implicitHeight, actions ? subtitleActions.implicitHeight : 0) + 16
+                            radius: Theme.radiusMd
+                            color: Theme.alpha("#000000", 0.6)
                             border.width: 1
-                            border.color: Theme.alpha(scoreColor, 0.60)
-
-                            MouseArea {
-                                id: camPrivacyClick
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: webcamService.includeInScore = !webcamService.includeInScore
-                            }
+                            border.color: Theme.borderFaint
 
                             RowLayout {
-                                id: camPrivacyRow
-                                anchors.centerIn: parent
-                                spacing: 5
+                                anchors.fill: parent
+                                anchors.leftMargin: 14
+                                anchors.rightMargin: subtitles.actions ? 8 : 14
+                                anchors.topMargin: 8
+                                anchors.bottomMargin: 8
+                                spacing: 12
 
-                                Rectangle {
-                                    implicitWidth: 8
-                                    implicitHeight: 8
-                                    radius: 4
-                                    color: camPrivacyPill.scoreColor
-                                    Behavior on color { ColorAnimation { duration: 220 } }
+                                ColumnLayout {
+                                    id: subtitleCol
+                                    Layout.fillWidth: true
+                                    Layout.alignment: Qt.AlignVCenter
+                                    spacing: 2
+
+                                    AppText {
+                                        id: subtitleLine
+                                        Layout.fillWidth: true
+                                        text: subtitles.candidate
+                                            ? (subtitles.uk ? "Ви: " : "You: ") + page.heldAnswer
+                                            : chatVM.subtitleText
+                                        color: subtitles.candidate ? Theme.blue200 : Theme.zinc100
+                                        font.pixelSize: Typography.sm
+                                        lineHeight: Typography.leadingRelaxed
+                                        horizontalAlignment: Text.AlignHCenter
+                                        wrapMode: Text.WordWrap
+                                        maximumLineCount: 3
+                                        elide: Text.ElideRight
+                                    }
+                                    AppText {
+                                        Layout.fillWidth: true
+                                        visible: subtitleLine.truncated
+                                        text: subtitles.uk ? "Повністю — у чаті" : "Full text in the chat"
+                                        color: Theme.zinc400
+                                        font.pixelSize: Typography.tiny
+                                        horizontalAlignment: Text.AlignHCenter
+                                    }
                                 }
 
-                                MonoText {
-                                    text: webcamService.visualScore
-                                    color: Theme.zinc100
-                                    font.pixelSize: Typography.micro
-                                    font.weight: Typography.bold
-                                }
+                                // The same actions and the same availability as the chat's action card.
+                                ColumnLayout {
+                                    id: subtitleActions
+                                    visible: subtitles.actions
+                                    Layout.alignment: Qt.AlignVCenter
+                                    // The buttons fill this column; without these the column would stretch over the text too.
+                                    Layout.fillWidth: false
+                                    Layout.preferredWidth: 196
+                                    Layout.maximumWidth: 196
+                                    spacing: 4
 
-                                AppText {
-                                    text: "· " + webcamService.detectedEmotionLabel
-                                    color: Theme.zinc300
-                                    font.pixelSize: Typography.micro
-                                }
-
-                                Icon {
-                                    name: webcamService.includeInScore ? "shield-check" : "eye"
-                                    size: 11
-                                    color: webcamService.includeInScore ? camPrivacyPill.scoreColor : Theme.zinc400
+                                    TactileButton {
+                                        visible: chatVM.suggestedActions.indexOf("explain_reference") >= 0
+                                        Layout.fillWidth: true
+                                        variant: "secondary"
+                                        text: (subtitles.uk ? "Поясни еталонну відповідь" : "Explain reference answer")
+                                        iconLeft: "book-open"
+                                        iconSize: 12
+                                        fontSize: Typography.tiny
+                                        implicitHeight: 28
+                                        enabled: !chatVM.isBusy && !chatVM.isCompleting
+                                        onClicked: chatVM.triggerFollowUpAction("explain_reference")
+                                    }
+                                    TactileButton {
+                                        visible: chatVM.suggestedActions.indexOf("explain_answer") >= 0
+                                        Layout.fillWidth: true
+                                        variant: "secondary"
+                                        text: (subtitles.uk ? "Поясни мою відповідь і бал" : "Explain my answer & score")
+                                        iconLeft: "info"
+                                        iconSize: 12
+                                        fontSize: Typography.tiny
+                                        implicitHeight: 28
+                                        enabled: !chatVM.isBusy && !chatVM.isCompleting
+                                        onClicked: chatVM.triggerFollowUpAction("explain_answer")
+                                    }
+                                    TactileButton {
+                                        visible: chatVM.suggestedActions.indexOf("next_question") >= 0
+                                        Layout.fillWidth: true
+                                        variant: "primary"
+                                        text: (subtitles.uk ? "Наступне питання" : "Next question")
+                                        iconRight: "arrow-right"
+                                        iconSize: 12
+                                        fontSize: Typography.tiny
+                                        implicitHeight: 28
+                                        enabled: !chatVM.isBusy && !chatVM.isCompleting
+                                        onClicked: chatVM.triggerFollowUpAction("next_question")
+                                    }
+                                    TactileButton {
+                                        visible: chatVM.suggestedActions.indexOf("finish") >= 0
+                                        Layout.fillWidth: true
+                                        variant: "success"
+                                        text: chatVM.isCompleting
+                                            ? (subtitles.uk ? "Формуємо звіт..." : "Generating...")
+                                            : (subtitles.uk ? "Завершити" : "Finish")
+                                        iconLeft: chatVM.isCompleting ? "" : "circle-check-big"
+                                        busy: chatVM.isCompleting
+                                        iconSize: 12
+                                        fontSize: Typography.tiny
+                                        implicitHeight: 28
+                                        enabled: !chatVM.isBusy && !chatVM.isCompleting
+                                        onClicked: chatVM.triggerFollowUpAction("finish")
+                                    }
+                                    AppText {
+                                        Layout.fillWidth: true
+                                        visible: chatVM.voiceCommandWords !== ""
+                                        text: (subtitles.uk ? "або скажіть: " : "or say: ") + chatVM.voiceCommandWords
+                                        color: Theme.zinc400
+                                        font.pixelSize: Typography.tiny
+                                        horizontalAlignment: Text.AlignHCenter
+                                        wrapMode: Text.WordWrap
+                                    }
                                 }
                             }
-
-                            AppToolTip {
-                                visible: camPrivacyClick.containsMouse
-                                text: chatVM.sessionLanguage === "uk"
-                                    ? "Локальний аналіз відео — кадри не покидають ваш пристрій.\nВрахування камери в оцінці: %1"
-                                        .arg(webcamService.includeInScore ? "увімкнено (15%)" : "вимкнено")
-                                    : qsTr("Local video analysis — frames never leave your device.\nCamera contribution to score: %1")
-                                        .arg(webcamService.includeInScore ? "enabled (15%)" : "disabled")
-                            }
-                        }
-                    }
-
-                    // User Icon + Name (always visible cleanly when webcam is off!)
-                    ColumnLayout {
-                        anchors.centerIn: parent
-                        visible: !(webcamService.active && webcamService.hasFrame)
-                        spacing: 10
-
-                        Rectangle {
-                            Layout.alignment: Qt.AlignHCenter
-                            Layout.preferredWidth: page.chatOpen ? 78 : 92
-                            Layout.preferredHeight: page.chatOpen ? 78 : 92
-                            radius: Theme.radiusLg
-                            color: Theme.alpha(Theme.blue600, 0.14)
-                            border.width: 1.5
-                            border.color: Theme.alpha(Theme.blue500, 0.35)
-
-                            UserAvatar {
-                                anchors.centerIn: parent
-                                size: page.chatOpen ? 62 : 76
-                                glyphSize: page.chatOpen ? 30 : 36
-                                avatarUrl: settingsVM.avatarUrl
-                                highlighted: true
-                            }
-                        }
-
-                        AppText {
-                            Layout.alignment: Qt.AlignHCenter
-                            text: settingsVM.displayName
-                            font.pixelSize: page.chatOpen ? Typography.base : Typography.lg
-                            font.weight: Typography.bold
-                            color: Theme.zinc100
-                        }
-
-                        MonoText {
-                            Layout.alignment: Qt.AlignHCenter
-                            text: "%1 · %2".arg(chatVM.currentDirection.toUpperCase())
-                                          .arg(chatVM.currentLevel.charAt(0).toUpperCase() + chatVM.currentLevel.slice(1))
-                            color: Theme.zinc400
-                            font.pixelSize: Typography.xs
-                        }
-                    }
-
-                    // Minimal floating name badge when live webcam is visible
-                    Rectangle {
-                        visible: webcamService.active && webcamService.hasFrame
-                        anchors.bottom: parent.bottom
-                        anchors.left: parent.left
-                        anchors.margins: 10
-                        implicitWidth: camNameLabel.implicitWidth + 16
-                        implicitHeight: 26
-                        radius: Theme.radiusSm
-                        color: Theme.alpha("#090b10", 0.72)
-                        border.width: 1
-                        border.color: Theme.borderFaint
-
-                        AppText {
-                            id: camNameLabel
-                            anchors.centerIn: parent
-                            text: settingsVM.displayName
-                            font.pixelSize: Typography.xs
-                            font.weight: Typography.medium
-                            color: Theme.zinc100
                         }
                     }
                 }
             }
 
-            // Zoom Bottom Toolbar (Mute / Stop / VOL / Sound Mode + Sound Cycler / Webcam / Open Chat)
+            // Zoom Bottom Toolbar (Mute / Stop / VOL / Sound Mode + Sound Cycler / voice status / Mic / Devices / ⋮ / Open Chat)
             Rectangle {
+                id: toolbar
                 Layout.fillWidth: true
                 implicitHeight: 52
                 Layout.preferredHeight: 52
@@ -986,15 +1103,65 @@ AppPage {
                 border.width: 1
                 border.color: Theme.borderGlass
 
+                // A narrow window (or the chat open) first moves the rare controls (volume, sounds,
+                // the sound picker) into the «⋮» menu, then leaves Devices / Chat with only their icons,
+                // so no button is cut off. rareWidth and labelsWidth are what those take when shown;
+                // adding them back gives the full width, which tells when they fit again.
+                property bool rareInMenu: false
+                property bool compact: false
+                readonly property real statusRoom: 140
+                readonly property real rareWidth: volumeLabel.implicitWidth + volumeSlider.Layout.preferredWidth + 32
+                    + beepToggleBtn.implicitWidth + 4 * toolbarRow.spacing
+                    + (chatVM.avatarOutputMode === "sound" ? soundCycleBtn.implicitWidth + toolbarRow.spacing : 0)
+                readonly property real labelsWidth: devicesLabel.advanceWidth + chatLabel.advanceWidth + 2 * devicesBtn.spacing + 8
+                function fit() {
+                    const full = toolbarRow.implicitWidth + 24 + statusRoom
+                        + (rareInMenu ? rareWidth : 0) + (compact ? labelsWidth : 0)
+                    rareInMenu = full > width
+                    compact = full - rareWidth > width
+                }
+                onWidthChanged: fit()
+                onRareWidthChanged: fit()
+                onLabelsWidthChanged: fit()
+
+                TextMetrics {
+                    id: devicesLabel
+                    font.family: Theme.fontSans
+                    font.pixelSize: Typography.xs
+                    font.weight: Typography.semibold
+                    text: chatVM.sessionLanguage === "uk" ? "Пристрої" : qsTr("Devices")
+                }
+                TextMetrics {
+                    id: chatLabel
+                    font: devicesLabel.font
+                    text: chatToggleBtn.label
+                }
+                // The mic button keeps the width of its longest label, so the panel does not
+                // jump (or push controls into «⋮») when the label changes while recording.
+                TextMetrics {
+                    id: micLabelIdle
+                    font: devicesLabel.font
+                    text: chatVM.sessionLanguage === "uk" ? "Утримуйте · Голос" : qsTr("Hold · Mic")
+                }
+                TextMetrics {
+                    id: micLabelRecording
+                    font: devicesLabel.font
+                    text: settingsVM.micMode === "toggle"
+                        ? (chatVM.sessionLanguage === "uk" ? "Стоп & Надіслати" : qsTr("Stop & Send"))
+                        : (chatVM.sessionLanguage === "uk" ? "Говоріть… (відпустіть)" : qsTr("Speaking… (Release)"))
+                }
+
                 RowLayout {
+                    id: toolbarRow
                     anchors.fill: parent
                     anchors.leftMargin: 12
                     anchors.rightMargin: 12
                     spacing: 8
+                    onImplicitWidthChanged: toolbar.fit()
 
                     TactileButton {
                         variant: chatVM.avatarMuted ? "danger" : "secondary"
-                        text: chatVM.avatarMuted ? qsTr("Muted") : qsTr("Mute")
+                        text: chatVM.avatarMuted ? I18n.t("Без звуку", "Muted") : I18n.t("Вимкнути звук", "Mute")
                         fontSize: Typography.xs
                         leftPadding: 10
                         rightPadding: 10
@@ -1004,7 +1171,7 @@ AppPage {
 
                     TactileButton {
                         variant: "secondary"
-                        text: qsTr("Stop")
+                        text: I18n.t("Стоп", "Stop")
                         fontSize: Typography.xs
                         leftPadding: 10
                         rightPadding: 10
@@ -1013,13 +1180,16 @@ AppPage {
                     }
 
                     MonoText {
-                        text: qsTr("VOL")
+                        id: volumeLabel
+                        visible: !toolbar.rareInMenu
+                        text: I18n.t("ГУЧН.", "VOL")
                         color: Theme.textMuted
                         font.pixelSize: Typography.micro
                     }
 
                     Slider {
                         id: volumeSlider
+                        visible: !toolbar.rareInMenu
                         Layout.preferredWidth: 96
                         Layout.maximumWidth: 140
                         from: 0.0
@@ -1058,6 +1228,7 @@ AppPage {
                     }
 
                     MonoText {
+                        visible: !toolbar.rareInMenu
                         Layout.preferredWidth: 32
                         text: Math.round(chatVM.avatarVolume * 100) + "%"
                         color: Theme.zinc300
@@ -1066,6 +1237,7 @@ AppPage {
 
                     TactileButton {
                         id: beepToggleBtn
+                        visible: !toolbar.rareInMenu
                         variant: chatVM.avatarOutputMode === "sound" ? "primary" : "secondary"
                         text: chatVM.avatarOutputMode === "sound"
                             ? (chatVM.sessionLanguage === "uk" ? "Звук ✓" : qsTr("Sounds ✓"))
@@ -1085,7 +1257,7 @@ AppPage {
 
                     TactileButton {
                         id: soundCycleBtn
-                        visible: chatVM.avatarOutputMode === "sound"
+                        visible: chatVM.avatarOutputMode === "sound" && !toolbar.rareInMenu
                         variant: "soft"
                         text: page.activeSoundShortName()
                         fontSize: Typography.micro
@@ -1095,27 +1267,64 @@ AppPage {
                         onClicked: chatVM.cycleAvatarSoundEffect()
                         AppToolTip {
                             visible: soundCycleBtn.hovered
-                            text: qsTr("Click to cycle sound effect")
+                            text: I18n.t("Натисніть, щоб змінити звук", "Click to cycle sound effect")
                         }
                     }
 
-                    Item { Layout.fillWidth: true }
+                    // Voice status: listening with the input level, recognising, then the recognised text
+                    // or the problem. Empty when nothing happens; it takes the free room, so the panel never jumps.
+                    Item {
+                        id: voiceStatus
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        implicitWidth: 0
+                        clip: true
+                        readonly property bool uk: chatVM.sessionLanguage === "uk"
+                        readonly property string text: micService.recording
+                            ? (uk ? "Слухаю…" : "Listening…")
+                            : (micService.transcribing ? (uk ? "Розпізнаю…" : "Recognising…") : page.voiceResult)
 
-                    TactileButton {
-                        id: micMuteBtn
-                        variant: micService.muted ? "danger" : "secondary"
-                        iconLeft: micService.muted ? "mic-off" : "mic"
-                        iconSize: 15
-                        implicitWidth: 34
-                        implicitHeight: 34
-                        leftPadding: 0
-                        rightPadding: 0
-                        onClicked: micService.toggleMuted()
-                        AppToolTip {
-                            visible: micMuteBtn.hovered
-                            text: micService.muted
-                                ? (chatVM.sessionLanguage === "uk" ? "Розмутити мікрофон (%1)".arg(settingsVM.micMuteShortcut) : qsTr("Unmute mic (%1)").arg(settingsVM.micMuteShortcut))
-                                : (chatVM.sessionLanguage === "uk" ? "Заглушити мікрофон (%1)".arg(settingsVM.micMuteShortcut) : qsTr("Mute mic (%1)").arg(settingsVM.micMuteShortcut))
+                        RowLayout {
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.leftMargin: 6
+                            spacing: 8
+
+                            PulseDot {
+                                visible: micService.recording
+                                color: Theme.red500
+                                pingColor: Theme.red400
+                            }
+                            Spinner {
+                                visible: micService.transcribing
+                                size: 14
+                            }
+                            AppText {
+                                Layout.fillWidth: !micService.recording
+                                text: voiceStatus.text
+                                color: !micService.recording && !micService.transcribing && page.voiceResultIsProblem
+                                    ? Theme.amber400 : Theme.zinc300
+                                font.pixelSize: Typography.xs
+                                elide: Text.ElideRight
+                                maximumLineCount: 1
+                            }
+                            // Input level while listening: shows the mic hears you.
+                            Rectangle {
+                                visible: micService.recording
+                                Layout.preferredWidth: 56
+                                Layout.preferredHeight: 6
+                                radius: 3
+                                color: Theme.zinc800
+                                Rectangle {
+                                    width: Math.max(4, Math.min(1, micService.inputLevel) * parent.width)
+                                    height: parent.height
+                                    radius: 3
+                                    color: Theme.emerald500
+                                    Behavior on width { NumberAnimation { duration: 80 } }
+                                }
+                            }
+                            Item { visible: micService.recording; Layout.fillWidth: true }
                         }
                     }
 
@@ -1132,7 +1341,7 @@ AppPage {
                                     ? (chatVM.sessionLanguage === "uk" ? "Стоп & Надіслати" : qsTr("Stop & Send"))
                                     : (chatVM.sessionLanguage === "uk" ? "Говоріть… (відпустіть)" : qsTr("Speaking… (Release)")))
                                 : (micService.transcribing
-                                    ? "Parakeet..."
+                                    ? (chatVM.sessionLanguage === "uk" ? "Розпізнаю…" : qsTr("Transcribing…"))
                                     : (settingsVM.micMode === "toggle"
                                         ? (chatVM.sessionLanguage === "uk" ? "Натисніть · Голос" : qsTr("Toggle · Mic"))
                                         : (chatVM.sessionLanguage === "uk" ? "Утримуйте · Голос" : qsTr("Hold · Mic")))))
@@ -1140,6 +1349,8 @@ AppPage {
                         leftPadding: 12
                         rightPadding: 12
                         implicitHeight: 34
+                        Layout.preferredWidth: Math.ceil(Math.max(micLabelIdle.advanceWidth, micLabelRecording.advanceWidth))
+                            + iconSize + spacing + leftPadding + rightPadding + 4
                         down: toolbarMicHold.pressed
                         enabled: !chatVM.isBusy && !chatVM.isCompleting && !micService.transcribing
 
@@ -1153,7 +1364,7 @@ AppPage {
                                 if (micService.muted) {
                                     micService.setMuted(false)
                                 } else {
-                                    page.handleMicPress()
+                                    page.handleMicPress("send")
                                 }
                             }
                             onReleased: page.handleMicRelease()
@@ -1175,31 +1386,14 @@ AppPage {
                     }
 
                     TactileButton {
-                        id: webcamBtn
-                        variant: webcamService.active ? "success" : "secondary"
-                        iconLeft: webcamService.active ? "video" : "video-off"
-                        iconSize: 15
-                        text: chatVM.sessionLanguage === "uk" ? "Камера" : qsTr("Camera")
-                        fontSize: Typography.xs
-                        leftPadding: 12
-                        rightPadding: 12
-                        implicitHeight: 34
-                        onClicked: page.triggerCameraAction()
-                        AppToolTip {
-                            visible: webcamBtn.hovered
-                            text: (webcamService.selectedCameraName.length > 0 ? webcamService.selectedCameraName : (chatVM.sessionLanguage === "uk" ? "Веб-камера" : qsTr("Webcam"))) + " · " + settingsVM.cameraToggleShortcut
-                        }
-                    }
-
-                    TactileButton {
                         id: devicesBtn
-                        variant: (!micService.permissionGranted || !webcamService.permissionGranted ||
-                                  !micService.osPermissionAllowed || !webcamService.osPermissionAllowed)
+                        variant: (!micService.permissionGranted || !micService.osPermissionAllowed)
                             ? "soft"
                             : "secondary"
                         iconLeft: "sliders-horizontal"
                         iconSize: 14
-                        text: chatVM.sessionLanguage === "uk" ? "Пристрої" : qsTr("Devices")
+                        text: toolbar.compact ? "" : (chatVM.sessionLanguage === "uk" ? "Пристрої" : qsTr("Devices"))
+                        Accessible.name: chatVM.sessionLanguage === "uk" ? "Пристрої" : qsTr("Devices")
                         fontSize: Typography.xs
                         leftPadding: 10
                         rightPadding: 10
@@ -1211,8 +1405,134 @@ AppPage {
                         AppToolTip {
                             visible: devicesBtn.hovered
                             text: chatVM.sessionLanguage === "uk"
-                                ? "Вибір мікрофона, камери та дозволи (Meet / Teams)"
-                                : qsTr("Select microphone, webcam and permissions")
+                                ? "Вибір мікрофона та дозволи"
+                                : qsTr("Select microphone and permissions")
+                        }
+                    }
+
+                    // «⋮»: the mic mute, and the rare controls when the panel has no room for them.
+                    TactileButton {
+                        id: moreBtn
+                        variant: moreMenu.visible ? "soft" : "secondary"
+                        iconLeft: "ellipsis-vertical"
+                        iconSize: 16
+                        implicitWidth: 34
+                        implicitHeight: 34
+                        leftPadding: 0
+                        rightPadding: 0
+                        Accessible.name: chatVM.sessionLanguage === "uk" ? "Ще" : "More"
+                        onClicked: moreMenu.visible ? moreMenu.close() : moreMenu.open()
+                        AppToolTip {
+                            visible: moreBtn.hovered && !moreMenu.visible
+                            text: chatVM.sessionLanguage === "uk" ? "Мікрофон, гучність і звуки" : "Mic, volume and sounds"
+                        }
+
+                        Popup {
+                            id: moreMenu
+                            readonly property bool uk: chatVM.sessionLanguage === "uk"
+                            width: 250
+                            x: moreBtn.width - width
+                            y: -height - 8
+                            padding: 10
+                            onVisibleChanged: Qt.callLater(page.syncAvatarViewport)
+                            background: Rectangle {
+                                radius: Theme.radiusMd
+                                color: Theme.zinc900
+                                border.width: 1
+                                border.color: Theme.zinc700
+                            }
+
+                            contentItem: ColumnLayout {
+                                spacing: 6
+
+                                TactileButton {
+                                    Layout.fillWidth: true
+                                    variant: micService.muted ? "danger" : "ghost"
+                                    iconLeft: micService.muted ? "mic-off" : "mic"
+                                    iconSize: 15
+                                    text: micService.muted
+                                        ? (moreMenu.uk ? "Увімкнути мікрофон (%1)" : "Unmute mic (%1)").arg(settingsVM.micMuteShortcut)
+                                        : (moreMenu.uk ? "Вимкнути мікрофон (%1)" : "Mute mic (%1)").arg(settingsVM.micMuteShortcut)
+                                    fontSize: Typography.xs
+                                    implicitHeight: 34
+                                    onClicked: micService.toggleMuted()
+                                }
+
+                                RowLayout {
+                                    visible: toolbar.rareInMenu
+                                    Layout.fillWidth: true
+                                    Layout.leftMargin: 6
+                                    Layout.rightMargin: 6
+                                    spacing: 8
+                                    MonoText {
+                                        text: I18n.t("ГУЧН.", "VOL")
+                                        color: Theme.textMuted
+                                        font.pixelSize: Typography.micro
+                                    }
+                                    Slider {
+                                        id: menuVolume
+                                        Layout.fillWidth: true
+                                        from: 0.0
+                                        to: 1.0
+                                        stepSize: 0.05
+                                        value: chatVM.avatarVolume
+                                        opacity: chatVM.avatarMuted ? 0.45 : 1.0
+                                        onMoved: chatVM.setAvatarVolume(value)
+                                        background: Rectangle {
+                                            x: menuVolume.leftPadding
+                                            y: menuVolume.topPadding + menuVolume.availableHeight / 2 - height / 2
+                                            width: menuVolume.availableWidth
+                                            height: 5
+                                            radius: 3
+                                            color: Theme.zinc800
+                                            Rectangle {
+                                                width: menuVolume.visualPosition * parent.width
+                                                height: parent.height
+                                                radius: 3
+                                                color: chatVM.avatarMuted ? Theme.zinc500 : Theme.blue500
+                                            }
+                                        }
+                                        handle: Rectangle {
+                                            x: menuVolume.leftPadding + menuVolume.visualPosition * (menuVolume.availableWidth - width)
+                                            y: menuVolume.topPadding + menuVolume.availableHeight / 2 - height / 2
+                                            width: 14
+                                            height: 14
+                                            radius: 7
+                                            color: menuVolume.pressed ? Theme.blue400 : Theme.zinc100
+                                            border.width: 1
+                                            border.color: Theme.blue500
+                                        }
+                                    }
+                                    MonoText {
+                                        Layout.preferredWidth: 32
+                                        text: Math.round(chatVM.avatarVolume * 100) + "%"
+                                        color: Theme.zinc300
+                                        font.pixelSize: Typography.micro
+                                    }
+                                }
+
+                                TactileButton {
+                                    visible: toolbar.rareInMenu
+                                    Layout.fillWidth: true
+                                    variant: chatVM.avatarOutputMode === "sound" ? "primary" : "ghost"
+                                    text: chatVM.avatarOutputMode === "sound"
+                                        ? (moreMenu.uk ? "Звуки замість мови ✓" : "Sounds instead of speech ✓")
+                                        : (moreMenu.uk ? "Звуки замість мови" : "Sounds instead of speech")
+                                    fontSize: Typography.xs
+                                    implicitHeight: 34
+                                    onClicked: chatVM.toggleAvatarOutputMode()
+                                }
+
+                                TactileButton {
+                                    visible: toolbar.rareInMenu && chatVM.avatarOutputMode === "sound"
+                                    Layout.fillWidth: true
+                                    variant: "soft"
+                                    text: (moreMenu.uk ? "Звук: " : "Sound: ") + page.activeSoundShortName()
+                                    fontSize: Typography.xs
+                                    implicitHeight: 32
+                                    onClicked: chatVM.cycleAvatarSoundEffect()
+                                }
+                            }
                         }
                     }
 
@@ -1220,16 +1540,22 @@ AppPage {
                         id: chatToggleBtn
                         variant: page.chatOpen ? "secondary" : "primary"
                         glow: !page.chatOpen
-                        text: page.chatOpen
+                        readonly property string label: page.chatOpen
                             ? (chatVM.sessionLanguage === "uk" ? "Сховати чат" : qsTr("Hide chat"))
                             : (chatVM.sessionLanguage === "uk" ? "Чат / Відповісти" : qsTr("Chat / Answer"))
+                        text: toolbar.compact ? "" : label
+                        Accessible.name: label
                         iconLeft: "bot"
                         iconSize: 15
                         fontSize: Typography.xs
-                        leftPadding: 14
-                        rightPadding: 14
+                        leftPadding: toolbar.compact ? 10 : 14
+                        rightPadding: toolbar.compact ? 10 : 14
                         implicitHeight: 36
                         onClicked: page.chatOpen = !page.chatOpen
+                        AppToolTip {
+                            visible: toolbar.compact && chatToggleBtn.hovered
+                            text: chatToggleBtn.label
+                        }
                     }
                 }
             }
@@ -1239,16 +1565,23 @@ AppPage {
     DeviceSettingsOverlay {
         id: deviceSettings
         isUk: chatVM.sessionLanguage === "uk"
+        // The press that opened this dialog is not lost: once the mic is allowed, toggle mode
+        // starts recording, hold mode asks to hold the button again (it was released meanwhile).
+        onApprovedAction: function(action) {
+            if (action !== "mic" || !micService.permissionGranted || !micService.osPermissionAllowed)
+                return
+            if (settingsVM.micMode === "toggle") {
+                page.handleMicPress(page.chatOpen && input.enabled ? "input" : "send")
+            } else {
+                page.chatOpen = true
+                chatVM.showVoiceNotice("mic_ready")
+            }
+        }
         onOpenChanged: {
             Qt.callLater(page.syncAvatarViewport)
             if (!open) {
                 pendingAction = ""
                 micService.stopMicTest()
-            }
-        }
-        onApprovedAction: (action) => {
-            if (action === "cam") {
-                page.triggerCameraAction()
             }
         }
     }

@@ -200,6 +200,7 @@ public:
     Q_INVOKABLE void openAppFolder() const;
     Q_INVOKABLE void copyAppPath() const;
 
+    bool isLocalApi() const;
     static QString recommendModelForSpecs(int ramGb, int vramGb);
     static bool isRemoteVersionNewer(const QString& remoteVersion, const QString& localVersion);
     static int computeReadinessPercent(bool apiOnline,

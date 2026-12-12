@@ -13,6 +13,9 @@ WORKDIR /app
 EXPOSE 8080
 COPY --from=build /app/publish .
 
-ENV ASPNETCORE_HTTP_PORTS=8080
+ENV ASPNETCORE_HTTP_PORTS=8080 \
+    DOTNET_gcServer=0 \
+    DOTNET_GCHeapHardLimit=0x14000000 \
+    DOTNET_GCConserveMemory=9
 
 ENTRYPOINT ["dotnet", "DevDialogue.Api.dll"]

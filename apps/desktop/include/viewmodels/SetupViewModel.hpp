@@ -49,14 +49,16 @@ signals:
     void errorMessageChanged();
     void localModelRequired();
     // Emitted right before navigating to the chat room. `firstQuestion` is
-    // empty and `offline` is true for a local demo session.
+    // empty and `offline` is true for a local demo session. `totalQuestions`
+    // is 0 unless the server runs the question flow (intro, then N questions).
     void interviewStarted(const QString& interviewId, const QString& direction, const QString& level,
-                          const QString& language, const QString& firstQuestion, bool offline);
+                          const QString& language, const QString& firstQuestion, bool offline,
+                          int totalQuestions);
 
 private:
     void setBusy(bool busy);
     void setErrorMessage(const QString& message);
-    void launch(const QString& interviewId, const QString& firstQuestion, bool offline);
+    void launch(const QString& interviewId, const QString& firstQuestion, bool offline, int totalQuestions = 0);
 
     std::shared_ptr<services::InterviewService> m_interviewService;
     NavigationViewModel* m_navigation;

@@ -1,5 +1,6 @@
 using DevDialogue.Api.Data;
 using DevDialogue.Api.Services.AI;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -10,6 +11,7 @@ namespace DevDialogue.Api.Controllers;
 public class HealthController : ControllerBase
 {
     [HttpGet]
+    [AllowAnonymous]
     [Route("/health")]
     [Route("/api/health/ping")]
     public IActionResult GetHealth()
@@ -23,8 +25,11 @@ public class HealthController : ControllerBase
     }
 
     [HttpGet]
+    [AllowAnonymous]
     [Route("/api/health/db")]
-    public async Task<IActionResult> CheckDatabase([FromServices] AppDbContext db)
+    public async Task<IActionResult> CheckDatabase(
+        [FromServices] AppDbContext db,
+        [FromServices] ILogger<HealthController> logger)
     {
         try
         {
@@ -40,7 +45,8 @@ public class HealthController : ControllerBase
         }
         catch (Exception ex)
         {
-            return StatusCode(500, new { status = "DB error", message = ex.Message });
+            logger.LogError(ex, "Database health check failed.");
+            return StatusCode(500, new { status = "DB error" });
         }
     }
 

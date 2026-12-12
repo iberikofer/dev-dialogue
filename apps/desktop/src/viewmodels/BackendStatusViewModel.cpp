@@ -378,7 +378,7 @@ void BackendStatusViewModel::preloadLocalModel() {
     m_localModelError.clear();
     emit localModelChanged();
 
-    if (m_apiClient && m_apiClient->isOnline()) {
+    if (m_apiClient && m_apiClient->isOnline() && isLocalApi()) {
         QPointer<BackendStatusViewModel> self(this);
         m_apiClient->post<nlohmann::json, nlohmann::json>(
             network::endpoints::api::HealthLocalModelPreload,
@@ -391,7 +391,6 @@ void BackendStatusViewModel::preloadLocalModel() {
                     self->applyStatusJson(*json);
                 } else {
                     self->m_isLoadingModel = false;
-                    self->m_preloadAttempted = false;
                     self->emit localModelChanged();
                 }
                 if (!self->m_modelPollTimer.isActive() && self->m_localModelReady && !self->m_modelLoadedInContext) {
@@ -509,6 +508,12 @@ void BackendStatusViewModel::unloadLocalModelSync() {
         reply->deleteLater();
     }
     m_modelLoadedInContext = false;
+}
+
+bool BackendStatusViewModel::isLocalApi() const {
+    const QUrl parsed = QUrl::fromUserInput(m_localApiBaseUrl);
+    const QString host = parsed.host().toLower();
+    return host == QLatin1String("localhost") || host == QLatin1String("127.0.0.1");
 }
 
 void BackendStatusViewModel::setLocalApiBaseUrl(const QString& url) {
@@ -1143,7 +1148,7 @@ void BackendStatusViewModel::refreshLocalModelStatus() {
         return;
     }
 
-    if (!m_apiClient->isOnline()) {
+    if (!m_apiClient->isOnline() || !isLocalApi()) {
         checkDirectOllamaStatus();
         return;
     }
@@ -1899,6 +1904,11 @@ void BackendStatusViewModel::checkDirectOllamaStatus() {
             self->m_avatarHttp8080Running = isTcpPortOpen(QStringLiteral("127.0.0.1"), 8080, 100);
             self->m_avatarTts8085Running = isTcpPortOpen(QStringLiteral("127.0.0.1"), 8085, 100);
             self->m_avatarServerReady = self->m_avatarHttp8080Running || self->m_avatarTts8085Running || !self->isOffline();
+            if (!self->isLocalApi()) {
+                // Remote API mode does not run a local ASP.NET Parakeet STT service.
+                self->m_sttModelReady = true;
+                self->m_sttModelInitialized = true;
+            }
 
             if (!found || !self->m_ollamaRunning) {
                 self->m_modelLoadedInContext = false;
@@ -2140,37 +2150,7 @@ void BackendStatusViewModel::checkForUpdates(bool silent) {
 }
 
 void BackendStatusViewModel::refreshFeatureFlags() {
-    if (!m_apiClient) {
-        return;
-    }
-    QNetworkRequest req(QUrl(QStringLiteral(
-        "https://raw.githubusercontent.com/iberikofer/dev-dialogue/main/app-features.json")));
-    req.setRawHeader("User-Agent", "DevDialogue-Desktop");
-    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
-
-    QPointer<BackendStatusViewModel> self(this);
-    m_apiClient->executeRawRequest(
-        req, "GET", QByteArray(), 5000,
-        [self](int statusCode, const QByteArray& data, const QString& netErr) {
-            if (!self || !netErr.isEmpty() || statusCode < 200 || statusCode >= 300) {
-                return;
-            }
-            try {
-                const auto j = nlohmann::json::parse(data.constData(), data.constData() + data.size());
-                if (!j.is_object()) {
-                    return;
-                }
-                bool onlineMode = false;
-                if (j.contains("onlineMode") && j["onlineMode"].is_boolean()) {
-                    onlineMode = j["onlineMode"].get<bool>();
-                } else if (j.contains("authEnabled") && j["authEnabled"].is_boolean()) {
-                    onlineMode = j["authEnabled"].get<bool>();
-                }
-                emit self->onlineModeReceived(onlineMode);
-                emit self->featureFlagsReceived(onlineMode, onlineMode, onlineMode);
-            } catch (...) {
-            }
-        });
+    // Online/offline mode is controlled by build-time configuration, config.json, and environment variables.
 }
 
 void BackendStatusViewModel::installUpdate() {

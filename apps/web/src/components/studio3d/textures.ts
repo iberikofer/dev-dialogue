@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { STUDIO_INTENTS } from './types';
+import { getLocalizedIntent, StudioLocale } from './i18n';
 
 export interface PbrTextureSet {
   map: THREE.CanvasTexture;
@@ -1027,7 +1029,10 @@ export function createGithubScreenTexture(anisotropy: number): THREE.CanvasTextu
 /**
  * Smartphone OLED Screen: Direct Developer Contacts & Team Chat
  */
-export function createPhoneContactsTexture(anisotropy: number): THREE.CanvasTexture {
+export function createPhoneContactsTexture(
+  anisotropy: number,
+  locale: 'uk' | 'en' = 'uk'
+): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 512;
   c.height = 1024;
@@ -1035,97 +1040,47 @@ export function createPhoneContactsTexture(anisotropy: number): THREE.CanvasText
 
   const bg = ctx.createLinearGradient(0, 0, 0, 1024);
   bg.addColorStop(0, '#0e1626');
-  bg.addColorStop(1, '#090e18');
+  bg.addColorStop(0.55, '#090e18');
+  bg.addColorStop(1, '#060910');
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, 512, 1024);
 
-  // Dynamic Island & time
+  // Subtle ambient amber radial glow behind centered text
+  const glow = ctx.createRadialGradient(256, 512, 16, 256, 512, 240);
+  glow.addColorStop(0, 'rgba(251, 191, 36, 0.16)');
+  glow.addColorStop(1, 'rgba(251, 191, 36, 0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 260, 512, 520);
+
+  // Dynamic Island & live local time
   ctx.fillStyle = '#000000';
   ctx.beginPath();
   ctx.roundRect(182, 24, 148, 36, 18);
   ctx.fill();
+
+  let nowTime = '12:00';
+  try {
+    nowTime = new Intl.DateTimeFormat(locale === 'uk' ? 'uk-UA' : 'en-GB', {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).format(new Date());
+  } catch {
+    // Fallback if Intl fails
+  }
   ctx.fillStyle = '#e2e8f0';
   ctx.font = '600 22px system-ui, sans-serif';
-  ctx.fillText('21:30', 40, 50);
+  ctx.fillText(nowTime, 40, 50);
 
-  // Chat Header
-  ctx.fillStyle = '#141f35';
-  ctx.beginPath();
-  ctx.roundRect(26, 92, 460, 118, 24);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(255,255,255,0.1)';
-  ctx.lineWidth = 2;
-  ctx.stroke();
-
-  ctx.fillStyle = '#f2b458';
-  ctx.beginPath();
-  ctx.arc(82, 151, 34, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#141008';
-  ctx.font = '800 26px system-ui, sans-serif';
-  ctx.fillText('DD', 62, 160);
-
+  // Centered 2-row CONTACT / US text (no bottom tap button)
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#fbbf24';
+  ctx.font = '800 66px system-ui, sans-serif';
+  ctx.fillText(locale === 'uk' ? 'ЗВʼЯЗОК' : 'CONTACT', 256, 472);
   ctx.fillStyle = '#f8fafc';
-  ctx.font = '700 26px system-ui, sans-serif';
-  ctx.fillText('Команда Dev Dialogue', 132, 144);
-  ctx.fillStyle = '#34d399';
-  ctx.font = '500 18px system-ui, sans-serif';
-  ctx.fillText('● ВНТУ · ІПЗ ФІТКІ · онлайн', 132, 178);
-
-  // Incoming Message Bubble
-  ctx.fillStyle = '#1b2944';
-  ctx.beginPath();
-  ctx.roundRect(26, 240, 412, 172, 24);
-  ctx.fill();
-  ctx.fillStyle = '#f1f5f9';
-  ctx.font = '500 23px system-ui, sans-serif';
-  ctx.fillText('Привіт! Ми створили Dev Dialogue,', 50, 290);
-  ctx.fillText('щоб кожен міг спокійно готуватись', 50, 326);
-  ctx.fillText('до IT-співбесід просто вдома.', 50, 362);
-  ctx.fillStyle = '#94a3b8';
-  ctx.font = '400 16px ui-monospace, monospace';
-  ctx.fillText('21:28', 370, 396);
-
-  // Team Contact & Feedback Cards
-  const members = [
-    ['Звʼязатися з авторами', 'Команда ВНТУ · ІПЗ ФІТКІ', 'github.com/iberikofer', '#38bdf8'],
-    ['Повідомити про помилку', 'Баги інсталятора, AI, аудіо', 'issues/new · GitHub', '#f2b458'],
-    ['Запропонувати ідею', 'Нові треки та покращення', 'dev-dialogue · Open Source', '#34d399'],
-  ];
-
-  members.forEach(([name, role, handle, dot], idx) => {
-    const y = 446 + idx * 144;
-    ctx.fillStyle = 'rgba(255,255,255,0.055)';
-    ctx.beginPath();
-    ctx.roundRect(26, y, 460, 124, 22);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,0.09)';
-    ctx.stroke();
-
-    ctx.fillStyle = dot;
-    ctx.beginPath();
-    ctx.arc(76, y + 62, 26, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = '#f8fafc';
-    ctx.font = '700 22px system-ui, sans-serif';
-    ctx.fillText(name, 122, y + 48);
-    ctx.fillStyle = '#cbd5e1';
-    ctx.font = '400 18px system-ui, sans-serif';
-    ctx.fillText(role, 122, y + 78);
-    ctx.fillStyle = '#f2b458';
-    ctx.font = '500 16px ui-monospace, monospace';
-    ctx.fillText(handle, 122, y + 105);
-  });
-
-  // Bottom quick action button
-  ctx.fillStyle = '#f2b458';
-  ctx.beginPath();
-  ctx.roundRect(26, 912, 460, 74, 22);
-  ctx.fill();
-  ctx.fillStyle = '#141008';
-  ctx.font = '700 23px system-ui, sans-serif';
-  ctx.fillText('Повідомити про помилку', 110, 958);
+  ctx.font = '800 66px system-ui, sans-serif';
+  ctx.fillText(locale === 'uk' ? 'З НАМИ' : 'US', 256, 552);
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -1136,97 +1091,48 @@ export function createPhoneContactsTexture(anisotropy: number): THREE.CanvasText
 
 
 export interface NotebookSpreadData {
+  questionNum: string;
+  totalQuestions: string;
   pageNumLeft: string;
   pageNumRight: string;
-  leftTitle: string;
-  leftBody: string[];
-  leftBadge: string;
-  rightTitle: string;
-  rightPoints: Array<[string, string]>;
+  question: string;
+  answer: string;
+  locale: StudioLocale;
 }
 
-const FAQ_SPREADS: NotebookSpreadData[] = [
-  {
-    pageNumLeft: '01',
-    pageNumRight: '02',
-    leftTitle: 'Офлайн AI та API-ключі',
-    leftBody: [
-      'Програма працює повністю локально',
-      'одразу після встановлення — жодних',
-      'ключів, реєстрацій чи інтернету.',
-      '',
-      'Вбудований рушій генерує реальні',
-      'питання й детальний scorecard.',
-    ],
-    leftBadge: 'ОФЛАЙН РЕЖИМ · ГОТОВО',
-    rightTitle: 'Гнучке підключення LLM',
-    rightPoints: [
-      ['Локальний режим', 'Миттєві відповіді без затримок'],
-      ['Groq (Llama 3.1)', 'Опціонально в налаштуваннях'],
-      ['OpenRouter / OpenAI', 'Будь-який сумісний API-ключ'],
-    ],
-  },
-  {
-    pageNumLeft: '03',
-    pageNumRight: '04',
-    leftTitle: 'Windows SmartScreen',
-    leftBody: [
-      'Open-source студентські інсталятори',
-      'не мають платного EV-сертифіката,',
-      'тому Windows може показати синій',
-      'екран перевірки видавця.',
-      '',
-      'Увесь код білду відкритий у GitHub.',
-    ],
-    leftBadge: 'GITHUB ACTIONS · ВІДКРИТО',
-    rightTitle: 'Як запустити за 2 кліки',
-    rightPoints: [
-      ['Крок 1', 'Натисніть «Докладніше» у вікні'],
-      ['Крок 2', 'Оберіть «Виконати в будь-якому разі»'],
-      ['Перевірка', 'Workflow: desktop-release.yml'],
-    ],
-  },
-  {
-    pageNumLeft: '05',
-    pageNumRight: '06',
-    leftTitle: 'Приватність даних',
-    leftBody: [
-      'Історія співбесід, транскрипти та',
-      'оцінки залишаються виключно на',
-      'твоєму ПК у локальній базі даних.',
-      '',
-      'Шифрування SQLCipher AES-256 +',
-      'ключ захищений Windows DPAPI.',
-    ],
-    leftBadge: 'SQLCIPHER · AES-256',
-    rightTitle: 'Локально чи сервер',
-    rightPoints: [
-      ['Encrypted SQLite', 'Перемикач у меню Акаунт → Сервер'],
-      ['Нуль трекінгу', 'Дані не передаються третім особам'],
-      ['Експорт звітів', 'Повна історія прогресу вдома'],
-    ],
-  },
-  {
-    pageNumLeft: '07',
-    pageNumRight: '08',
-    leftTitle: 'Безкоштовний Open Source',
-    leftBody: [
-      'Dev Dialogue створено студентами',
-      'ВНТУ (ІПЗ ФІТКІ) для підготовки',
-      'розробників до перших співбесід.',
-      '',
-      'Без підписок, лімітів чи реклами —',
-      'увесь код доступний на GitHub.',
-    ],
-    leftBadge: '100% БЕЗКОШТОВНО · MIT',
-    rightTitle: 'Напрямки та рівні',
-    rightPoints: [
-      ['5 IT-треків', 'Frontend · Backend · DevOps · QA · PM'],
-      ['3 рівні', 'Trainee · Junior · Middle'],
-      ['2 мови', 'Українська та English інтервʼю'],
-    ],
-  },
-];
+function wrapNotebookLines(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
+  const words = text.trim().split(/\s+/);
+  const lines: string[] = [];
+  let current = '';
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i];
+    const candidate = current ? `${current} ${word}` : word;
+    if (ctx.measureText(candidate).width <= maxWidth) {
+      current = candidate;
+    } else {
+      if (current) lines.push(current);
+      current = word;
+    }
+  }
+  if (current) lines.push(current);
+  return lines;
+}
+
+function buildFaqSpreads(locale: StudioLocale): NotebookSpreadData[] {
+  const baseFaq = STUDIO_INTENTS.find((it) => it.id === 'faq');
+  const localized = baseFaq ? getLocalizedIntent(baseFaq, locale) : null;
+  const items = localized?.faq ?? [];
+  const total = String(items.length).padStart(2, '0');
+  return items.map((item, idx) => ({
+    questionNum: String(idx + 1).padStart(2, '0'),
+    totalQuestions: total,
+    pageNumLeft: String(idx * 2 + 1).padStart(2, '0'),
+    pageNumRight: String(idx * 2 + 2).padStart(2, '0'),
+    question: item.question,
+    answer: item.answer,
+    locale,
+  }));
+}
 
 function renderSingleNotebookPage(
   ctx: CanvasRenderingContext2D,
@@ -1236,7 +1142,7 @@ function renderSingleNotebookPage(
   side: 'left' | 'right',
   spread: NotebookSpreadData
 ): void {
-  // Warm archival paper base
+  // Clear & draw warm archival paper base
   ctx.fillStyle = '#ddd3c2';
   ctx.fillRect(xOffset, 0, pageW, pageH);
 
@@ -1271,21 +1177,33 @@ function renderSingleNotebookPage(
   const num = side === 'left' ? spread.pageNumLeft : spread.pageNumRight;
   ctx.fillText(num, side === 'left' ? xOffset + 44 : xOffset + pageW - 72, pageH - 34);
 
+  const textMaxW = pageW - 92;
+
   if (side === 'left') {
+    const header =
+      spread.locale === 'uk'
+        ? `Питання #${spread.questionNum} / ${spread.totalQuestions}`
+        : `Question #${spread.questionNum} / ${spread.totalQuestions}`;
     ctx.fillStyle = '#0f172a';
-    ctx.font = '700 32px Georgia, serif';
-    ctx.fillText(spread.leftTitle, xOffset + 44, 86);
+    ctx.font = '700 30px Georgia, serif';
+    ctx.fillText(header, xOffset + 44, 86);
 
-    ctx.fillStyle = 'rgba(217, 138, 36, 0.4)';
-    ctx.fillRect(xOffset + 42, 94, Math.min(pageW - 96, spread.leftTitle.length * 16), 8);
+    ctx.fillStyle = 'rgba(217, 138, 36, 0.45)';
+    ctx.fillRect(xOffset + 42, 94, Math.min(textMaxW, ctx.measureText(header).width + 10), 8);
 
-    ctx.fillStyle = '#1e293b';
-    ctx.font = '500 22px system-ui, sans-serif';
-    spread.leftBody.forEach((line, idx) => {
-      if (line) ctx.fillText(line, xOffset + 44, 168 + idx * 44);
+    // Wrapped question text aligned with ruled lines
+    ctx.fillStyle = '#0f172a';
+    ctx.font = '700 25px Georgia, serif';
+    const qLines = wrapNotebookLines(ctx, spread.question, textMaxW);
+    qLines.slice(0, 9).forEach((line, idx) => {
+      ctx.fillText(line, xOffset + 44, 168 + idx * 44);
     });
 
     // Bottom stamp badge
+    const badge =
+      spread.locale === 'uk'
+        ? `DEV DIALOGUE · FAQ #${spread.questionNum}`
+        : `DEV DIALOGUE · FAQ #${spread.questionNum}`;
     ctx.strokeStyle = 'rgba(180, 112, 28, 0.55)';
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -1293,29 +1211,24 @@ function renderSingleNotebookPage(
     ctx.stroke();
     ctx.fillStyle = '#925414';
     ctx.font = '700 17px ui-monospace, monospace';
-    ctx.fillText(spread.leftBadge, xOffset + 64, pageH - 104);
+    ctx.fillText(badge, xOffset + 64, pageH - 104);
   } else {
+    const answerHeader =
+      spread.locale === 'uk'
+        ? `Відповідь · #${spread.questionNum}`
+        : `Answer · #${spread.questionNum}`;
     ctx.fillStyle = '#0f172a';
-    ctx.font = '700 32px Georgia, serif';
-    ctx.fillText(spread.rightTitle, xOffset + 48, 86);
+    ctx.font = '700 30px Georgia, serif';
+    ctx.fillText(answerHeader, xOffset + 48, 86);
 
-    ctx.fillStyle = 'rgba(56, 132, 212, 0.34)';
-    ctx.fillRect(xOffset + 46, 94, Math.min(pageW - 96, spread.rightTitle.length * 15), 8);
+    ctx.fillStyle = 'rgba(56, 132, 212, 0.36)';
+    ctx.fillRect(xOffset + 46, 94, Math.min(textMaxW, ctx.measureText(answerHeader).width + 10), 8);
 
-    spread.rightPoints.forEach(([title, desc], idx) => {
-      const py = 172 + idx * 144;
-      ctx.fillStyle = '#c47c24';
-      ctx.beginPath();
-      ctx.arc(xOffset + 58, py - 8, 6, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.fillStyle = '#0b1220';
-      ctx.font = '700 24px system-ui, sans-serif';
-      ctx.fillText(title, xOffset + 78, py);
-
-      ctx.fillStyle = '#334155';
-      ctx.font = '500 20px system-ui, sans-serif';
-      ctx.fillText(desc, xOffset + 78, py + 38);
+    ctx.fillStyle = '#1e293b';
+    ctx.font = '500 22px system-ui, sans-serif';
+    const aLines = wrapNotebookLines(ctx, spread.answer, textMaxW);
+    aLines.slice(0, 12).forEach((line, idx) => {
+      ctx.fillText(line, xOffset + 48, 168 + idx * 44);
     });
   }
 }
@@ -1324,18 +1237,26 @@ export interface NotebookTextureBank {
   leftTextures: THREE.CanvasTexture[];
   rightTextures: THREE.CanvasTexture[];
   ensureSpread: (index: number) => void;
+  setLocale: (locale: StudioLocale, activeIndex: number) => void;
   dispose: () => void;
 }
 
 /**
- * Generates individual left & right page textures for all 4 FAQ spreads
- * so the 3D open book can physically flip pages between spreads!
+ * Generates individual left & right page textures for all FAQ spreads
+ * so the 3D open book flips directly to each selected question #01..#20.
  */
-export function createNotebookSpreadBank(anisotropy: number): NotebookTextureBank {
-  const pageW = 512;
-  const pageH = 768;
+export function createNotebookSpreadBank(
+  anisotropy: number,
+  initialLocale: StudioLocale = 'uk'
+): NotebookTextureBank {
+  const pageW = 1024;
+  const pageH = 1536;
+  const logicalW = 512;
+  const logicalH = 768;
   const leftTextures: THREE.CanvasTexture[] = [];
   const rightTextures: THREE.CanvasTexture[] = [];
+  let currentLocale: StudioLocale = initialLocale;
+  let spreads = buildFaqSpreads(currentLocale);
   const rendered: boolean[] = [];
   let idleHandle: number | null = null;
   let disposed = false;
@@ -1343,7 +1264,20 @@ export function createNotebookSpreadBank(anisotropy: number): NotebookTextureBan
   const leftCanvases: HTMLCanvasElement[] = [];
   const rightCanvases: HTMLCanvasElement[] = [];
 
-  FAQ_SPREADS.forEach((spread, idx) => {
+  const drawSpreadPair = (idx: number) => {
+    const spread = spreads[idx];
+    if (!spread) return;
+    const lCtx = leftCanvases[idx].getContext('2d')!;
+    lCtx.setTransform(2, 0, 0, 2, 0, 0);
+    renderSingleNotebookPage(lCtx, 0, logicalW, logicalH, 'left', spread);
+    const rCtx = rightCanvases[idx].getContext('2d')!;
+    rCtx.setTransform(2, 0, 0, 2, 0, 0);
+    renderSingleNotebookPage(rCtx, 0, logicalW, logicalH, 'right', spread);
+    leftTextures[idx].needsUpdate = true;
+    rightTextures[idx].needsUpdate = true;
+  };
+
+  spreads.forEach((_, idx) => {
     const lc = document.createElement('canvas');
     lc.width = pageW;
     lc.height = pageH;
@@ -1352,15 +1286,6 @@ export function createNotebookSpreadBank(anisotropy: number): NotebookTextureBan
     rc.height = pageH;
     leftCanvases.push(lc);
     rightCanvases.push(rc);
-
-    // Draw spread 0 immediately so the notebook is crisp from frame 1; defer spreads 1..3 to idle time
-    if (idx === 0) {
-      renderSingleNotebookPage(lc.getContext('2d')!, 0, pageW, pageH, 'left', spread);
-      renderSingleNotebookPage(rc.getContext('2d')!, 0, pageW, pageH, 'right', spread);
-      rendered.push(true);
-    } else {
-      rendered.push(false);
-    }
 
     const lTex = new THREE.CanvasTexture(lc);
     lTex.colorSpace = THREE.SRGBColorSpace;
@@ -1371,21 +1296,24 @@ export function createNotebookSpreadBank(anisotropy: number): NotebookTextureBan
     rTex.colorSpace = THREE.SRGBColorSpace;
     rTex.anisotropy = anisotropy;
     rightTextures.push(rTex);
+
+    if (idx === 0) {
+      drawSpreadPair(0);
+      rendered.push(true);
+    } else {
+      rendered.push(false);
+    }
   });
 
   const ensureSpread = (idx: number) => {
-    if (disposed || idx < 0 || idx >= FAQ_SPREADS.length || rendered[idx]) return;
+    if (disposed || idx < 0 || idx >= spreads.length || rendered[idx]) return;
     rendered[idx] = true;
-    const spread = FAQ_SPREADS[idx];
-    renderSingleNotebookPage(leftCanvases[idx].getContext('2d')!, 0, pageW, pageH, 'left', spread);
-    renderSingleNotebookPage(rightCanvases[idx].getContext('2d')!, 0, pageW, pageH, 'right', spread);
-    leftTextures[idx].needsUpdate = true;
-    rightTextures[idx].needsUpdate = true;
+    drawSpreadPair(idx);
   };
 
-  // Progressively hydrate spreads 1..3 during browser idle frames (zero startup blocking!)
+  // Pre-warm spreads 1..2 during idle frames; remaining spreads render on-demand in <2ms on click
   const scheduleNextIdle = (nextIdx: number) => {
-    if (disposed || nextIdx >= FAQ_SPREADS.length) return;
+    if (disposed || nextIdx >= Math.min(3, spreads.length)) return;
     const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number })
       .requestIdleCallback;
     const run = () => {
@@ -1401,6 +1329,13 @@ export function createNotebookSpreadBank(anisotropy: number): NotebookTextureBan
     leftTextures,
     rightTextures,
     ensureSpread,
+    setLocale(nextLocale: StudioLocale, activeIndex: number) {
+      if (disposed || nextLocale === currentLocale) return;
+      currentLocale = nextLocale;
+      spreads = buildFaqSpreads(nextLocale);
+      rendered.fill(false);
+      ensureSpread(Math.max(0, Math.min(spreads.length - 1, activeIndex)));
+    },
     dispose() {
       disposed = true;
       if (idleHandle !== null) {
@@ -3510,6 +3445,237 @@ export function createEarbudsLidTexture(anisotropy = 4): THREE.CanvasTexture {
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = anisotropy;
+  return tex;
+}
+
+export function createBrickFrameTexture(anisotropy = 4): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 672;
+  const ctx = c.getContext('2d')!;
+
+  // Minecraft-style gray mortar between interlocking Tetris-shaped bricks
+  ctx.fillStyle = '#73757a';
+  ctx.fillRect(0, 0, c.width, c.height);
+
+  const cell = 32;
+  const cols = 16;
+  const rows = 21;
+  const tones = ['#9e4332', '#b5523d', '#873626', '#c26b4a', '#a64b35', '#8f4a38'];
+
+  const grid: number[][] = Array.from({ length: rows }, () => Array(cols).fill(-1));
+  const shapes: Array<Array<[number, number]>> = [
+    [[0, 0], [1, 0], [2, 0], [2, 1]],
+    [[0, 0], [1, 0], [2, 0], [1, 1]],
+    [[0, 0], [1, 0], [1, 1], [2, 1]],
+    [[1, 0], [2, 0], [0, 1], [1, 1]],
+    [[0, 0], [0, 1], [0, 2], [1, 2]],
+    [[0, 0], [1, 0], [2, 0], [3, 0]],
+    [[0, 0], [0, 1], [0, 2], [0, 3]],
+  ];
+
+  let pieceId = 0;
+  const pieceTone: number[] = [];
+  for (let r = 0; r < rows; r++) {
+    for (let col = 0; col < cols; col++) {
+      if (grid[r][col] !== -1) continue;
+      const startIdx = (r * 7 + col * 11) % shapes.length;
+      let placed = false;
+      for (let sOff = 0; sOff < shapes.length; sOff++) {
+        const shape = shapes[(startIdx + sOff) % shapes.length];
+        const fits = shape.every(([dx, dy]) => {
+          const nx = col + dx;
+          const ny = r + dy;
+          return nx >= 0 && nx < cols && ny >= 0 && ny < rows && grid[ny][nx] === -1;
+        });
+        if (fits) {
+          shape.forEach(([dx, dy]) => {
+            grid[r + dy][col + dx] = pieceId;
+          });
+          pieceTone[pieceId] = (pieceId * 5 + r + col) % tones.length;
+          pieceId++;
+          placed = true;
+          break;
+        }
+      }
+      if (!placed) {
+        grid[r][col] = pieceId;
+        pieceTone[pieceId] = (pieceId * 3 + r) % tones.length;
+        pieceId++;
+      }
+    }
+  }
+
+  const gap = 2;
+  for (let r = 0; r < rows; r++) {
+    for (let col = 0; col < cols; col++) {
+      const id = grid[r][col];
+      const color = tones[pieceTone[id]];
+      const x = col * cell;
+      const y = r * cell;
+      const sameRight = col + 1 < cols && grid[r][col + 1] === id;
+      const sameDown = r + 1 < rows && grid[r + 1][col] === id;
+      const sameLeft = col - 1 >= 0 && grid[r][col - 1] === id;
+      const sameUp = r - 1 >= 0 && grid[r - 1][col] === id;
+
+      const x0 = x + (sameLeft ? 0 : gap);
+      const y0 = y + (sameUp ? 0 : gap);
+      const w = cell - (sameLeft ? 0 : gap) - (sameRight ? 0 : gap);
+      const h = cell - (sameUp ? 0 : gap) - (sameDown ? 0 : gap);
+
+      ctx.fillStyle = color;
+      ctx.fillRect(x0, y0, w, h);
+
+      ctx.fillStyle = 'rgba(255,255,255,0.16)';
+      if (!sameUp) ctx.fillRect(x0, y0, w, 3);
+      if (!sameLeft) ctx.fillRect(x0, y0, 3, h);
+      ctx.fillStyle = 'rgba(0,0,0,0.24)';
+      if (!sameDown) ctx.fillRect(x0, y0 + h - 3, w, 3);
+      if (!sameRight) ctx.fillRect(x0 + w - 3, y0, 3, h);
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = anisotropy;
+  return tex;
+}
+
+export function createAuthorPlaqueTexture(
+  name: string,
+  role: string,
+  description: string,
+  accentHex: string,
+  lightTheme = false,
+  anisotropy = 4,
+  roleStyle: 'solid' | 'brick' | 'rgb' = 'solid',
+  email?: string,
+  github?: string
+): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 768;
+  c.height = 1020;
+  const ctx = c.getContext('2d')!;
+  ctx.scale(0.75, 0.75);
+
+  ctx.fillStyle = lightTheme ? '#f4f4f5' : '#12151e';
+  ctx.fillRect(0, 0, 1024, 1360);
+
+  const logicalW = 1024;
+  const px = 76;
+  const py = 66;
+  const pw = logicalW - 152;
+  const ph = 610;
+  const grad = ctx.createLinearGradient(px, py, px + pw, py + ph);
+  if (lightTheme) {
+    grad.addColorStop(0, '#e4e4e7');
+    grad.addColorStop(1, '#d4d4d8');
+  } else {
+    grad.addColorStop(0, '#1b2130');
+    grad.addColorStop(1, '#10141e');
+  }
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.roundRect(px, py, pw, ph, 28);
+  ctx.fill();
+
+  ctx.strokeStyle = accentHex;
+  ctx.lineWidth = 6;
+  ctx.stroke();
+
+  const cx = logicalW / 2;
+  const cy = py + ph * 0.44;
+  ctx.fillStyle = lightTheme ? 'rgba(24, 24, 27, 0.22)' : 'rgba(255, 255, 255, 0.14)';
+  ctx.beginPath();
+  ctx.arc(cx, cy - 56, 86, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(cx, cy + 172, 152, Math.PI, 0, false);
+  ctx.fill();
+
+  ctx.fillStyle = lightTheme ? '#18181b' : '#f4f4f5';
+  ctx.font = '800 62px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  ctx.fillText(name.toUpperCase(), cx, 732);
+
+  if (roleStyle !== 'rgb') {
+    ctx.font = '800 52px ui-monospace, monospace';
+    if (roleStyle === 'brick') {
+      const bc = document.createElement('canvas');
+      bc.width = 64;
+      bc.height = 32;
+      const bctx = bc.getContext('2d')!;
+      bctx.fillStyle = '#73757a';
+      bctx.fillRect(0, 0, 64, 32);
+      bctx.fillStyle = '#c85a44';
+      bctx.fillRect(2, 2, 28, 13);
+      bctx.fillRect(34, 2, 28, 13);
+      bctx.fillRect(-12, 17, 28, 13);
+      bctx.fillRect(20, 17, 28, 13);
+      bctx.fillRect(52, 17, 28, 13);
+      ctx.fillStyle = ctx.createPattern(bc, 'repeat') ?? '#c85a44';
+    } else {
+      ctx.fillStyle = accentHex;
+    }
+    ctx.fillText(role.toUpperCase(), cx, 822);
+  }
+
+  ctx.fillStyle = lightTheme ? 'rgba(24,24,27,0.14)' : 'rgba(255,255,255,0.14)';
+  ctx.fillRect(120, 906, logicalW - 240, 3);
+
+  ctx.fillStyle = lightTheme ? '#3f3f46' : '#d4d4d8';
+  ctx.font = '500 38px system-ui, sans-serif';
+  const words = description.split(' ');
+  let line = '';
+  let lineY = 942;
+  const maxWidth = logicalW - 180;
+  for (let i = 0; i < words.length; i++) {
+    const test = line ? `${line} ${words[i]}` : words[i];
+    if (ctx.measureText(test).width > maxWidth && line) {
+      ctx.fillText(line, cx, lineY);
+      line = words[i];
+      lineY += 50;
+    } else {
+      line = test;
+    }
+  }
+  if (line) ctx.fillText(line, cx, lineY);
+
+  if (email || github) {
+    ctx.fillStyle = lightTheme ? 'rgba(24,24,27,0.12)' : 'rgba(255,255,255,0.12)';
+    ctx.fillRect(116, 1112, logicalW - 232, 2);
+
+    ctx.font = '700 36px ui-monospace, monospace';
+    if (email) {
+      ctx.fillStyle = lightTheme ? '#27272a' : '#f4f4f5';
+      ctx.fillText(`✉ ${email}`, cx, 1144);
+    }
+    if (github) {
+      ctx.fillStyle = accentHex;
+      ctx.fillText(`↗ ${github}`, cx, 1216);
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = anisotropy;
+  return tex;
+}
+
+export function createRgbRoleMaskTexture(role: string, anisotropy = 4): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 1024;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, c.width, c.height);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '800 54px ui-monospace, monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(role.toUpperCase(), c.width / 2, c.height / 2);
+  const tex = new THREE.CanvasTexture(c);
   tex.anisotropy = anisotropy;
   return tex;
 }

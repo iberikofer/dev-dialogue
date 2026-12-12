@@ -12,14 +12,91 @@ namespace devdialogue::core {
 namespace {
 
 bool defaultOnlineMode() {
-#ifdef DEVDIALOGUE_ONLINE_MODE
+#ifdef DEV_DIALOGUE_ONLINE_MODE
+    return DEV_DIALOGUE_ONLINE_MODE != 0;
+#elif defined(DEVDIALOGUE_ONLINE_MODE)
     return DEVDIALOGUE_ONLINE_MODE != 0;
 #else
     return false;
 #endif
 }
 
-void loadLocalFeatureOverrides(bool& onlineMode) {
+std::string buildDefaultApiUrl() {
+#ifdef DEV_DIALOGUE_DEFAULT_API_URL
+    const std::string val(DEV_DIALOGUE_DEFAULT_API_URL);
+    if (!val.empty()) return val;
+#endif
+    return defaultOnlineMode()
+        ? "https://dev-dialogue-api.onrender.com"
+        : "http://localhost:5238";
+}
+
+std::string buildDefaultSupabaseUrl() {
+#ifdef DEV_DIALOGUE_DEFAULT_SUPABASE_URL
+    const std::string val(DEV_DIALOGUE_DEFAULT_SUPABASE_URL);
+    if (!val.empty()) return val;
+#endif
+    return "https://lzvjmonlkryljwkanexr.supabase.co";
+}
+
+std::string buildDefaultSupabaseAnonKey() {
+#ifdef DEV_DIALOGUE_DEFAULT_SUPABASE_ANON_KEY
+    const std::string val(DEV_DIALOGUE_DEFAULT_SUPABASE_ANON_KEY);
+    if (!val.empty()) return val;
+#endif
+    return "sb_publishable_1CNAG349EAFZ9w3JlryXpw_WSP3JB4D";
+}
+
+void loadJsonConfigFile(
+    const QString& path,
+    std::string& apiBaseUrl,
+    std::string& supabaseUrl,
+    std::string& supabaseAnonKey,
+    bool& onlineMode
+) {
+    if (!QFileInfo::exists(path)) {
+        return;
+    }
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        return;
+    }
+    try {
+        const QByteArray raw = file.readAll();
+        const auto j = nlohmann::json::parse(raw.constData(), raw.constData() + raw.size());
+        if (!j.is_object()) {
+            return;
+        }
+        if (j.contains("onlineMode") && j["onlineMode"].is_boolean()) {
+            onlineMode = j["onlineMode"].get<bool>();
+        } else if (j.contains("authEnabled") && j["authEnabled"].is_boolean()) {
+            onlineMode = j["authEnabled"].get<bool>();
+        }
+        if (j.contains("apiBaseUrl") && j["apiBaseUrl"].is_string()) {
+            const std::string v = j["apiBaseUrl"].get<std::string>();
+            if (!v.empty()) apiBaseUrl = v;
+        } else if (j.contains("apiUrl") && j["apiUrl"].is_string()) {
+            const std::string v = j["apiUrl"].get<std::string>();
+            if (!v.empty()) apiBaseUrl = v;
+        }
+        if (j.contains("supabaseUrl") && j["supabaseUrl"].is_string()) {
+            const std::string v = j["supabaseUrl"].get<std::string>();
+            if (!v.empty()) supabaseUrl = v;
+        }
+        if (j.contains("supabaseAnonKey") && j["supabaseAnonKey"].is_string()) {
+            const std::string v = j["supabaseAnonKey"].get<std::string>();
+            if (!v.empty()) supabaseAnonKey = v;
+        }
+    } catch (...) {
+    }
+}
+
+void loadLocalFeatureOverrides(
+    std::string& apiBaseUrl,
+    std::string& supabaseUrl,
+    std::string& supabaseAnonKey,
+    bool& onlineMode
+) {
     if (!QCoreApplication::instance()) {
         return;
     }
@@ -27,47 +104,45 @@ void loadLocalFeatureOverrides(bool& onlineMode) {
     if (appDir.isEmpty()) {
         return;
     }
-    const QString candidate = QDir(appDir).filePath(QStringLiteral("app-features.json"));
-    if (!QFileInfo::exists(candidate)) {
-        return;
+    loadJsonConfigFile(QDir(appDir).filePath(QStringLiteral("config.json")), apiBaseUrl, supabaseUrl, supabaseAnonKey, onlineMode);
+}
+
+bool parseEnvBool(const char* raw, bool fallback) {
+    if (!raw) return fallback;
+    const QString val = QString::fromUtf8(raw).trimmed().toLower();
+    if (val == QLatin1String("1") || val == QLatin1String("true") || val == QLatin1String("on")) {
+        return true;
     }
-    QFile file(candidate);
-    if (!file.open(QIODevice::ReadOnly)) {
-        return;
+    if (val == QLatin1String("0") || val == QLatin1String("false") || val == QLatin1String("off")) {
+        return false;
     }
-    try {
-        const QByteArray raw = file.readAll();
-        const auto j = nlohmann::json::parse(raw.constData(), raw.constData() + raw.size());
-        if (j.is_object()) {
-            if (j.contains("onlineMode") && j["onlineMode"].is_boolean()) {
-                onlineMode = j["onlineMode"].get<bool>();
-            } else if (j.contains("authEnabled") && j["authEnabled"].is_boolean()) {
-                onlineMode = j["authEnabled"].get<bool>();
-            }
-        }
-    } catch (...) {
-    }
+    return fallback;
 }
 
 } // namespace
 
 AppConfig::AppConfig()
-    : m_apiBaseUrl("http://localhost:5238"),
-      m_supabaseUrl("https://lzvjmonlkryljwkanexr.supabase.co"),
-      m_supabaseAnonKey(""),
+    : m_apiBaseUrl(buildDefaultApiUrl()),
+      m_supabaseUrl(buildDefaultSupabaseUrl()),
+      m_supabaseAnonKey(buildDefaultSupabaseAnonKey()),
       m_offlineMode(false),
       m_onlineMode(defaultOnlineMode()) {
 
-    loadLocalFeatureOverrides(m_onlineMode);
+    loadLocalFeatureOverrides(m_apiBaseUrl, m_supabaseUrl, m_supabaseAnonKey, m_onlineMode);
 
-    if (const char* envUrl = std::getenv("DEV_DIALOGUE_API_URL")) {
-        m_apiBaseUrl = envUrl;
+    if (qEnvironmentVariableIsSet("DEV_DIALOGUE_ONLINE_MODE")) {
+        m_onlineMode = parseEnvBool(qEnvironmentVariable("DEV_DIALOGUE_ONLINE_MODE").toUtf8().constData(), m_onlineMode);
+    } else if (qEnvironmentVariableIsSet("DEVDIALOGUE_ONLINE_MODE")) {
+        m_onlineMode = parseEnvBool(qEnvironmentVariable("DEVDIALOGUE_ONLINE_MODE").toUtf8().constData(), m_onlineMode);
     }
-    if (const char* envSbUrl = std::getenv("DEV_DIALOGUE_SUPABASE_URL")) {
-        m_supabaseUrl = envSbUrl;
+    if (qEnvironmentVariableIsSet("DEV_DIALOGUE_API_URL")) {
+        m_apiBaseUrl = qEnvironmentVariable("DEV_DIALOGUE_API_URL").toStdString();
     }
-    if (const char* envAnon = std::getenv("DEV_DIALOGUE_SUPABASE_ANON_KEY")) {
-        m_supabaseAnonKey = envAnon;
+    if (qEnvironmentVariableIsSet("DEV_DIALOGUE_SUPABASE_URL")) {
+        m_supabaseUrl = qEnvironmentVariable("DEV_DIALOGUE_SUPABASE_URL").toStdString();
+    }
+    if (qEnvironmentVariableIsSet("DEV_DIALOGUE_SUPABASE_ANON_KEY")) {
+        m_supabaseAnonKey = qEnvironmentVariable("DEV_DIALOGUE_SUPABASE_ANON_KEY").toStdString();
     }
 }
 

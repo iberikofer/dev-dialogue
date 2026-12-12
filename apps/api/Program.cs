@@ -90,9 +90,8 @@ builder.Services.AddSingleton<UserProfileService>();
 builder.Services.AddSingleton<LocalModelManager>();
 builder.Services.AddSingleton<AvatarSpeechService>();
 builder.Services.AddSingleton<ParakeetSpeechToTextService>();
-builder.Services.AddSingleton<VisualSessionAggregator>();
-builder.Services.AddHttpClient<LocalVisionService>();
-builder.Services.AddSingleton<MockAiService>();
+// Prompts for the model, read once from Prompts/*.md next to the API (see Prompts/README.md)
+builder.Services.AddSingleton(sp => PromptLibrary.Load(sp.GetRequiredService<ILogger<PromptLibrary>>()));
 builder.Services.AddHttpClient<OllamaAiService>();
 builder.Services.AddTransient<IAiService, RuntimeAiServiceRouter>();
 
@@ -104,6 +103,10 @@ if (string.IsNullOrWhiteSpace(supabaseUrl))
 {
     throw new Exception("Supabase:Url is missing in configuration.");
 }
+
+var allowLocalGuestEnabled = builder.Configuration.GetValue<bool>("Auth:AllowLocalGuest", false);
+var allowDevTokensEnabled = builder.Environment.IsDevelopment()
+                            && builder.Configuration.GetValue<bool>("Auth:AllowDevTokens", false);
 
 builder.Services.AddAuthentication(options =>
     {
@@ -135,22 +138,25 @@ builder.Services.AddAuthentication(options =>
             {
                 var authHeader = context.Request.Headers.Authorization.ToString();
                 var remoteIp = context.HttpContext.Connection.RemoteIpAddress;
-                var isLoopback = remoteIp == null || System.Net.IPAddress.IsLoopback(remoteIp);
+                var isLoopback = remoteIp != null && System.Net.IPAddress.IsLoopback(remoteIp);
+                var hasForwardedHeaders = context.Request.Headers.ContainsKey("X-Forwarded-For")
+                                          || context.Request.Headers.ContainsKey("Forwarded");
 
-                // Allow local desktop guest requests on loopback without a Supabase JWT,
-                // as well as explicit dev/test tokens in Development.
-                var allowLocalGuest = isLoopback && string.IsNullOrEmpty(authHeader);
-                var allowDevToken = builder.Environment.IsDevelopment() && (
-                    string.IsNullOrEmpty(authHeader) ||
+                // Allow local desktop guest requests only when explicitly enabled, on direct loopback,
+                // without proxy forwarding headers, and without an Authorization header.
+                var allowLocalGuest = allowLocalGuestEnabled
+                                      && isLoopback
+                                      && !hasForwardedHeaders
+                                      && string.IsNullOrEmpty(authHeader);
+                var allowDevToken = allowDevTokensEnabled && (
                     authHeader.StartsWith("Bearer dev", StringComparison.OrdinalIgnoreCase) ||
                     authHeader.StartsWith("Bearer test", StringComparison.OrdinalIgnoreCase) ||
-                    authHeader.Contains("mock-dev-jwt-token") ||
-                    authHeader.Contains("DYX1I2"));
+                    authHeader.Contains("mock-dev-jwt-token"));
 
                 if (allowLocalGuest || allowDevToken)
                 {
-                    var role = allowDevToken && !allowLocalGuest ? "admin" : "user";
-                    var email = allowDevToken && !allowLocalGuest ? "demo@devdialogue.io" : "guest@devdialogue.local";
+                    var role = allowLocalGuest ? "user" : "admin";
+                    var email = allowLocalGuest ? "guest@devdialogue.local" : "demo@devdialogue.io";
                     var claims = new[]
                     {
                         new Claim(ClaimTypes.NameIdentifier, "00000000-0000-0000-0000-000000000001"),
@@ -170,7 +176,12 @@ builder.Services.AddAuthentication(options =>
         };
     });
 
-builder.Services.AddAuthorization();
+builder.Services.AddAuthorization(options =>
+{
+    options.FallbackPolicy = new Microsoft.AspNetCore.Authorization.AuthorizationPolicyBuilder()
+        .RequireAuthenticatedUser()
+        .Build();
+});
 
 // CORS Policy
 var allowedOrigins = (builder.Configuration["Cors:AllowedOrigins"] ?? "http://localhost:3000")
@@ -202,7 +213,9 @@ builder.Services.AddCors(options =>
     });
 });
 
-// Controllers & Swagger
+// Controllers, MemoryCache & Swagger
+builder.Services.AddMemoryCache();
+builder.Services.AddSingleton<DevDialogue.Api.Controllers.LeaderboardCacheState>();
 builder.Services.AddControllers();
 
 // Custom validation error response format
@@ -264,6 +277,11 @@ builder.Services.AddSwaggerGen(c =>
 
 var app = builder.Build();
 
+if (!app.Environment.IsDevelopment() && allowLocalGuestEnabled)
+{
+    app.Logger.LogWarning("Auth:AllowLocalGuest is enabled in non-Development environment ({Environment}). Disable it in production.", app.Environment.EnvironmentName);
+}
+
 // Middleware Pipeline
 app.UseExceptionHandler(errorApp =>
 {
@@ -286,6 +304,9 @@ if (app.Environment.IsDevelopment() || builder.Configuration.GetValue<bool>("Swa
 }
 
 app.UseCors("AllowFrontend");
+
+// Read the prompts now, so the log says at start where they came from
+app.Services.GetRequiredService<PromptLibrary>();
 
 // Serve embedded 3D Avatar assets from "3D Face Import/" at /avatar when present
 var avatarRoot = app.Services.GetRequiredService<AvatarSpeechService>().AvatarRootPath;
@@ -319,6 +340,19 @@ using (var scope = app.Services.CreateScope())
         await db.Database.EnsureCreatedAsync();
         await SqliteMirrorExtensions.EnsureSqliteSchemaUpgradedAsync(db);
         app.Logger.LogInformation("Database mode: Encrypted SQLite ({SqliteFile})", modeState.SqliteFilePath);
+    }
+    else if (db.Database.IsNpgsql())
+    {
+        // The interview harness stores the adaptive-mode flag per interview.
+        try
+        {
+            await db.Database.ExecuteSqlRawAsync(
+                "ALTER TABLE public.interviews ADD COLUMN IF NOT EXISTS adaptive_mode boolean NULL DEFAULT false;");
+        }
+        catch (Exception ex)
+        {
+            app.Logger.LogWarning(ex, "Could not add interviews.adaptive_mode to the Postgres schema");
+        }
     }
 
     var existingQuestions = await db.QuestionsBank.ToListAsync();

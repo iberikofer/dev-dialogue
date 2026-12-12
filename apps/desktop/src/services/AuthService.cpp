@@ -29,6 +29,13 @@ void AuthService::loginWithEmail(
     const QString& password,
     std::function<void(bool success, const QString& error)> callback
 ) {
+    if (m_config->supabaseUrl().empty() || m_config->supabaseAnonKey().empty()) {
+        const QString errStr = QStringLiteral("AUTH_NOT_CONFIGURED");
+        if (callback) callback(false, errStr);
+        emit authErrorOccurred(errStr);
+        return;
+    }
+
     QString supabaseUrl = QString::fromStdString(m_config->supabaseUrl());
     if (supabaseUrl.endsWith('/')) {
         supabaseUrl.chop(1);
@@ -63,8 +70,11 @@ void AuthService::loginWithEmail(
                     m_apiClient->setTokens(access, refresh);
 
                     // Fetch user profile from ASP.NET backend
-                    fetchCurrentUserProfile([callback](bool ok) {
-                        if (callback) callback(ok, ok ? "" : "Failed to load user profile");
+                    fetchCurrentUserProfile([this, callback](bool ok) {
+                        const QString err = m_lastProfileError.isEmpty()
+                            ? QStringLiteral("Failed to load user profile")
+                            : QStringLiteral("Failed to load user profile: %1").arg(m_lastProfileError);
+                        if (callback) callback(ok, ok ? QString() : err);
                     });
                     return;
                 }
@@ -87,6 +97,13 @@ void AuthService::registerUser(
     const QString& fullName,
     std::function<void(bool success, bool confirmationRequired, const QString& error)> callback
 ) {
+    if (m_config->supabaseUrl().empty() || m_config->supabaseAnonKey().empty()) {
+        const QString errStr = QStringLiteral("AUTH_NOT_CONFIGURED");
+        if (callback) callback(false, false, errStr);
+        emit authErrorOccurred(errStr);
+        return;
+    }
+
     QString supabaseUrl = QString::fromStdString(m_config->supabaseUrl());
     if (supabaseUrl.endsWith('/')) {
         supabaseUrl.chop(1);
@@ -124,8 +141,11 @@ void AuthService::registerUser(
                         std::string refresh = j.value("refresh_token", "");
                         m_apiClient->setTokens(access, refresh);
 
-                        fetchCurrentUserProfile([callback](bool ok) {
-                            if (callback) callback(ok, false, ok ? "" : "Failed to load user profile");
+                        fetchCurrentUserProfile([this, callback](bool ok) {
+                            const QString err = m_lastProfileError.isEmpty()
+                                ? QStringLiteral("Failed to load user profile")
+                                : QStringLiteral("Failed to load user profile: %1").arg(m_lastProfileError);
+                            if (callback) callback(ok, false, ok ? QString() : err);
                         });
                     } else {
                         // Email confirmation required (no session returned)
@@ -214,39 +234,119 @@ void AuthService::refreshToken(std::function<void(bool success, const QString& e
 
 void AuthService::restoreSession(std::function<void(bool success)> callback) {
     if (m_apiClient->accessToken().empty()) {
+        emit sessionRestoreCompleted(false);
         if (callback) callback(false);
         return;
     }
 
     fetchCurrentUserProfile([this, callback](bool ok) {
         if (ok) {
+            emit sessionRestoreCompleted(true);
             if (callback) callback(true);
         } else {
-            // Access token might be expired, attempt refresh
-            refreshToken([callback](bool refreshOk, const QString&) {
-                if (callback) callback(refreshOk);
+            // Access token might be expired, attempt single refresh
+            refreshToken([this, callback](bool refreshOk, const QString&) {
+                if (refreshOk) {
+                    fetchCurrentUserProfile([this, callback](bool profileOk) {
+                        if (!profileOk) {
+                            m_apiClient->clearTokens();
+                        }
+                        emit sessionRestoreCompleted(profileOk);
+                        if (callback) callback(profileOk);
+                    });
+                } else {
+                    m_apiClient->clearTokens();
+                    emit sessionRestoreCompleted(false);
+                    if (callback) callback(false);
+                }
             });
         }
     });
+}
+
+void AuthService::setRememberMe(bool remember) {
+    if (m_apiClient) {
+        m_apiClient->setPersistTokens(remember);
+    }
+}
+
+bool AuthService::rememberMe() const {
+    return !m_apiClient || m_apiClient->persistTokens();
 }
 
 void AuthService::fetchCurrentUserProfile(std::function<void(bool success)> callback) {
     m_apiClient->get<models::AuthMeResponse>(endpoints::api::AuthMe,
         [this, callback](const std::variant<models::AuthMeResponse, models::ApiError>& res) {
             if (std::holds_alternative<models::AuthMeResponse>(res)) {
+                m_lastProfileError.clear();
                 const auto& me = std::get<models::AuthMeResponse>(res);
                 models::UserProfile profile;
                 profile.id = me.id;
                 profile.email = me.email;
                 profile.fullName = me.fullName;
+                profile.nickname = me.nickname;
                 profile.avatarUrl = me.avatarUrl;
                 profile.role = me.role;
+                profile.leaderboardOptIn = me.leaderboardOptIn;
 
                 m_currentUser = profile;
                 emit userChanged();
                 if (callback) callback(true);
             } else {
+                const auto& err = std::get<models::ApiError>(res);
+                m_lastProfileError = QString::fromStdString(err.message);
                 if (callback) callback(false);
+            }
+        });
+}
+
+void AuthService::updateCloudProfile(
+    const QString& nickname,
+    bool leaderboardOptIn,
+    std::function<void(bool success, const QString& error)> callback
+) {
+    if (!m_apiClient) {
+        if (callback) callback(false, QStringLiteral("Client not initialized"));
+        return;
+    }
+
+    models::UpdateCloudProfileRequest req;
+    const QString trimmed = nickname.trimmed();
+    if (!trimmed.isEmpty()) {
+        req.nickname = trimmed.toStdString();
+    }
+    req.leaderboardOptIn = leaderboardOptIn;
+
+    m_apiClient->put<models::UpdateCloudProfileRequest, models::AuthMeResponse>(
+        endpoints::api::AuthProfile,
+        req,
+        [this, callback](const std::variant<models::AuthMeResponse, models::ApiError>& res) {
+            if (std::holds_alternative<models::AuthMeResponse>(res)) {
+                m_lastProfileError.clear();
+                const auto& me = std::get<models::AuthMeResponse>(res);
+                if (m_currentUser.has_value()) {
+                    m_currentUser->nickname = me.nickname;
+                    m_currentUser->leaderboardOptIn = me.leaderboardOptIn;
+                    m_currentUser->fullName = me.fullName;
+                } else {
+                    models::UserProfile profile;
+                    profile.id = me.id;
+                    profile.email = me.email;
+                    profile.fullName = me.fullName;
+                    profile.nickname = me.nickname;
+                    profile.avatarUrl = me.avatarUrl;
+                    profile.role = me.role;
+                    profile.leaderboardOptIn = me.leaderboardOptIn;
+                    m_currentUser = profile;
+                }
+                emit userChanged();
+                if (callback) callback(true, QString());
+            } else {
+                const auto& err = std::get<models::ApiError>(res);
+                const QString msg = !err.code.empty()
+                                        ? QString::fromStdString(err.code)
+                                        : QString::fromStdString(err.message);
+                if (callback) callback(false, msg);
             }
         });
 }

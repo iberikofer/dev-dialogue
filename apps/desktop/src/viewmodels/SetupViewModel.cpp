@@ -98,7 +98,8 @@ void SetupViewModel::startWithContext(const QString& direction, const QString& l
             self->setBusy(false);
             if (const auto* created = std::get_if<models::CreateInterviewResponse>(&result)) {
                 self->launch(QString::fromStdString(created->interviewId),
-                             QString::fromStdString(created->firstQuestion), false);
+                             QString::fromStdString(created->firstQuestion), false,
+                             created->totalQuestions.value_or(0));
                 return;
             }
             const models::ApiError& error = std::get<models::ApiError>(result);
@@ -132,8 +133,9 @@ void SetupViewModel::setErrorMessage(const QString& message) {
     }
 }
 
-void SetupViewModel::launch(const QString& interviewId, const QString& firstQuestion, bool offline) {
-    emit interviewStarted(interviewId, m_direction, m_level, m_language, firstQuestion, offline);
+void SetupViewModel::launch(const QString& interviewId, const QString& firstQuestion, bool offline,
+                            int totalQuestions) {
+    emit interviewStarted(interviewId, m_direction, m_level, m_language, firstQuestion, offline, totalQuestions);
     if (m_navigation) {
         m_navigation->navigateToChat(interviewId);
     }

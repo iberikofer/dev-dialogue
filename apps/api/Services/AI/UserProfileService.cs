@@ -33,7 +33,8 @@ public sealed class UserProfileService
     public UserProfileService(
         AiRuntimeModeState aiMode,
         IConfiguration config,
-        ILogger<UserProfileService> logger)
+        ILogger<UserProfileService> logger,
+        string? profilePath = null)
     {
         _aiMode = aiMode;
         _config = config;
@@ -43,7 +44,8 @@ public sealed class UserProfileService
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "DevDialogue",
             "data");
-        _profilePath = Path.Combine(dataDir, "user_profile.json");
+        // Tests pass their own file so the real profile is never touched.
+        _profilePath = profilePath ?? Path.Combine(dataDir, "user_profile.json");
         _cached = LoadFromDisk();
     }
 

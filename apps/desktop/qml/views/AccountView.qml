@@ -67,8 +67,6 @@ AppPage {
             settingsVM.micTalkShortcut = seq
         } else if (actionId === "micMute") {
             settingsVM.micMuteShortcut = seq
-        } else if (actionId === "cameraToggle") {
-            settingsVM.cameraToggleShortcut = seq
         } else if (actionId === "aiMute") {
             settingsVM.aiMuteShortcut = seq
         }
@@ -204,7 +202,30 @@ AppPage {
                 implicitHeight: 34
                 onClicked: page.activeTab = 3
             }
+
+            TactileButton {
+                Layout.fillWidth: true
+                variant: page.activeTab === 4 ? "primary" : "ghost"
+                iconLeft: "trophy"
+                iconSize: 14
+                text: I18n.t("Таблиця лідерів", "Leaderboard")
+                fontSize: Typography.xs
+                implicitHeight: 34
+                onClicked: {
+                    page.stopShortcutCapture()
+                    page.activeTab = 4
+                }
+            }
         }
+    }
+
+    // =========================================================================
+    // TAB 4: LEADERBOARD & BLITZ MINI-GAME
+    // =========================================================================
+    LeaderboardSection {
+        visible: page.activeTab === 4
+        activeSection: page.active && page.activeTab === 4
+        onOpenSignInRequested: authVM.isLoginModalOpen = true
     }
 
     // =========================================================================
@@ -310,6 +331,128 @@ AppPage {
                     visible: googleHover.hovered && !authVM.onlineMode
                     text: I18n.t("Офлайн-версія: вхід через Google вимкнений", "Offline build: Google sign-in is disabled")
                 }
+            }
+        }
+
+        // Signed-in cloud profile settings (nickname + leaderboard opt-in + sign out)
+        ColumnLayout {
+            visible: authVM.isAuthenticated && authVM.onlineMode
+            Layout.fillWidth: true
+            Layout.topMargin: 8
+            spacing: 12
+
+            Rectangle {
+                Layout.fillWidth: true
+                implicitHeight: 1
+                color: Theme.borderFaint
+            }
+
+            AppText {
+                text: I18n.t("Публічний нікнейм для рейтингу", "Public nickname for leaderboard")
+                font.weight: Typography.medium
+                font.pixelSize: Typography.xs
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+
+                DarkTextField {
+                    id: cloudNicknameField
+                    Layout.fillWidth: true
+                    leadingIcon: "user"
+                    text: authVM.userNickname
+                    placeholderText: I18n.t("3–20 символів: латиниця, цифри, _ або -", "3–20 characters: English letters, digits, _ or -")
+                }
+                TactileButton {
+                    variant: "primary"
+                    text: I18n.t("Зберегти", "Save")
+                    fontSize: Typography.xs
+                    implicitHeight: 36
+                    busy: authVM.isProfileSaving
+                    enabled: !authVM.isProfileSaving
+                    onClicked: {
+                        const nick = cloudNicknameField.text.trim()
+                        if (nick !== "" && !validators.isValidNickname(nick)) {
+                            toast.show(I18n.t("Нікнейм: 3–20 символів (латиниця, цифри, _ або -).", "Nickname must be 3–20 chars: English letters, digits, _ or -."), "error")
+                            return
+                        }
+                        if (leaderboardOptInToggle.checked && nick === "") {
+                            toast.show(I18n.t("Вкажіть нікнейм, щоб брати участь у рейтингу.", "Set a nickname before joining the leaderboard."), "error")
+                            return
+                        }
+                        authVM.saveCloudProfile(nick, leaderboardOptInToggle.checked && nick !== "")
+                    }
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 12
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 2
+                    AppText {
+                        text: I18n.t("Брати участь у таблиці лідерів", "Appear on leaderboard")
+                        font.weight: Typography.medium
+                    }
+                    AppText {
+                        Layout.fillWidth: true
+                        text: cloudNicknameField.text.trim() === ""
+                            ? I18n.t("Спочатку задайте публічний нікнейм.", "Set a public nickname first to enable.")
+                            : I18n.t("Показувати лише ваш нікнейм і статистику співбесід (без пошти й ID).", "Shows only your nickname and interview stats (never email or ID).")
+                        color: Theme.zinc400
+                        font.pixelSize: Typography.xs
+                        wrapMode: Text.WordWrap
+                    }
+                }
+                ToggleSwitch {
+                    id: leaderboardOptInToggle
+                    checked: authVM.leaderboardOptIn
+                    enabled: !authVM.isProfileSaving && cloudNicknameField.text.trim() !== "" && validators.isValidNickname(cloudNicknameField.text.trim())
+                    onToggled: {
+                        const nick = cloudNicknameField.text.trim()
+                        if (nick === "" || !validators.isValidNickname(nick)) {
+                            toast.show(I18n.t("Спочатку введіть коректний нікнейм (3–20 символів).", "Enter a valid nickname (3–20 chars) first."), "error")
+                            return
+                        }
+                        authVM.saveCloudProfile(nick, !authVM.leaderboardOptIn)
+                    }
+                }
+            }
+
+            Connections {
+                target: authVM
+                function onCloudProfileSaved(success, message) {
+                    if (success) {
+                        toast.show(I18n.t("Профіль оновлено.", "Profile updated."), "success")
+                    } else if (message === "NICKNAME_TAKEN") {
+                        toast.show(I18n.t("Цей нікнейм уже зайнятий. Оберіть інший.", "This nickname is already taken."), "error")
+                    } else if (message === "NICKNAME_REQUIRED") {
+                        toast.show(I18n.t("Для участі в рейтингу потрібен нікнейм.", "A nickname is required to join the leaderboard."), "error")
+                    } else {
+                        toast.show(message !== "" ? message : I18n.t("Не вдалося оновити профіль.", "Failed to update profile."), "error")
+                    }
+                }
+            }
+        }
+
+        RowLayout {
+            visible: !settingsVM.isGuest
+            Layout.fillWidth: true
+            Layout.topMargin: 6
+            spacing: 12
+
+            Item { Layout.fillWidth: true }
+            TactileButton {
+                variant: "secondary"
+                iconLeft: "log-out"
+                iconSize: 14
+                text: I18n.t("Вийти з акаунта", "Sign out")
+                fontSize: Typography.xs
+                implicitHeight: 34
+                onClicked: authVM.logout()
             }
         }
 
@@ -1591,7 +1734,7 @@ AppPage {
     // =========================================================================
     Section {
         visible: page.activeTab === 3
-        heading: I18n.t("Мікрофон і камера", "Microphone & Camera")
+        heading: I18n.t("Мікрофон", "Microphone")
 
         RowLayout {
             Layout.fillWidth: true
@@ -1718,40 +1861,6 @@ AppPage {
                 onToggled: micService.setMuted(!micService.muted)
             }
         }
-
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 12
-
-            Item {
-                Layout.fillWidth: true
-                implicitHeight: camScoreRow.implicitHeight
-                HoverHandler { id: camScoreHover }
-
-                RowLayout {
-                    id: camScoreRow
-                    spacing: 8
-                    AppText {
-                        text: qsTr("Враховувати камеру в оцінці")
-                        font.weight: Typography.medium
-                    }
-                    Badge {
-                        tone: settingsVM.includeCameraInScore ? "emerald" : "zinc"
-                        mono: true
-                        text: settingsVM.includeCameraInScore ? "15%" : qsTr("ВИМК.")
-                        fontSize: Typography.tiny
-                    }
-                }
-                AppToolTip {
-                    visible: camScoreHover.hovered
-                    text: qsTr("Тільки коли веб-камера увімкнена, AI-інтерв'юер враховує присутність у кадрі, освітлення, поставу, жести й емоції як 5-й критерій при оцінці кожної відповіді та у фінальному звіті.")
-                }
-            }
-            ToggleSwitch {
-                checked: settingsVM.includeCameraInScore
-                onToggled: settingsVM.includeCameraInScore = !settingsVM.includeCameraInScore
-            }
-        }
     }
 
     Section {
@@ -1786,13 +1895,6 @@ AppPage {
                     title: qsTr("Мут мікрофона"),
                     desc: qsTr("Швидко блокує або відновлює мікрофон."),
                     keys: settingsVM.micMuteShortcut
-                },
-                {
-                    id: "cameraToggle",
-                    icon: "video",
-                    title: qsTr("Веб-камера"),
-                    desc: qsTr("Запускає або зупиняє відеопотік вибраної камери."),
-                    keys: settingsVM.cameraToggleShortcut
                 },
                 {
                     id: "aiMute",

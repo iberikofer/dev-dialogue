@@ -395,6 +395,78 @@ public static class SqliteMirrorExtensions
             alter.CommandText = "ALTER TABLE \"questions_bank\" ADD COLUMN \"expected_answer\" TEXT NULL;";
             await alter.ExecuteNonQueryAsync(cancellationToken);
         }
+
+        // Upgrade users table with nickname and leaderboard_opt_in for local SQLite compatibility
+        var hasNickname = false;
+        var hasLeaderboardOptIn = false;
+        await using (var userColsCmd = conn.CreateCommand())
+        {
+            userColsCmd.CommandText = "PRAGMA table_info('users');";
+            await using var reader = await userColsCmd.ExecuteReaderAsync(cancellationToken);
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                var colName = reader["name"]?.ToString();
+                if (string.Equals(colName, "nickname", StringComparison.OrdinalIgnoreCase))
+                {
+                    hasNickname = true;
+                }
+                else if (string.Equals(colName, "leaderboard_opt_in", StringComparison.OrdinalIgnoreCase))
+                {
+                    hasLeaderboardOptIn = true;
+                }
+            }
+        }
+
+        if (!hasNickname)
+        {
+            await using var alterNick = conn.CreateCommand();
+            alterNick.CommandText = "ALTER TABLE \"users\" ADD COLUMN \"nickname\" TEXT NULL;";
+            await alterNick.ExecuteNonQueryAsync(cancellationToken);
+        }
+        if (!hasLeaderboardOptIn)
+        {
+            await using var alterOptIn = conn.CreateCommand();
+            alterOptIn.CommandText = "ALTER TABLE \"users\" ADD COLUMN \"leaderboard_opt_in\" INTEGER NOT NULL DEFAULT 0;";
+            await alterOptIn.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await using (var idxCmd = conn.CreateCommand())
+        {
+            idxCmd.CommandText = @"
+                CREATE UNIQUE INDEX IF NOT EXISTS ""idx_users_nickname_lower""
+                    ON ""users"" (lower(""nickname""))
+                    WHERE ""nickname"" IS NOT NULL;
+                CREATE INDEX IF NOT EXISTS ""idx_interviews_leaderboard""
+                    ON ""interviews"" (""status"", ""direction"", ""level"", ""score"");";
+            await idxCmd.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await AddColumnIfMissingAsync(conn, "interviews", "adaptive_mode", "INTEGER NULL DEFAULT 0", cancellationToken);
+    }
+
+    private static async Task AddColumnIfMissingAsync(
+        System.Data.Common.DbConnection conn,
+        string table,
+        string column,
+        string definition,
+        CancellationToken cancellationToken)
+    {
+        await using (var cmd = conn.CreateCommand())
+        {
+            cmd.CommandText = $"PRAGMA table_info('{table}');";
+            await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                if (string.Equals(reader["name"]?.ToString(), column, StringComparison.OrdinalIgnoreCase))
+                {
+                    return;
+                }
+            }
+        }
+
+        await using var alter = conn.CreateCommand();
+        alter.CommandText = $"ALTER TABLE \"{table}\" ADD COLUMN \"{column}\" {definition};";
+        await alter.ExecuteNonQueryAsync(cancellationToken);
     }
 
     private static string GetOrCreateEncryptionKey(IConfiguration configuration, string contentRootPath)

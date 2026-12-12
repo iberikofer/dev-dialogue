@@ -40,10 +40,19 @@ public:
     void mockLogin(models::UserRole role = models::UserRole::User);
     void logout();
 
+    void setRememberMe(bool remember);
+    bool rememberMe() const;
+
     void fetchCurrentUserProfile(std::function<void(bool success)> callback = nullptr);
+    void updateCloudProfile(
+        const QString& nickname,
+        bool leaderboardOptIn,
+        std::function<void(bool success, const QString& error)> callback = nullptr
+    );
 
 signals:
     void userChanged();
+    void sessionRestoreCompleted(bool restored);
     void emailConfirmationRequired(const QString& email);
     void authErrorOccurred(const QString& errorMessage);
     void sessionExpired();
@@ -57,6 +66,7 @@ private:
     std::shared_ptr<core::AppConfig> m_config;
 
     std::optional<models::UserProfile> m_currentUser;
+    QString m_lastProfileError;
     bool m_isRefreshing{false};
 };
 

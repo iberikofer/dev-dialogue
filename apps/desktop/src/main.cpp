@@ -19,12 +19,12 @@
 #include "services/AvatarWebViewHost.hpp"
 #include "services/DemoPreparationService.hpp"
 #include "services/InterviewService.hpp"
+#include "services/LeaderboardService.hpp"
 #include "services/LocalQuestionTrainingService.hpp"
 #include "services/LocalStore.hpp"
 #include "services/MicrophoneService.hpp"
 #include "services/QtKeychainSecureStorage.hpp"
 #include "services/StudyPlanService.hpp"
-#include "services/WebcamService.hpp"
 #include "viewmodels/AchievementsViewModel.hpp"
 #include "viewmodels/AdminViewModel.hpp"
 #include "viewmodels/AnalyticsViewModel.hpp"
@@ -34,6 +34,7 @@
 #include "viewmodels/DailyQuestionViewModel.hpp"
 #include "viewmodels/DashboardViewModel.hpp"
 #include "viewmodels/FormValidator.hpp"
+#include "viewmodels/LeaderboardViewModel.hpp"
 #include "viewmodels/LibraryViewModel.hpp"
 #include "viewmodels/NavigationViewModel.hpp"
 #include "viewmodels/NotesViewModel.hpp"
@@ -87,8 +88,6 @@ int main(int argc, char *argv[]) {
   auto adminService = std::make_shared<services::AdminService>(apiClient);
   auto avatarHost = std::make_unique<services::AvatarWebViewHost>();
   avatarHost->setBaseUrl(QString::fromStdString(appConfig->apiBaseUrl()));
-  auto webcamService = std::make_unique<services::WebcamService>();
-  webcamService->setApiBaseUrl(QString::fromStdString(appConfig->apiBaseUrl()));
   auto micService = std::make_unique<services::MicrophoneService>();
   micService->setApiBaseUrl(QString::fromStdString(appConfig->apiBaseUrl()));
 
@@ -118,7 +117,13 @@ int main(int argc, char *argv[]) {
   QObject::connect(backendVM.get(),
                    &viewmodels::BackendStatusViewModel::onlineModeReceived,
                    authVM.get(),
-                   &viewmodels::AuthViewModel::applyOnlineMode);
+                   [auth = authVM.get()](bool enabled) {
+                     // Remote app-features.json may enable online mode, but must not
+                     // disable Release/configured online auth (e.g. while main still has false).
+                     if (enabled && auth) {
+                       auth->applyOnlineMode(true);
+                     }
+                   });
   QObject::connect(&app, &QCoreApplication::aboutToQuit,
                    backendVM.get(),
                    &viewmodels::BackendStatusViewModel::unloadLocalModelSync);
@@ -172,6 +177,10 @@ int main(int argc, char *argv[]) {
   auto libraryVM = std::make_unique<viewmodels::LibraryViewModel>(
       preparationService, localStore);
   auto notesVM = std::make_unique<viewmodels::NotesViewModel>(localStore);
+  auto leaderboardService =
+      std::make_shared<services::LeaderboardService>(apiClient);
+  auto leaderboardVM = std::make_unique<viewmodels::LeaderboardViewModel>(
+      leaderboardService, authService, trainingService, localStore);
 
   // While the backend is known to be down, screens go straight to their
   // local sample data instead of waiting for requests to time out.
@@ -193,24 +202,6 @@ int main(int argc, char *argv[]) {
   chatVM->setLocalModelReadyProbe([b = backendVM.get()]() {
     return b ? (!b->localModelChecked() || b->localModelReady()) : true;
   });
-  chatVM->setVisualAssessmentProbe([cam = webcamService.get()]() {
-    return cam ? cam->buildSessionVisualAssessment() : std::nullopt;
-  });
-  chatVM->setVisualContextProbe([cam = webcamService.get()]() {
-    return cam ? cam->buildLiveVisualContext() : std::nullopt;
-  });
-  QObject::connect(settingsVM.get(), &viewmodels::SettingsViewModel::inputSettingsChanged,
-                   webcamService.get(), [s = settingsVM.get(), cam = webcamService.get()]() {
-                     if (s && cam) {
-                       cam->setIncludeInScore(s->includeCameraInScore());
-                     }
-                   });
-  QObject::connect(webcamService.get(), &services::WebcamService::visualMetricsChanged,
-                   settingsVM.get(), [s = settingsVM.get(), cam = webcamService.get()]() {
-                     if (s && cam && s->includeCameraInScore() != cam->includeInScore()) {
-                       s->setIncludeCameraInScore(cam->includeInScore());
-                     }
-                   });
   reportVM->setBackendOnlineProbe(backendOnline);
   analyticsVM->setBackendOnlineProbe(backendOnline);
   adminVM->setBackendOnlineProbe(backendOnline);
@@ -219,16 +210,6 @@ int main(int argc, char *argv[]) {
   QObject::connect(setupVM.get(),
                    &viewmodels::SetupViewModel::interviewStarted,
                    chatVM.get(), &viewmodels::ChatViewModel::beginSession);
-  QObject::connect(setupVM.get(),
-                   &viewmodels::SetupViewModel::interviewStarted,
-                   webcamService.get(),
-                   [cam = webcamService.get()](const QString& interviewId, const QString&,
-                                               const QString&, const QString& language,
-                                               const QString&, bool) {
-                     if (cam) {
-                       cam->setSessionContext(interviewId, language);
-                     }
-                   });
 
   // Refresh dashboard, analytics, and interview achievements when an interview finishes.
   QObject::connect(chatVM.get(),
@@ -291,9 +272,6 @@ int main(int argc, char *argv[]) {
   QQmlApplicationEngine engine;
   engine.addImportPath(app.applicationDirPath() + QStringLiteral("/qml"));
   engine.addImportPath(app.applicationDirPath());
-  engine.addImageProvider(
-      QStringLiteral("webcam"),
-      new services::WebcamImageProvider(webcamService->frameBuffer()));
   QQmlContext *rootContext = engine.rootContext();
 
   rootContext->setContextProperty("navVM", navVM.get());
@@ -314,9 +292,9 @@ int main(int argc, char *argv[]) {
   rootContext->setContextProperty("analyticsVM", analyticsVM.get());
   rootContext->setContextProperty("libraryVM", libraryVM.get());
   rootContext->setContextProperty("notesVM", notesVM.get());
+  rootContext->setContextProperty("leaderboardVM", leaderboardVM.get());
   rootContext->setContextProperty("apiClient", apiClient.get());
   rootContext->setContextProperty("avatarHost", avatarHost.get());
-  rootContext->setContextProperty("webcamService", webcamService.get());
   rootContext->setContextProperty("micService", micService.get());
 
   const QUrl url(QStringLiteral("qrc:/DevDialogue/App/qml/Main.qml"));

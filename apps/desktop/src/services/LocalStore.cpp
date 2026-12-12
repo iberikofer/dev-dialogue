@@ -161,6 +161,8 @@ void LocalStore::resetToDefaults() {
     m_completedInterviewsCount = 0;
     m_bestInterviewScore = 0;
     m_completedInterviewDirections.clear();
+    m_blitzBestScore = 0;
+    m_blitzBestTimeSeconds = 0;
 }
 
 void LocalStore::load() {
@@ -496,6 +498,12 @@ void LocalStore::load() {
                 }
             }
         }
+
+        if (root.contains("blitz") && root["blitz"].is_object()) {
+            const auto& b = root["blitz"];
+            m_blitzBestScore = readJsonInt(b, "bestScore", 0);
+            m_blitzBestTimeSeconds = readJsonInt(b, "bestTimeSeconds", 0);
+        }
     } catch (const nlohmann::json::exception&) {
         resetToDefaults();
     }
@@ -722,6 +730,11 @@ void LocalStore::save() {
         {"completedCount", m_completedInterviewsCount},
         {"bestScore", m_bestInterviewScore},
         {"directions", ivDirs}
+    };
+
+    root["blitz"] = {
+        {"bestScore", m_blitzBestScore},
+        {"bestTimeSeconds", m_blitzBestTimeSeconds}
     };
 
     QSaveFile file(m_filePath);
@@ -1033,6 +1046,13 @@ void LocalStore::recordCompletedInterview(const QString& direction, int score) {
     if (!normDir.isEmpty()) {
         m_completedInterviewDirections.insert(normDir);
     }
+    save();
+    emit storeChanged();
+}
+
+void LocalStore::updateBlitzRecord(int score, int elapsedSeconds) {
+    m_blitzBestScore = std::max(0, score);
+    m_blitzBestTimeSeconds = std::max(0, elapsedSeconds);
     save();
     emit storeChanged();
 }

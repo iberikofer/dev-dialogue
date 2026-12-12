@@ -56,12 +56,15 @@ set(DESKTOP_UI_VIEWMODEL_SOURCES
     src/viewmodels/DashboardViewModel.cpp
     src/viewmodels/DemoData.cpp
     src/viewmodels/FormValidator.cpp
+    src/viewmodels/LeaderboardViewModel.cpp
     src/viewmodels/LibraryViewModel.cpp
     src/viewmodels/InterviewListModel.cpp
     src/viewmodels/MessageListModel.cpp
     src/viewmodels/NotesViewModel.cpp
     src/viewmodels/PreparationViewModel.cpp
     src/viewmodels/QuestionListModel.cpp
+    src/viewmodels/ReportPdf.cpp
+    src/viewmodels/ReportTips.cpp
     src/viewmodels/ReportViewModel.cpp
     src/viewmodels/SettingsViewModel.cpp
     src/viewmodels/SetupViewModel.cpp
@@ -78,12 +81,15 @@ set(DESKTOP_UI_VIEWMODEL_HEADERS
     include/viewmodels/DashboardViewModel.hpp
     include/viewmodels/DemoData.hpp
     include/viewmodels/FormValidator.hpp
+    include/viewmodels/LeaderboardViewModel.hpp
     include/viewmodels/LibraryViewModel.hpp
     include/viewmodels/InterviewListModel.hpp
     include/viewmodels/MessageListModel.hpp
     include/viewmodels/NotesViewModel.hpp
     include/viewmodels/PreparationViewModel.hpp
     include/viewmodels/QuestionListModel.hpp
+    include/viewmodels/ReportPdf.hpp
+    include/viewmodels/ReportTips.hpp
     include/viewmodels/ReportViewModel.hpp
     include/viewmodels/SettingsViewModel.hpp
     include/viewmodels/SetupViewModel.hpp
@@ -117,10 +123,11 @@ add_executable(DevDialogue
     include/services/QtKeychainSecureStorage.hpp
     include/services/AuthService.hpp
     include/services/InterviewService.hpp
+    include/services/LeaderboardService.hpp
     include/services/AdminService.hpp
     include/services/AvatarWebViewHost.hpp
     include/services/MicrophoneService.hpp
-    include/services/WebcamService.hpp
+    include/services/MicConsent.hpp
     include/services/IPreparationService.hpp
     include/services/DemoPreparationService.hpp
     include/services/LocalStore.hpp
@@ -134,10 +141,10 @@ add_executable(DevDialogue
     src/services/QtKeychainSecureStorage.cpp
     src/services/AuthService.cpp
     src/services/InterviewService.cpp
+    src/services/LeaderboardService.cpp
     src/services/AdminService.cpp
     src/services/AvatarWebViewHost.cpp
     src/services/MicrophoneService.cpp
-    src/services/WebcamService.cpp
     src/services/DemoPreparationService.cpp
     src/services/LocalStore.cpp
     src/services/TrainingQuestionBank.cpp
@@ -205,21 +212,11 @@ if(NOT DEVDIALOGUE_APP_VERSION)
     set(DEVDIALOGUE_APP_VERSION "${PROJECT_VERSION}")
 endif()
 
-set(DEVDIALOGUE_ONLINE_MODE 0)
-set(REPO_FEATURES_FILE "${CMAKE_CURRENT_SOURCE_DIR}/../../app-features.json")
-if(EXISTS "${REPO_FEATURES_FILE}")
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${REPO_FEATURES_FILE}")
-    file(READ "${REPO_FEATURES_FILE}" REPO_FEATURES_JSON)
-    string(JSON FEAT_ONLINE ERROR_VARIABLE FEAT_ONLINE_ERR GET "${REPO_FEATURES_JSON}" "onlineMode")
-    if(NOT FEAT_ONLINE_ERR AND FEAT_ONLINE STREQUAL "ON")
-        set(DEVDIALOGUE_ONLINE_MODE 1)
-    elseif(FEAT_ONLINE_ERR)
-        string(JSON FEAT_AUTH ERROR_VARIABLE FEAT_AUTH_ERR GET "${REPO_FEATURES_JSON}" "authEnabled")
-        if(NOT FEAT_AUTH_ERR AND FEAT_AUTH STREQUAL "ON")
-            set(DEVDIALOGUE_ONLINE_MODE 1)
-        endif()
-    endif()
-endif()
+set(DEV_DIALOGUE_DEFAULT_API_URL "" CACHE STRING "Optional default API URL embedded at build time")
+set(DEV_DIALOGUE_DEFAULT_SUPABASE_URL "" CACHE STRING "Optional default Supabase URL embedded at build time")
+set(DEV_DIALOGUE_DEFAULT_SUPABASE_ANON_KEY "" CACHE STRING "Optional default Supabase anon key embedded at build time")
+
+set(DEVDIALOGUE_ONLINE_MODE "$<IF:$<CONFIG:Release>,1,0>")
 
 execute_process(
     COMMAND git -C "${CMAKE_CURRENT_SOURCE_DIR}/../.." rev-parse --short HEAD
@@ -234,10 +231,14 @@ target_compile_definitions(DevDialogue PRIVATE
     DEVDIALOGUE_GIT_COMMIT="${DEVDIALOGUE_GIT_COMMIT}"
     DEVDIALOGUE_APP_VERSION="${DEVDIALOGUE_APP_VERSION}"
     DEVDIALOGUE_ONLINE_MODE=${DEVDIALOGUE_ONLINE_MODE}
+    DEV_DIALOGUE_ONLINE_MODE=${DEVDIALOGUE_ONLINE_MODE}
+    DEV_DIALOGUE_DEFAULT_API_URL="${DEV_DIALOGUE_DEFAULT_API_URL}"
+    DEV_DIALOGUE_DEFAULT_SUPABASE_URL="${DEV_DIALOGUE_DEFAULT_SUPABASE_URL}"
+    DEV_DIALOGUE_DEFAULT_SUPABASE_ANON_KEY="${DEV_DIALOGUE_DEFAULT_SUPABASE_ANON_KEY}"
 )
 
 if(WIN32)
-    target_link_libraries(DevDialogue PRIVATE Crypt32 Advapi32 ole32 oleaut32 mf mfplat mfreadwrite mfuuid strmiids winmm psapi)
+    target_link_libraries(DevDialogue PRIVATE Crypt32 Advapi32 ole32 oleaut32 winmm psapi)
     set(WEBVIEW2_LOADER_DLL "${CMAKE_CURRENT_SOURCE_DIR}/third_party/webview2/build/native/x64/WebView2Loader.dll")
     if(EXISTS "${WEBVIEW2_LOADER_DLL}")
         add_custom_command(TARGET DevDialogue POST_BUILD
@@ -298,6 +299,7 @@ qt_add_qml_module(DevDialogue
         qml/components/GlowBlob.qml
         qml/components/Icon.qml
         qml/components/KpiTile.qml
+        qml/components/LeaderboardSection.qml
         qml/components/LocalModelOverlay.qml
         qml/components/MessageBubble.qml
         qml/components/ModalOverlay.qml
@@ -386,6 +388,7 @@ if(GTest_FOUND)
         include/services/QtKeychainSecureStorage.hpp
         include/services/AuthService.hpp
         include/services/InterviewService.hpp
+        include/services/LeaderboardService.hpp
         include/services/AdminService.hpp
         include/services/IPreparationService.hpp
         include/services/DemoPreparationService.hpp
@@ -406,6 +409,7 @@ if(GTest_FOUND)
         src/services/QtKeychainSecureStorage.cpp
         src/services/AuthService.cpp
         src/services/InterviewService.cpp
+        src/services/LeaderboardService.cpp
         src/services/AdminService.cpp
         src/services/DemoPreparationService.cpp
         src/services/LocalStore.cpp
@@ -434,7 +438,8 @@ if(GTest_FOUND)
     target_compile_definitions(DevDialogueTests PRIVATE
         DEVDIALOGUE_GIT_COMMIT="${DEVDIALOGUE_GIT_COMMIT}"
         DEVDIALOGUE_APP_VERSION="${DEVDIALOGUE_APP_VERSION}"
-        DEVDIALOGUE_ONLINE_MODE=${DEVDIALOGUE_ONLINE_MODE}
+        DEVDIALOGUE_ONLINE_MODE=0
+        DEV_DIALOGUE_ONLINE_MODE=0
     )
 
     if(TARGET qt6keychain)

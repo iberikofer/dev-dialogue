@@ -40,6 +40,19 @@ class ChatViewModel : public QObject, public support::BackendAware {
     // True after the interviewer scores an answer and offers follow-up choices instead of free text.
     Q_PROPERTY(bool awaitingNextAction READ awaitingNextAction NOTIFY actionStateChanged)
     Q_PROPERTY(QStringList suggestedActions READ suggestedActions NOTIFY actionStateChanged)
+    // The spoken words for the actions shown now: «далі», «еталон», «поясни бал», «завершити».
+    Q_PROPERTY(QString voiceCommandWords READ voiceCommandWords NOTIFY actionStateChanged)
+    // Server-run progress: 0 = intro, 1..total = technical question; -1 when the server does not track it.
+    Q_PROPERTY(int questionNumber READ questionNumber NOTIFY progressChanged)
+    Q_PROPERTY(int totalQuestions READ totalQuestions NOTIFY progressChanged)
+    // Score of the last answer (-1 = none) and its criteria as [{name, score}].
+    Q_PROPERTY(int lastScore READ lastScore NOTIFY progressChanged)
+    Q_PROPERTY(QVariantList lastCriteria READ lastCriteria NOTIFY progressChanged)
+    // A hint about the last voice input: nothing heard, not recognised, not a command.
+    Q_PROPERTY(QString voiceNotice READ voiceNotice NOTIFY voiceNoticeChanged)
+    // Subtitles under the avatar: the last line of the conversation, with code blocks replaced by a note.
+    Q_PROPERTY(QString subtitleText READ subtitleText NOTIFY messagesChanged)
+    Q_PROPERTY(bool subtitleFromCandidate READ subtitleFromCandidate NOTIFY messagesChanged)
 
     // 3D Avatar state & controls (interview room + Debug wardrobe/voice panel).
     Q_PROPERTY(QString avatarEmotion READ avatarEmotion NOTIFY avatarEmotionChanged)
@@ -63,6 +76,21 @@ public:
     explicit ChatViewModel(std::shared_ptr<services::InterviewService> interviewService,
                            NavigationViewModel* navigation, QObject* parent = nullptr);
 
+    // Text for the avatar's voice: ``` code blocks stay in the chat only, markdown marks are dropped.
+    static QString speechText(const QString& message);
+    // What the avatar says for a long reply (reference, score explanation): its first two sentences,
+    // and a third while that stays within 300 characters. Always whole sentences.
+    static QString spokenPart(const QString& text);
+    // True when recognised speech holds no content, only fillers and noise («е-е», «ну, так», «Yeah, um.»).
+    Q_INVOKABLE static bool isFillerSpeech(const QString& text);
+    // The follow-up action a short spoken phrase asks for («далі», «еталон», «поясни бал»,
+    // «завершити»), or empty when it is not a command.
+    static QString voiceCommand(const QString& text);
+    QString voiceNotice() const { return m_voiceNotice; }
+    QString voiceCommandWords() const;
+    QString subtitleText() const;
+    bool subtitleFromCandidate() const;
+
     QString interviewId() const { return m_interviewId; }
     QString currentDirection() const { return m_direction; }
     QString currentLevel() const { return m_level; }
@@ -78,6 +106,10 @@ public:
     bool hasActiveSession() const { return !m_interviewId.isEmpty() && !m_completed; }
     bool awaitingNextAction() const { return m_awaitingNextAction; }
     QStringList suggestedActions() const { return m_suggestedActions; }
+    int questionNumber() const { return m_questionNumber; }
+    int totalQuestions() const { return m_totalQuestions; }
+    int lastScore() const { return m_lastScore; }
+    QVariantList lastCriteria() const { return m_lastCriteria; }
 
     QString avatarEmotion() const { return m_avatarEmotion; }
     qreal avatarVolume() const { return m_avatarVolume; }
@@ -118,11 +150,22 @@ public:
 
     // Posts the candidate's answer and appends the interviewer's reply. If
     // the backend is unreachable a scripted demo reply is used instead.
-    Q_INVOKABLE void sendAnswer(const QString& text);
+    // voice: the answer was dictated, so the API does not mark down terms garbled by speech recognition.
+    Q_INVOKABLE void sendAnswer(const QString& text, bool voice = false);
 
-    // Executes one of the post-evaluation actions (explain_reference, explain_answer, next_question).
+    // Executes one of the post-evaluation actions (explain_reference, explain_answer, next_question, finish).
     Q_INVOKABLE void triggerFollowUpAction(const QString& action);
     Q_INVOKABLE bool hasSuggestedAction(const QString& action) const { return m_suggestedActions.contains(action); }
+
+    // Takes recognised speech: an answer is sent, a command after the score runs its action,
+    // fillers and anything else only show a hint. While the interviewer is busy the text is
+    // returned for the input box instead.
+    Q_INVOKABLE QString handleVoiceInput(const QString& text);
+    // Takes speech dictated with the chat field's mic: returns the text for the input box and sends
+    // nothing, so the candidate can fix it first. Fillers return nothing and show the "no words" hint.
+    Q_INVOKABLE QString handleDictation(const QString& text);
+    // Shows a hint for a voice problem: "no_speech", "error" or "mic_ready".
+    Q_INVOKABLE void showVoiceNotice(const QString& kind);
 
     // Finishes the interview and opens the report.
     Q_INVOKABLE void completeInterview();
@@ -133,19 +176,15 @@ public:
     // Milliseconds before a scripted demo reply appears (tests shorten it).
     void setFallbackReplyDelay(int milliseconds) { m_fallbackReplyDelayMs = milliseconds; }
 
-    using VisualAssessmentProbe = std::function<std::optional<models::VisualAssessment>()>;
-    void setVisualAssessmentProbe(VisualAssessmentProbe probe) { m_visualAssessmentProbe = std::move(probe); }
-
-    using VisualContextProbe = std::function<std::optional<models::VisualContext>()>;
-    void setVisualContextProbe(VisualContextProbe probe) { m_visualContextProbe = std::move(probe); }
-
     void setEnsureServicesProbe(std::function<void()> probe) { m_ensureServicesProbe = std::move(probe); }
     void setLocalModelReadyProbe(std::function<bool()> probe) { m_localModelReadyProbe = std::move(probe); }
 
 public slots:
     // Starts a freshly created interview (wired to SetupViewModel::interviewStarted).
+    // `totalQuestions` > 0 means the server runs the flow and the first message is the intro.
     void beginSession(const QString& interviewId, const QString& direction, const QString& level,
-                      const QString& language, const QString& firstQuestion, bool offline);
+                      const QString& language, const QString& firstQuestion, bool offline,
+                      int totalQuestions = 0);
 
 signals:
     void sessionChanged();
@@ -155,6 +194,8 @@ signals:
     void errorMessageChanged();
     void elapsedChanged();
     void actionStateChanged();
+    void progressChanged();
+    void voiceNoticeChanged();
     void interviewCompleted(const QString& interviewId);
     void interviewCompletedWithScore(const QString& interviewId, const QString& direction,
                                      const QString& level, int score);
@@ -180,6 +221,12 @@ private:
                              const std::vector<models::AvatarUiCommand>& uiCommands);
     void syncUiCommandState(const models::AvatarUiCommand& cmd);
     void setActionState(bool awaiting, const QStringList& actions);
+    // Takes progress, score and criteria from a server reply. Returns false
+    // when the server does not track progress (demo API), so the caller keeps
+    // counting answers itself.
+    bool applyServerProgress(const models::SendMessageResponse& reply);
+    void clearLastScore();
+    void showThinking();
     void resetSession(const QString& interviewId, const QString& direction, const QString& level,
                       const QString& language, bool offline);
     void appendMessage(const QString& role, const QString& content);
@@ -190,11 +237,10 @@ private:
     void setBusy(bool busy);
     void setCompleting(bool completing);
     void setErrorMessage(const QString& message);
+    void setVoiceNotice(const QString& notice);
 
     std::shared_ptr<services::InterviewService> m_interviewService;
     NavigationViewModel* m_navigation;
-    VisualAssessmentProbe m_visualAssessmentProbe;
-    VisualContextProbe m_visualContextProbe;
     std::function<void()> m_ensureServicesProbe;
     std::function<bool()> m_localModelReadyProbe;
     MessageListModel m_messages;
@@ -205,6 +251,7 @@ private:
     QString m_level;
     QString m_language;
     QString m_errorMessage;
+    QString m_voiceNotice;
     std::string m_startedAt;
     // Incremented for every new session so late replies of an old one are ignored.
     int m_sessionToken{0};
@@ -217,6 +264,10 @@ private:
     bool m_awaitingNextAction{false};
     int m_answeredCount{0};
     QStringList m_suggestedActions;
+    int m_questionNumber{-1};
+    int m_totalQuestions{5};
+    int m_lastScore{-1};
+    QVariantList m_lastCriteria;
 
     QString m_avatarEmotion{QStringLiteral("smile")};
     qreal m_avatarVolume{0.85};
