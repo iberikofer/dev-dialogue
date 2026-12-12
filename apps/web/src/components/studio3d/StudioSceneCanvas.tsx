@@ -1269,16 +1269,18 @@ export const StudioSceneCanvas: React.FC = () => {
         <div
           key={activeIntent}
           style={{ animation: 'ddHeroTextIn 380ms cubic-bezier(0.22, 1, 0.36, 1) both' }}
-          className={`pointer-events-auto max-h-[56vh] md:max-h-[calc(100vh-48px)] overflow-y-auto pr-1 ${
+          className={`${
+            isOverview ? 'pointer-events-none' : 'pointer-events-auto'
+          } max-h-[56vh] md:max-h-[calc(100vh-48px)] overflow-y-auto pr-1 ${
             isOverview
-              ? 'w-full md:w-[54%] lg:w-[50%] max-w-[620px]'
+              ? 'w-full md:w-[46%] lg:w-[43%] max-w-[540px]'
               : isTeam
                 ? 'w-full md:w-auto max-w-[780px]'
                 : 'w-full md:w-[46%] lg:w-[43%] max-w-[540px]'
           }`}
         >
           {isOverview ? (
-            <h1 className="text-[1.75rem] sm:text-4xl md:text-[2.6rem] lg:text-[3.2rem] font-bold tracking-[-0.03em] leading-[1.06] text-zinc-50">
+            <h1 className="whitespace-pre-line text-[1.75rem] sm:text-4xl md:text-[2.6rem] lg:text-[3.2rem] font-bold tracking-[-0.03em] leading-[1.06] text-zinc-50">
               {currentMeta.title}
             </h1>
           ) : (
@@ -1529,7 +1531,9 @@ export const StudioSceneCanvas: React.FC = () => {
 
           {/* Actions (for Overview / Authors) */}
           {(currentMeta.primaryAction || currentMeta.secondaryAction) && (
-            <div className={`${isTeam ? 'mt-3' : 'mt-4 md:mt-6'} flex flex-wrap items-center gap-2.5 md:gap-3`}>
+            <div
+              className={`pointer-events-auto ${isTeam ? 'mt-3' : 'mt-4 md:mt-6'} flex flex-wrap items-center gap-2.5 md:gap-3`}
+            >
               {currentMeta.primaryAction &&
                 (currentMeta.primaryAction.navigateToIntent ? (
                   <button
