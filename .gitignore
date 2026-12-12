@@ -84,6 +84,7 @@ apps/desktop/third_party/
 
 # OS / Misc
 *.local
+*.mp4
 
 *IDEAS*.md
 *.temporary/
