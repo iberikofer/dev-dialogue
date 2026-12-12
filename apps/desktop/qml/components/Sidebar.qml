@@ -132,20 +132,13 @@ Rectangle {
                 delay: 200
                 visible: modelIndicator.hovered
                 text: {
-                    const apiMark = !backendVM.isOffline ? "✓" : "…"
-                    const llmMark = backendVM.modelLoadedInContext ? "✓" : (backendVM.isDownloadingModel ? backendVM.modelDownloadProgress + "%" : "…")
-                    const sttMark = (backendVM.sttModelReady && backendVM.sttModelInitialized)
-                        ? "✓"
-                        : (backendVM.sttDownloading ? backendVM.sttDownloadProgress + "%" : "…")
-                    const avatarMark = backendVM.avatarServerReady ? "✓" : "…"
-                    const header = backendVM.systemFullyReady
-                        ? I18n.t("Готово до роботи (100%). Клік — налаштування моделі", "Ready to work (100%). Click for model settings")
-                        : I18n.t("Підготовка системи: %1%. Клік — налаштування моделі", "Preparing system: %1%. Click for model settings").arg(backendVM.readinessPercent)
-                    return header
-                        + "\n" + apiMark + " API (" + (!backendVM.isOffline ? "online" : I18n.t("запуск", "starting")) + ")"
-                        + "\n" + llmMark + " " + I18n.t("Модель", "Model") + " (" + backendVM.localModelName + ")"
-                        + "\n" + sttMark + " " + I18n.t("Голос (Parakeet STT)", "Voice (Parakeet STT)")
-                        + "\n" + avatarMark + " 3D-" + I18n.t("аватар", "avatar")
+                    if (backendVM.systemFullyReady)
+                        return I18n.t("Готово до роботи", "Ready to work")
+                    if (backendVM.readinessStage === "llm_missing")
+                        return I18n.t("Оберіть модель у налаштуваннях профілю", "Select a model in Profile settings")
+                    if (backendVM.readinessStage === "error")
+                        return I18n.t("Помилка підготовки моделі", "Model preparation error")
+                    return I18n.t("Підготовка системи · %1%", "Preparing system · %1%").arg(backendVM.readinessPercent)
                 }
             }
 
@@ -184,17 +177,17 @@ Rectangle {
                         const pct = backendVM.readinessPercent
                         switch (backendVM.readinessStage) {
                         case "api":
-                            return I18n.t("Запуск API · %1%", "Starting API · %1%").arg(pct)
+                            return I18n.t("Запуск системи · %1%", "Starting system · %1%").arg(pct)
                         case "llm_download":
                             return I18n.t("Модель %1% · %2%", "Model %1% · %2%").arg(backendVM.modelDownloadProgress).arg(pct)
                         case "llm_missing":
                             return I18n.t("Обрати модель", "Select model")
                         case "llm_warmup":
-                            return I18n.t("Прогрів AI · %1%", "Warming AI · %1%").arg(pct)
+                            return I18n.t("Підготовка · %1%", "Preparing · %1%").arg(pct)
                         case "stt_download":
-                            return I18n.t("Голос STT %1% · %2%", "Voice STT %1% · %2%").arg(backendVM.sttDownloadProgress).arg(pct)
+                            return I18n.t("Голос %1% · %2%", "Voice %1% · %2%").arg(backendVM.sttDownloadProgress).arg(pct)
                         case "stt_init":
-                            return I18n.t("Запуск STT · %1%", "Starting STT · %1%").arg(pct)
+                            return I18n.t("Підготовка голосу · %1%", "Preparing voice · %1%").arg(pct)
                         case "error":
                             return I18n.t("Помилка моделі", "Model error")
                         default:
@@ -261,16 +254,6 @@ Rectangle {
             onClicked: sidebar.navigate("setup")
         }
         SidebarItem {
-            id: preparationItem
-            Layout.fillWidth: true
-            expanded: sidebar.expanded
-            text: I18n.t("Підготовка", "Preparation")
-            iconName: "book-open"
-            shortcutHint: "Ctrl+P"
-            active: sidebar.current === "preparation"
-            onClicked: sidebar.navigate("preparation")
-        }
-        SidebarItem {
             id: trainingItem
             Layout.fillWidth: true
             expanded: sidebar.expanded
@@ -287,8 +270,10 @@ Rectangle {
             text: I18n.t("План навчання", "Study plan")
             iconName: "circle-check-big"
             shortcutHint: "Ctrl+5"
-            badgeCount: studyPlanVM.totalCount - studyPlanVM.completedCount
-            active: sidebar.current === "study_plan"
+            badgeCount: studyPlanVM.studyPlansCount > 0
+                ? studyPlanVM.studyPlansCount
+                : (studyPlanVM.totalCount - studyPlanVM.completedCount)
+            active: sidebar.current === "study_plan" || sidebar.current === "preparation"
             onClicked: sidebar.navigate("study_plan")
         }
         SidebarItem {

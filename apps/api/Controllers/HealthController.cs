@@ -258,6 +258,30 @@ public class HealthController : ControllerBase
     }
 
     [HttpPost]
+    [Route("/api/health/local-model/delete")]
+    public async Task<ActionResult<LocalModelStatusDto>> DeleteLocalModel(
+        [FromBody] LocalModelTargetRequestDto? request,
+        [FromServices] LocalModelManager modelManager,
+        [FromServices] AvatarSpeechService avatarSpeech,
+        [FromServices] ParakeetSpeechToTextService sttService,
+        CancellationToken cancellationToken)
+    {
+        var status = await modelManager.DeleteModelAsync(request?.Model ?? string.Empty, cancellationToken);
+        var avatarStatus = avatarSpeech.Get3DServersStatus();
+        return Ok(status with
+        {
+            AvatarServerReady = avatarStatus.Ready,
+            AvatarHttp8080Running = avatarStatus.Http8080Running,
+            AvatarTts8085Running = avatarStatus.Tts8085Running,
+            RhubarbAvailable = avatarStatus.RhubarbAvailable,
+            AvatarStatusText = avatarStatus.StatusText,
+            SttModelReady = sttService.IsModelAvailable,
+            SttModelInitialized = sttService.IsInitialized,
+            SttModelName = sttService.ModelName
+        });
+    }
+
+    [HttpPost]
     [Route("/api/health/local-model/unload")]
     public async Task<IActionResult> UnloadLocalModel(
         [FromServices] LocalModelManager modelManager,

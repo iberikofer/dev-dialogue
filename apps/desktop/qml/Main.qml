@@ -158,7 +158,10 @@ ApplicationWindow {
         switch (target) {
         case "home": navVM.navigateToDashboard(); break
         case "setup": navVM.navigateToSetup(); break
-        case "preparation": navVM.navigateToPreparation(); break
+        case "preparation":
+            studyPlanVM.openCreatePlan()
+            navVM.navigateToStudyPlan()
+            break
         case "training": navVM.navigateToTraining(); break
         case "study_plan": navVM.navigateToStudyPlan(); break
         case "daily": navVM.navigateToDailyQuestion(); break
@@ -233,7 +236,7 @@ ApplicationWindow {
         property string avatarGender: "Male"
         property string avatarPreset: "realistic"
         property real avatarVolume: 0.85
-        property bool avatarMuted: true
+        property bool avatarMuted: false
         property bool hatVisible: false
         property bool glassesVisible: false
         property bool tieVisible: false

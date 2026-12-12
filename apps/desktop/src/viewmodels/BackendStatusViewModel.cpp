@@ -1316,6 +1316,69 @@ void BackendStatusViewModel::selectLocalModel(const QString& modelName) {
     }
 }
 
+void BackendStatusViewModel::deleteLocalModel(const QString& modelName) {
+    const QString trimmed = modelName.trimmed();
+    if (trimmed.isEmpty() || m_isDownloadingModel || m_isDeletingModel) {
+        return;
+    }
+
+    m_isDeletingModel = true;
+    m_deletingModel = trimmed;
+    m_localModelError.clear();
+    emit localModelChanged();
+
+    if (m_apiClient && m_apiClient->isOnline()) {
+        QPointer<BackendStatusViewModel> self(this);
+        nlohmann::json body = {{"model", trimmed.toStdString()}};
+        m_apiClient->post<nlohmann::json, nlohmann::json>(
+            network::endpoints::api::HealthLocalModelDelete,
+            body,
+            [self](const std::variant<nlohmann::json, models::ApiError>& res) {
+                if (!self) {
+                    return;
+                }
+                self->m_isDeletingModel = false;
+                self->m_deletingModel.clear();
+                if (const auto* json = std::get_if<nlohmann::json>(&res)) {
+                    self->applyStatusJson(*json);
+                } else if (const auto* err = std::get_if<models::ApiError>(&res)) {
+                    self->m_localModelError = QString::fromStdString(err->message);
+                    self->emit localModelChanged();
+                }
+                self->detectHardwareAndRecommend();
+            });
+        return;
+    }
+
+    // Offline fallback: run `ollama rm <model>` directly
+    QPointer<BackendStatusViewModel> self(this);
+    auto* proc = new QProcess(this);
+    connect(proc, &QProcess::finished, this, [self, proc, trimmed](int exitCode, QProcess::ExitStatus) {
+        proc->deleteLater();
+        if (!self) {
+            return;
+        }
+        self->m_isDeletingModel = false;
+        self->m_deletingModel.clear();
+        if (exitCode == 0) {
+            self->m_installedModels.removeAll(trimmed);
+            if (self->m_localModelName.compare(trimmed, Qt::CaseInsensitive) == 0) {
+                self->m_localModelReady = false;
+                self->m_modelLoadedInContext = false;
+                if (!self->m_installedModels.isEmpty()) {
+                    self->m_localModelName = self->m_installedModels.first();
+                    self->m_localModelReady = true;
+                }
+            }
+        } else {
+            self->m_localModelError = tr("Не вдалося видалити модель %1.").arg(trimmed);
+        }
+        self->emit localModelChanged();
+        self->detectHardwareAndRecommend();
+    });
+    proc->start(QStringLiteral("ollama"), {QStringLiteral("rm"), trimmed});
+}
+
 QString BackendStatusViewModel::recommendModelForSpecs(int ramGb, int vramGb) {
     if ((ramGb >= 16 && vramGb >= 8) || ramGb >= 24) {
         return QStringLiteral("gemma4:e4b");

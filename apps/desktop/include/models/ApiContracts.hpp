@@ -151,6 +151,7 @@ struct CreateInterviewRequest {
     InterviewDirection direction{InterviewDirection::Frontend};
     InterviewLevel level{InterviewLevel::Junior};
     InterviewLanguage language{InterviewLanguage::Uk};
+    std::string studyPlanContext;
 };
 
 struct AvatarUiCommand {
@@ -751,12 +752,18 @@ inline void to_json(nlohmann::json& j, const CreateInterviewRequest& r) {
         {"level", r.level},
         {"language", r.language}
     };
+    if (!r.studyPlanContext.empty()) {
+        j["studyPlanContext"] = r.studyPlanContext;
+    }
 }
 
 inline void from_json(const nlohmann::json& j, CreateInterviewRequest& r) {
     if (j.contains("direction")) j.at("direction").get_to(r.direction);
     if (j.contains("level")) j.at("level").get_to(r.level);
     if (j.contains("language")) j.at("language").get_to(r.language);
+    if (j.contains("studyPlanContext") && j.at("studyPlanContext").is_string()) {
+        j.at("studyPlanContext").get_to(r.studyPlanContext);
+    }
 }
 
 inline void to_json(nlohmann::json& j, const AvatarUiCommand& c) {

@@ -36,6 +36,8 @@ public:
     // Creates the interview and opens the chat room. If the backend is
     // unreachable a local demo session is started instead, like on the web.
     Q_INVOKABLE void start();
+    Q_INVOKABLE void startWithContext(const QString& direction, const QString& level,
+                                      const QString& language, const QString& studyPlanContext);
     void setLocalModelReadyProbe(std::function<bool()> probe);
     void setEnsureServicesProbe(std::function<void()> probe) { m_ensureServicesProbe = std::move(probe); }
 

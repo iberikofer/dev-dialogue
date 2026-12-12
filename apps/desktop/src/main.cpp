@@ -142,6 +142,8 @@ int main(int argc, char *argv[]) {
       std::make_shared<services::DemoPreparationService>();
   auto preparationVM = std::make_unique<viewmodels::PreparationViewModel>(
       preparationService, navVM.get());
+  preparationVM->setApiClient(apiClient);
+  preparationVM->setLocalStore(localStore);
 
   auto trainingService =
       std::make_shared<services::LocalQuestionTrainingService>();
@@ -159,8 +161,13 @@ int main(int argc, char *argv[]) {
 
   auto trainingVM = std::make_unique<viewmodels::TrainingViewModel>(
       trainingService, localStore, achievementService);
+  trainingVM->setApiClient(apiClient);
+  trainingVM->setDirection(QStringLiteral("all"));
+  trainingVM->setSessionLimit(10);
   auto studyPlanVM = std::make_unique<viewmodels::StudyPlanViewModel>(
       studyPlanService, achievementService);
+  studyPlanVM->setLocalStore(localStore);
+  studyPlanVM->setApiClient(apiClient);
   auto dailyVM = std::make_unique<viewmodels::DailyQuestionViewModel>(
       trainingService, localStore, achievementService, apiClient);
   auto achievementsVM = std::make_unique<viewmodels::AchievementsViewModel>(

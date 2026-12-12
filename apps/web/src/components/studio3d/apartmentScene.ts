@@ -4282,7 +4282,7 @@ export function mountApartmentStudio(
   wallSwitchGroup.add(switchLedBar);
 
   const switchHitbox = new THREE.Mesh(
-    new THREE.BoxGeometry(0.22, 0.26, 0.14),
+    new THREE.BoxGeometry(0.26, 0.30, 0.16),
     new THREE.MeshBasicMaterial({ visible: false })
   );
   switchHitbox.userData.isLightSwitch = true;
@@ -4596,15 +4596,15 @@ export function mountApartmentStudio(
     plaque.position.set(0, 0, 0.032);
     fg.add(plaque);
 
-    const emailHit = new THREE.Mesh(new THREE.BoxGeometry(fw - 0.07, 0.032, 0.02), hitboxMat);
-    emailHit.position.set(0, -0.195, 0.048);
+    const emailHit = new THREE.Mesh(new THREE.BoxGeometry(fw - 0.06, 0.03, 0.024), hitboxMat);
+    emailHit.position.set(0, -0.171, 0.048);
     emailHit.userData.label = a.email;
     emailHit.userData.href = `mailto:${a.email}`;
     fg.add(emailHit);
     authorLinkHitboxes.push(emailHit);
 
-    const githubHit = new THREE.Mesh(new THREE.BoxGeometry(fw - 0.07, 0.032, 0.02), hitboxMat);
-    githubHit.position.set(0, -0.228, 0.048);
+    const githubHit = new THREE.Mesh(new THREE.BoxGeometry(fw - 0.06, 0.03, 0.024), hitboxMat);
+    githubHit.position.set(0, -0.201, 0.048);
     githubHit.userData.label = a.github;
     githubHit.userData.href = a.githubUrl;
     fg.add(githubHit);
@@ -4970,6 +4970,17 @@ export function mountApartmentStudio(
 
     // Immediately dismiss 3D hover cue whenever cursor enters foreground UI controls/text
     if (!pointerOverCanvas) {
+      if (switchHovered) {
+        switchHovered = false;
+        switchHoverEdgeMat.opacity = 0.55;
+        switchHoverEdgeMat.color.setHex(allLightsOn ? 0xf59e0b : 0x94a3b8);
+        switchOuterHoverMat.opacity = 0;
+        callbacks.onSwitchHoverChange?.(false, allLightsOn);
+      }
+      if (phoneHovered) {
+        phoneHovered = false;
+        callbacks.onPhoneHoverChange?.(false);
+      }
       if (hoveredIntent !== null) {
         hoveredIntent = null;
         canvas.style.cursor = 'default';
@@ -4985,7 +4996,7 @@ export function mountApartmentStudio(
     pointerDirty = true;
 
     // Direct zero-React-render cursor pill position update
-    if (hoveredIntent || hoveredAuthorLink) {
+    if (hoveredIntent || hoveredAuthorLink || switchHovered || phoneHovered) {
       callbacks.onHoverPosition?.(lastClientX, lastClientY);
     }
   };

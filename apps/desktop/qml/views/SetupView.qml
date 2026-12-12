@@ -79,8 +79,8 @@ AppPage {
                     text: {
                         switch (backendVM.readinessStage) {
                         case "api":
-                            return I18n.t("Запуск локального сервера DevDialogue (%1%)… Співбесіда розблокується автоматично.",
-                                          "Starting local DevDialogue server (%1%)… Interview will unlock automatically.")
+                            return I18n.t("Підготовка системи (%1%)… Співбесіда розблокується автоматично.",
+                                          "Preparing system (%1%)… Interview will unlock automatically.")
                                 .arg(backendVM.readinessPercent)
                         case "llm_download":
                             return I18n.t("Завантаження моделі %1 (%2%)… Співбесіда розблокується після завершення.",
@@ -91,12 +91,12 @@ AppPage {
                                           "Model (%1) is warming up in memory (%2%)… please wait a few seconds.")
                                 .arg(backendVM.localModelName).arg(backendVM.readinessPercent)
                         case "stt_download":
-                            return I18n.t("Автозавантаження моделі розпізнавання голосу Parakeet STT (%1%)…",
-                                          "Auto-downloading Parakeet STT voice model (%1%)…")
+                            return I18n.t("Завантаження модуля розпізнавання голосу (%1%)…",
+                                          "Downloading voice recognition module (%1%)…")
                                 .arg(backendVM.sttDownloadProgress)
                         case "stt_init":
-                            return I18n.t("Запуск моделі розпізнавання голосу Parakeet STT (%1%)…",
-                                          "Initializing Parakeet STT voice recognition (%1%)…")
+                            return I18n.t("Підготовка розпізнавання голосу (%1%)…",
+                                          "Preparing voice recognition (%1%)…")
                                 .arg(backendVM.readinessPercent)
                         case "llm_missing":
                             return I18n.t("Модель (%1) не завантажена. Оберіть та завантажте її у «Профіль → Модель».",

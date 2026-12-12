@@ -17,7 +17,7 @@ AppPage {
     active: StackLayout.isCurrentItem
     scrollable: true
     title: I18n.t("Щоденний квіз", "Daily quiz")
-    subtitle: I18n.t("Міні-квіз із перевіркою відповідей локальною моделлю.", "Short technical quiz evaluated by the local AI model.")
+    subtitle: I18n.t("Короткий щоденний квіз для перевірки технічних знань.", "Short daily quiz to test your technical knowledge.")
     badgeText: dailyVM.todayDateText
 
     onActiveChanged: {
@@ -244,13 +244,18 @@ AppPage {
 
                 TactileButton {
                     variant: "secondary"
-                    text: I18n.t("Закінчити квіз", "Finish quiz")
                     iconLeft: "circle-check-big"
                     implicitHeight: 42
                     leftPadding: 18
                     rightPadding: 18
-                    enabled: dailyVM.sessionAnsweredCount > 0 && backendVM.modelState !== "loading"
+                    readonly property bool aiReady: !backendVM.localModelRequired || backendVM.modelLoadedInContext
+                    enabled: dailyVM.sessionAnsweredCount > 0 && aiReady
                     opacity: enabled ? 1.0 : 0.45
+                    text: !aiReady
+                        ? (backendVM.readinessStage === "llm_missing"
+                            ? I18n.t("Спочатку завантажте модель у Профілі", "Download a model in Profile first")
+                            : I18n.t("Зачекайте, модель готується…", "Please wait, model is preparing…"))
+                        : I18n.t("Закінчити квіз", "Finish quiz")
                     onClicked: dailyVM.finishQuiz()
                 }
             }
@@ -326,11 +331,6 @@ AppPage {
                         font.pixelSize: Typography.xl
                         font.weight: Typography.bold
                         color: dailyVM.quizAverageScore >= 70 ? Theme.emerald400 : (dailyVM.quizAverageScore >= 50 ? Theme.amber400 : Theme.red400)
-                    }
-                    AppText {
-                        text: I18n.t("Натисніть на будь-яке питання, щоб відкрити міні-репорт.", "Click any question to open its mini-report.")
-                        color: Theme.zinc400
-                        font.pixelSize: Typography.xs
                     }
                 }
 

@@ -9,6 +9,7 @@
 
 #include "models/ApiContracts.hpp"
 #include "models/StudyPlanModels.hpp"
+#include "models/TrainingModels.hpp"
 
 namespace devdialogue::services {
 
@@ -36,8 +37,28 @@ public:
 
     // Flashcard deck state
     const QSet<QString>& knownCardIds() const { return m_knownCardIds; }
+    const QSet<QString>& reviewCardIds() const { return m_reviewCardIds; }
     void setCardKnown(const QString& cardId, bool known);
     void resetKnownCards(const QSet<QString>& cardIds);
+
+    // Custom AI flashcards & user folders (persisted across app updates)
+    const QVector<models::FlashcardItem>& customCards() const { return m_customCards; }
+    void addCustomCards(const QVector<models::FlashcardItem>& cards);
+    void removeCustomCard(const QString& cardId);
+    void updateCardCaseQuestion(const QString& cardId, const QString& caseUk, const QString& caseEn);
+    QString cachedCaseQuestion(const QString& cardId, bool uk) const;
+
+    const QVector<models::CustomFlashcardFolder>& customFolders() const { return m_customFolders; }
+    void upsertCustomFolder(const models::CustomFlashcardFolder& folder);
+    void removeCustomFolder(const QString& folderId);
+
+    QStringList foldersForCard(const QString& cardId) const { return m_cardFolders.value(cardId); }
+    void setCardInFolder(const QString& cardId, const QString& folderId, bool inFolder);
+
+    // Unified Study Plan hub blocks
+    const QVector<models::StudyPlanBlock>& studyPlans() const { return m_studyPlans; }
+    void upsertStudyPlan(const models::StudyPlanBlock& plan);
+    void removeStudyPlan(const QString& planId);
 
     int reviewedCardsCount() const { return m_reviewedCardsCount; }
     void incrementReviewedCardsCount(int delta = 1);
@@ -98,6 +119,12 @@ private:
     QString m_profileKey;
     QString m_filePath;
     QSet<QString> m_knownCardIds;
+    QSet<QString> m_reviewCardIds;
+    QVector<models::FlashcardItem> m_customCards;
+    QVector<models::CustomFlashcardFolder> m_customFolders;
+    QHash<QString, QStringList> m_cardFolders;
+    QHash<QString, QPair<QString, QString>> m_caseCache; // cardId -> (uk, en)
+    QVector<models::StudyPlanBlock> m_studyPlans;
     int m_reviewedCardsCount{0};
     int m_preparationAnalyzedCount{0};
     QSet<QString> m_visitedTabs;

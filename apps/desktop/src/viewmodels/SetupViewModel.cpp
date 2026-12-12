@@ -48,8 +48,22 @@ void SetupViewModel::setLocalModelReadyProbe(std::function<bool()> probe) {
 }
 
 void SetupViewModel::start() {
+    startWithContext(m_direction, m_level, m_language, QString());
+}
+
+void SetupViewModel::startWithContext(const QString& direction, const QString& level,
+                                      const QString& language, const QString& studyPlanContext) {
     if (m_isBusy) {
         return;
+    }
+    if (!direction.trimmed().isEmpty()) {
+        setDirection(direction.trimmed().toLower());
+    }
+    if (!level.trimmed().isEmpty()) {
+        setLevel(level.trimmed().toLower());
+    }
+    if (!language.trimmed().isEmpty()) {
+        setLanguage(language.trimmed().toLower());
     }
     setErrorMessage(QString());
 
@@ -58,13 +72,13 @@ void SetupViewModel::start() {
     }
 
     if (m_localModelReadyProbe && !m_localModelReadyProbe()) {
-        setErrorMessage(tr("Потрібно завантажити локальні моделі (gemma4:e4b та Parakeet STT), перш ніж починати співбесіду."));
+        setErrorMessage(tr("Спочатку завантажте та підготуйте локальну модель у Профілі."));
         emit localModelRequired();
         return;
     }
 
     if (!m_interviewService || !backendLikelyOnline()) {
-        setErrorMessage(tr("Локальний сервер ще запускається або недоступний. Спробуйте за кілька секунд."));
+        setErrorMessage(tr("Сервіс ще запускається або недоступний. Спробуйте за кілька секунд."));
         return;
     }
 
@@ -73,6 +87,7 @@ void SetupViewModel::start() {
     request.direction = support::enumFromString<models::InterviewDirection>(m_direction);
     request.level = support::enumFromString<models::InterviewLevel>(m_level);
     request.language = support::enumFromString<models::InterviewLanguage>(m_language);
+    request.studyPlanContext = studyPlanContext.trimmed().toStdString();
 
     QPointer<SetupViewModel> self(this);
     m_interviewService->createInterview(

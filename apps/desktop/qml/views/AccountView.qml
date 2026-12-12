@@ -1330,6 +1330,8 @@ AppPage {
                 readonly property bool isRecommended: backendVM.recommendedModelTag === tag
                 readonly property bool isDownloadingThis: backendVM.isDownloadingModel
                     && (backendVM.downloadingModel === tag || (backendVM.downloadingModel === "" && isActive))
+                readonly property bool isDeletingThis: backendVM.isDeletingModel && backendVM.deletingModel === tag
+                property bool confirmDelete: false
 
                 Layout.fillWidth: true
                 implicitHeight: modelCardCol.implicitHeight + 22
@@ -1347,7 +1349,10 @@ AppPage {
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
-                    anchors.margins: 12
+                    anchors.leftMargin: 14
+                    anchors.rightMargin: 16
+                    anchors.topMargin: 11
+                    anchors.bottomMargin: 11
                     spacing: 8
 
                     RowLayout {
@@ -1382,19 +1387,19 @@ AppPage {
                         Item { Layout.fillWidth: true }
 
                         Badge {
-                            visible: modelCard.isActive
+                            visible: modelCard.isActive && !modelCard.isDeletingThis
                             tone: backendVM.modelState === "ready" ? "emerald" : "blue"
                             dot: true
                             text: backendVM.modelState === "ready"
                                 ? I18n.t("Активна", "Active")
                                 : (backendVM.modelState === "loading"
-                                    ? I18n.t("Прогрів...", "Loading...")
+                                    ? I18n.t("Підготовка…", "Preparing…")
                                     : I18n.t("Обрана", "Selected"))
                             fontSize: Typography.tiny
                         }
 
                         TactileButton {
-                            visible: !modelCard.isActive && !modelCard.isDownloadingThis
+                            visible: !modelCard.isActive && !modelCard.isDownloadingThis && !modelCard.isDeletingThis
                             variant: modelCard.isInstalled ? "secondary" : "primary"
                             iconLeft: modelCard.isInstalled ? "circle-check" : "arrow-right"
                             iconSize: 12
@@ -1403,12 +1408,90 @@ AppPage {
                                 : I18n.t("Завантажити", "Download")
                             fontSize: Typography.xs
                             implicitHeight: 30
-                            enabled: !backendVM.isDownloadingModel
+                            enabled: !backendVM.isDownloadingModel && !backendVM.isDeletingModel
                             onClicked: {
+                                modelCard.confirmDelete = false
                                 if (modelCard.isInstalled)
                                     backendVM.selectLocalModel(modelCard.tag)
                                 else
                                     backendVM.downloadLocalModel(modelCard.tag)
+                            }
+                        }
+
+                        TactileButton {
+                            visible: modelCard.isInstalled && !modelCard.isDownloadingThis && !modelCard.isDeletingThis
+                            variant: "ghost"
+                            iconLeft: "trash-2"
+                            iconSize: 13
+                            text: I18n.t("Видалити", "Delete")
+                            fontSize: Typography.xs
+                            implicitHeight: 30
+                            leftPadding: 10
+                            rightPadding: 10
+                            enabled: !backendVM.isDownloadingModel && !backendVM.isDeletingModel
+                            onClicked: modelCard.confirmDelete = !modelCard.confirmDelete
+                        }
+
+                        RowLayout {
+                            visible: modelCard.isDeletingThis
+                            spacing: 6
+                            Spinner { size: 13; color: Theme.rose400 }
+                            AppText {
+                                text: I18n.t("Видалення…", "Deleting…")
+                                color: Theme.rose300
+                                font.pixelSize: Typography.xs
+                            }
+                        }
+                    }
+
+                    // Inline confirmation bar for deleting a downloaded model
+                    Rectangle {
+                        visible: modelCard.confirmDelete && modelCard.isInstalled && !modelCard.isDeletingThis
+                        Layout.fillWidth: true
+                        implicitHeight: confirmDelRow.implicitHeight + 14
+                        radius: Theme.radiusSm
+                        color: Theme.alpha(Theme.rose500, 0.10)
+                        border.width: 1
+                        border.color: Theme.alpha(Theme.rose400, 0.40)
+
+                        RowLayout {
+                            id: confirmDelRow
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.margins: 8
+                            spacing: 8
+
+                            AppText {
+                                Layout.fillWidth: true
+                                text: I18n.t(
+                                    "Видалити %1 (%2)? Звільниться місце на диску.",
+                                    "Delete %1 (%2)? This will free up disk space."
+                                ).arg(modelCard.tag).arg(modelCard.modelData.sizeText)
+                                color: Theme.rose200
+                                font.pixelSize: Typography.xs
+                                wrapMode: Text.WordWrap
+                            }
+
+                            TactileButton {
+                                variant: "ghost"
+                                text: I18n.t("Скасувати", "Cancel")
+                                fontSize: Typography.xs
+                                implicitHeight: 28
+                                onClicked: modelCard.confirmDelete = false
+                            }
+
+                            TactileButton {
+                                variant: "danger"
+                                iconLeft: "trash-2"
+                                iconSize: 12
+                                text: I18n.t("Підтвердити", "Confirm")
+                                fontSize: Typography.xs
+                                implicitHeight: 28
+                                onClicked: {
+                                    modelCard.confirmDelete = false
+                                    backendVM.deleteLocalModel(modelCard.tag)
+                                }
                             }
                         }
                     }
@@ -1684,7 +1767,10 @@ AppPage {
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
-                    anchors.margins: 12
+                    anchors.leftMargin: 14
+                    anchors.rightMargin: 16
+                    anchors.topMargin: 11
+                    anchors.bottomMargin: 11
                     spacing: 8
                     Icon { name: "mic"; size: 15; color: settingsVM.micMode === "hold" ? Theme.blue400 : Theme.zinc400 }
                     AppText {
@@ -1729,7 +1815,10 @@ AppPage {
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
-                    anchors.margins: 12
+                    anchors.leftMargin: 14
+                    anchors.rightMargin: 16
+                    anchors.topMargin: 11
+                    anchors.bottomMargin: 11
                     spacing: 8
                     Icon { name: "mic"; size: 15; color: settingsVM.micMode === "toggle" ? Theme.emerald400 : Theme.zinc400 }
                     AppText {

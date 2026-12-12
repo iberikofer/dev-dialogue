@@ -163,7 +163,8 @@ public sealed class UserProfileService
             options = new
             {
                 temperature = 0.2,
-                num_predict = 450
+                num_predict = 450,
+                num_ctx = 4096
             }
         };
 

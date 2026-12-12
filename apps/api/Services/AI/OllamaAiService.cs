@@ -100,9 +100,27 @@ public class OllamaAiService : IAiService
         var earlier = await RecentFirstMessagesAsync(dto.Language.ToLowerInvariant(), greetings.Length, cancellationToken);
         var greeting = InterviewHarness.PickGreeting(greetings, earlier, Random.Shared);
 
-        var systemPrompt = _prompts.Text("greeting", $"{lang} system", ("greeting", greeting));
-        var userPrompt = _prompts.Text("greeting", $"{lang} user",
-            ("direction", InterviewHarness.DirectionName(dir, isUk)), ("level", level), ("stack", domainExamplesUk));
+        var planCtx = (dto.StudyPlanContext ?? string.Empty).Trim();
+        var hasPlanCtx = !string.IsNullOrWhiteSpace(planCtx);
+
+        var systemPrompt = hasPlanCtx
+            ? (isUk
+                ? "Ти — Владислав, розумний український IT-інтерв'ювер.\n" +
+                  $"Привітання «{greeting}» вже буде додано перед твоєю відповіддю — НЕ повторюй привітання.\n" +
+                  "Ця співбесіда розпочата з персонального плану навчання кандидата. Підтвердь, що ви йдете за його планом підготовки, і одразу постав перше технічне запитання, спираючись на контекст плану та прогалини нижче.\n" +
+                  "Пиши коротко, природно, на «ти», БЕЗ емодзі та БЕЗ зайвої води. Поверни ТІЛЬКИ JSON: {\"emotion\":\"smile\",\"actions_sequence\":[\"Smile\"],\"reply\":\"...\"}."
+                : "You are Vladyslav, a smart IT interviewer.\n" +
+                  $"The greeting \"{greeting}\" is already prepended — do NOT repeat a greeting.\n" +
+                  "This interview was started from the candidate's personal study plan. Acknowledge the study plan focus and ask the first technical question grounded in the plan context and selected gaps below.\n" +
+                  "Keep it concise and natural, no emojis. Return ONLY JSON: {\"emotion\":\"smile\",\"actions_sequence\":[\"Smile\"],\"reply\":\"...\"}.")
+            : _prompts.Text("greeting", $"{lang} system", ("greeting", greeting));
+
+        var userPrompt = hasPlanCtx
+            ? (isUk
+                ? $"Напрямок: {dir.ToUpperInvariant()}, рівень: {level}.\nКонтекст плану навчання:\n{planCtx}"
+                : $"Track: {dir.ToUpperInvariant()}, level: {level}.\nStudy plan context:\n{planCtx}")
+            : _prompts.Text("greeting", $"{lang} user",
+                ("direction", InterviewHarness.DirectionName(dir, isUk)), ("level", level), ("stack", domainExamplesUk));
 
         var (reply, _) = await GenerateReplyAsync(systemPrompt, userPrompt, isUk, cancellationToken, numPredict: 180, temperature: 0.35);
         reply = InterviewHarness.DropOwnGreeting(reply);
@@ -1539,7 +1557,7 @@ public class OllamaAiService : IAiService
                 temperature,
                 repeat_penalty = 1.15,
                 num_predict = numPredict,
-                num_ctx = 8192
+                num_ctx = 4096
             }
         };
 

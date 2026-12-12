@@ -32,7 +32,7 @@ AppPage {
 
     title: qsTr("Progress")
     subtitle: qsTr("How your interview results change over time.")
-    badgeText: analyticsVM.isDemoData ? qsTr("Demo data") : ""
+    badgeText: analyticsVM.isDemoData ? I18n.t("Локальні дані", "Local data") : ""
 
     // ------------------------------------------------------------ KPI tiles
     RowLayout {

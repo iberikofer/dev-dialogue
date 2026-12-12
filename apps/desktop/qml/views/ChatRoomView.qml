@@ -948,8 +948,10 @@ AppPage {
                                 AppText {
                                     Layout.alignment: Qt.AlignHCenter
                                     text: backendVM.isOffline
-                                        ? I18n.t("Запускаємо сервер і 3D-студію...", "Starting backend & 3D Studio...")
-                                        : (avatarHost.available ? I18n.t("Завантажуємо 3D-аватар...", "Loading 3D Avatar...") : I18n.t("Підключаємо 3D-рушій...", "Connecting 3D Engine..."))
+                                        ? I18n.t("Підготовка інтерв'юера…", "Preparing interviewer…")
+                                        : (avatarHost.available
+                                            ? I18n.t("Завантаження інтерв'юера…", "Loading interviewer…")
+                                            : I18n.t("Підключення…", "Connecting…"))
                                     color: Theme.textMuted
                                     font.pixelSize: Typography.xs
                                 }
