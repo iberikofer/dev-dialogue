@@ -106,9 +106,28 @@ public:
     int blitzBestTimeSeconds() const { return m_blitzBestTimeSeconds; }
     void updateBlitzRecord(int score, int elapsedSeconds);
 
+    // Silent background cloud sync outbox (Local-First)
+    struct CloudSyncItem {
+        QString idempotencyKey;
+        QString endpoint;
+        QString verb;
+        QString payloadJson;
+        QString updatedAt;
+        int retryCount{0};
+    };
+    const QVector<CloudSyncItem>& cloudSyncOutbox() const { return m_cloudSyncOutbox; }
+    void enqueueCloudSync(const CloudSyncItem& item);
+    void removeCloudSyncItem(const QString& idempotencyKey);
+    void incrementCloudSyncRetry(const QString& idempotencyKey);
+
+    // Cached leaderboard JSON snapshot for instant Local-First rendering
+    QString cachedLeaderboardJson() const { return m_cachedLeaderboardJson; }
+    void setCachedLeaderboardJson(const QString& json);
+
 signals:
     void profileChanged();
     void storeChanged();
+    void cloudSyncEnqueued();
 
 private:
     void load();
@@ -138,6 +157,8 @@ private:
     QSet<QString> m_completedInterviewDirections;
     int m_blitzBestScore{0};
     int m_blitzBestTimeSeconds{0};
+    QVector<CloudSyncItem> m_cloudSyncOutbox;
+    QString m_cachedLeaderboardJson;
 };
 
 } // namespace devdialogue::services

@@ -117,7 +117,8 @@ BackendStatusViewModel::BackendStatusViewModel(std::shared_ptr<network::ApiClien
 }
 
 BackendStatusViewModel::~BackendStatusViewModel() {
-    unloadLocalModelSync();
+    // Keep local Ollama model warm in VRAM (30m keep_alive handles automatic eviction)
+    // so reopening DevDialogue.exe is instant.
     if (m_localBackendProcess) {
         if (m_localBackendProcess->state() != QProcess::NotRunning) {
             m_localBackendProcess->terminate();
@@ -143,6 +144,9 @@ QString BackendStatusViewModel::modelState() const {
     }
     if (!m_localModelReady) {
         return !m_localModelError.isEmpty() ? QStringLiteral("error") : QStringLiteral("missing");
+    }
+    if (isOffline()) {
+        return QStringLiteral("loading");
     }
     if (m_modelLoadedInContext) {
         return QStringLiteral("ready");
@@ -415,7 +419,7 @@ void BackendStatusViewModel::preloadLocalModel() {
         {"prompt", ""},
         {"keep_alive", "30m"},
         {"stream", false},
-        {"options", {{"num_ctx", 8192}}}
+        {"options", {{"num_ctx", 4096}}}
     };
     QNetworkReply* reply = nam->post(req, QByteArray::fromStdString(payload.dump()));
     QPointer<BackendStatusViewModel> self(this);
@@ -624,6 +628,14 @@ void BackendStatusViewModel::ensureLocalBackendRunning() {
         m_localBackendProcess = nullptr;
         proc->deleteLater();
     }
+
+    // Parallel T=0 boot: start Ollama and begin direct VRAM preload concurrently with .NET API boot.
+    startOllamaProcessIfInstalled();
+    QTimer::singleShot(150, this, [this]() {
+        if (m_localModelRequired && !m_modelLoadedInContext && !m_isLoadingModel && !m_isDownloadingModel) {
+            preloadLocalModel();
+        }
+    });
 }
 
 bool BackendStatusViewModel::isOffline() const {
@@ -654,6 +666,9 @@ void BackendStatusViewModel::startOllamaProcessIfInstalled() {
     auto* proc = new QProcess(this);
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     env.insert(QStringLiteral("OLLAMA_ORIGINS"), QStringLiteral("*"));
+    env.insert(QStringLiteral("OLLAMA_FLASH_ATTENTION"), QStringLiteral("1"));
+    env.insert(QStringLiteral("OLLAMA_KV_CACHE_TYPE"), QStringLiteral("q8_0"));
+    env.insert(QStringLiteral("OLLAMA_KEEP_ALIVE"), QStringLiteral("30m"));
     proc->setProcessEnvironment(env);
 #ifdef Q_OS_WIN
     proc->setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments* args) {
@@ -1645,7 +1660,7 @@ void BackendStatusViewModel::analyzeUserProfile(const QString& paragraph, const 
             {"think", false},
             {"stream", false},
             {"keep_alive", "30m"},
-            {"options", {{"temperature", 0.2}, {"num_predict", 420}}}
+            {"options", {{"temperature", 0.2}, {"num_predict", 420}, {"num_ctx", 4096}}}
         };
 
         auto* nam = new QNetworkAccessManager(self.data());

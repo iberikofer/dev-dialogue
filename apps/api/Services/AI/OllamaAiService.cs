@@ -103,24 +103,28 @@ public class OllamaAiService : IAiService
         var planCtx = (dto.StudyPlanContext ?? string.Empty).Trim();
         var hasPlanCtx = !string.IsNullOrWhiteSpace(planCtx);
 
-        var systemPrompt = hasPlanCtx
-            ? (isUk
-                ? "Ти — Владислав, розумний український IT-інтерв'ювер.\n" +
-                  $"Привітання «{greeting}» вже буде додано перед твоєю відповіддю — НЕ повторюй привітання.\n" +
-                  "Ця співбесіда розпочата з персонального плану навчання кандидата. Підтвердь, що ви йдете за його планом підготовки, і одразу постав перше технічне запитання, спираючись на контекст плану та прогалини нижче.\n" +
-                  "Пиши коротко, природно, на «ти», БЕЗ емодзі та БЕЗ зайвої води. Поверни ТІЛЬКИ JSON: {\"emotion\":\"smile\",\"actions_sequence\":[\"Smile\"],\"reply\":\"...\"}."
-                : "You are Vladyslav, a smart IT interviewer.\n" +
-                  $"The greeting \"{greeting}\" is already prepended — do NOT repeat a greeting.\n" +
-                  "This interview was started from the candidate's personal study plan. Acknowledge the study plan focus and ask the first technical question grounded in the plan context and selected gaps below.\n" +
-                  "Keep it concise and natural, no emojis. Return ONLY JSON: {\"emotion\":\"smile\",\"actions_sequence\":[\"Smile\"],\"reply\":\"...\"}.")
-            : _prompts.Text("greeting", $"{lang} system", ("greeting", greeting));
+        // Instant Turn-0 greeting for standard interviews (0 ms instead of 3-6 s LLM wait).
+        // Still uses the rotated greeting so consecutive interviews never repeat the opening line.
+        if (!hasPlanCtx)
+        {
+            return greeting + " " + (isUk
+                ? $"Розкажіть коротко про себе: який у вас досвід, на яку посаду у {InterviewHarness.DirectionName(dir, true, inside: true)} ви йдете і з якими технологіями працюєте?"
+                : $"Tell me briefly about yourself: your experience, the {InterviewHarness.DirectionName(dir, false)} role you're aiming for and the tech you work with?");
+        }
 
-        var userPrompt = hasPlanCtx
-            ? (isUk
-                ? $"Напрямок: {dir.ToUpperInvariant()}, рівень: {level}.\nКонтекст плану навчання:\n{planCtx}"
-                : $"Track: {dir.ToUpperInvariant()}, level: {level}.\nStudy plan context:\n{planCtx}")
-            : _prompts.Text("greeting", $"{lang} user",
-                ("direction", InterviewHarness.DirectionName(dir, isUk)), ("level", level), ("stack", domainExamplesUk));
+        var systemPrompt = isUk
+            ? "Ти — Владислав, розумний український IT-інтерв'ювер.\n" +
+              $"Привітання «{greeting}» вже буде додано перед твоєю відповіддю — НЕ повторюй привітання.\n" +
+              "Ця співбесіда розпочата з персонального плану навчання кандидата. Підтвердь, що ви йдете за його планом підготовки, і одразу постав перше технічне запитання, спираючись на контекст плану та прогалини нижче.\n" +
+              "Пиши коротко, природно, на «ти», БЕЗ емодзі та БЕЗ зайвої води. Поверни ТІЛЬКИ JSON: {\"emotion\":\"smile\",\"actions_sequence\":[\"Smile\"],\"reply\":\"...\"}."
+            : "You are Vladyslav, a smart IT interviewer.\n" +
+              $"The greeting \"{greeting}\" is already prepended — do NOT repeat a greeting.\n" +
+              "This interview was started from the candidate's personal study plan. Acknowledge the study plan focus and ask the first technical question grounded in the plan context and selected gaps below.\n" +
+              "Keep it concise and natural, no emojis. Return ONLY JSON: {\"emotion\":\"smile\",\"actions_sequence\":[\"Smile\"],\"reply\":\"...\"}.";
+
+        var userPrompt = isUk
+            ? $"Напрямок: {dir.ToUpperInvariant()}, рівень: {level}.\nКонтекст плану навчання:\n{planCtx}"
+            : $"Track: {dir.ToUpperInvariant()}, level: {level}.\nStudy plan context:\n{planCtx}";
 
         var (reply, _) = await GenerateReplyAsync(systemPrompt, userPrompt, isUk, cancellationToken, numPredict: 180, temperature: 0.35);
         reply = InterviewHarness.DropOwnGreeting(reply);

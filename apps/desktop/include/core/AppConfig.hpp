@@ -11,6 +11,9 @@ public:
     std::string apiBaseUrl() const;
     void setApiBaseUrl(const std::string& url);
 
+    std::string cloudApiBaseUrl() const;
+    void setCloudApiBaseUrl(const std::string& url);
+
     std::string supabaseUrl() const;
     void setSupabaseUrl(const std::string& url);
 
@@ -34,6 +37,7 @@ public:
 
 private:
     std::string m_apiBaseUrl;
+    std::string m_cloudApiBaseUrl;
     std::string m_supabaseUrl;
     std::string m_supabaseAnonKey;
     bool m_offlineMode{false};

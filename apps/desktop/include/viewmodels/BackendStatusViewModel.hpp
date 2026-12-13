@@ -168,8 +168,10 @@ public:
     int readinessPercent() const;
     QString readinessStage() const;
     bool systemFullyReady() const {
+        // Local-First fast boot: Whisper STT warms up in the background without blocking
+        // interviews, flashcards, or study plans once local API + Ollama model are ready.
         return !isOffline()
-            && (!m_localModelRequired || (m_localModelReady && m_modelLoadedInContext && m_sttModelReady && m_sttModelInitialized));
+            && (!m_localModelRequired || (m_localModelReady && m_modelLoadedInContext));
     }
     bool allServicesReady() const {
         return systemFullyReady() && m_avatarServerReady;

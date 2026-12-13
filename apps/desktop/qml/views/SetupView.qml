@@ -10,7 +10,14 @@ AppPage {
     id: page
 
     active: StackLayout.isCurrentItem
-    onActiveChanged: if (active) backendVM.ensureAllServicesRunning()
+    onActiveChanged: {
+        if (active) {
+            backendVM.ensureAllServicesRunning()
+            if (!avatarHost.ready && !backendVM.isOffline) {
+                avatarHost.reload()
+            }
+        }
+    }
     title: qsTr("New interview")
     subtitle: qsTr("Pick a track, a level and the interview language.")
 

@@ -163,6 +163,8 @@ void LocalStore::resetToDefaults() {
     m_completedInterviewDirections.clear();
     m_blitzBestScore = 0;
     m_blitzBestTimeSeconds = 0;
+    m_cloudSyncOutbox.clear();
+    m_cachedLeaderboardJson.clear();
 }
 
 void LocalStore::load() {
@@ -504,6 +506,24 @@ void LocalStore::load() {
             m_blitzBestScore = readJsonInt(b, "bestScore", 0);
             m_blitzBestTimeSeconds = readJsonInt(b, "bestTimeSeconds", 0);
         }
+        if (root.contains("cloudSyncOutbox") && root["cloudSyncOutbox"].is_array()) {
+            for (const auto& entry : root["cloudSyncOutbox"]) {
+                if (!entry.is_object()) continue;
+                CloudSyncItem item;
+                item.idempotencyKey = readJsonString(entry, "idempotencyKey");
+                item.endpoint = readJsonString(entry, "endpoint");
+                item.verb = readJsonString(entry, "verb", QStringLiteral("POST"));
+                item.payloadJson = readJsonString(entry, "payloadJson");
+                item.updatedAt = readJsonString(entry, "updatedAt");
+                item.retryCount = readJsonInt(entry, "retryCount", 0);
+                if (!item.idempotencyKey.isEmpty() && !item.endpoint.isEmpty()) {
+                    m_cloudSyncOutbox.append(item);
+                }
+            }
+        }
+        if (root.contains("cachedLeaderboardJson") && root["cachedLeaderboardJson"].is_string()) {
+            m_cachedLeaderboardJson = QString::fromStdString(root["cachedLeaderboardJson"].get<std::string>());
+        }
     } catch (const nlohmann::json::exception&) {
         resetToDefaults();
     }
@@ -736,6 +756,22 @@ void LocalStore::save() {
         {"bestScore", m_blitzBestScore},
         {"bestTimeSeconds", m_blitzBestTimeSeconds}
     };
+
+    nlohmann::json outboxJson = nlohmann::json::array();
+    for (const auto& item : m_cloudSyncOutbox) {
+        outboxJson.push_back({
+            {"idempotencyKey", item.idempotencyKey.toStdString()},
+            {"endpoint", item.endpoint.toStdString()},
+            {"verb", item.verb.toStdString()},
+            {"payloadJson", item.payloadJson.toStdString()},
+            {"updatedAt", item.updatedAt.toStdString()},
+            {"retryCount", item.retryCount}
+        });
+    }
+    root["cloudSyncOutbox"] = std::move(outboxJson);
+    if (!m_cachedLeaderboardJson.isEmpty()) {
+        root["cachedLeaderboardJson"] = m_cachedLeaderboardJson.toStdString();
+    }
 
     QSaveFile file(m_filePath);
     if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
@@ -1055,6 +1091,57 @@ void LocalStore::updateBlitzRecord(int score, int elapsedSeconds) {
     m_blitzBestTimeSeconds = std::max(0, elapsedSeconds);
     save();
     emit storeChanged();
+}
+
+void LocalStore::enqueueCloudSync(const CloudSyncItem& item) {
+    if (item.idempotencyKey.isEmpty() || item.endpoint.isEmpty()) {
+        return;
+    }
+    bool updated = false;
+    for (auto& existing : m_cloudSyncOutbox) {
+        if (existing.idempotencyKey == item.idempotencyKey) {
+            existing = item;
+            updated = true;
+            break;
+        }
+    }
+    if (!updated) {
+        m_cloudSyncOutbox.append(item);
+    }
+    save();
+    emit cloudSyncEnqueued();
+}
+
+void LocalStore::removeCloudSyncItem(const QString& idempotencyKey) {
+    for (int i = 0; i < m_cloudSyncOutbox.size(); ++i) {
+        if (m_cloudSyncOutbox.at(i).idempotencyKey == idempotencyKey) {
+            m_cloudSyncOutbox.removeAt(i);
+            save();
+            return;
+        }
+    }
+}
+
+void LocalStore::incrementCloudSyncRetry(const QString& idempotencyKey) {
+    for (auto& item : m_cloudSyncOutbox) {
+        if (item.idempotencyKey == idempotencyKey) {
+            item.retryCount += 1;
+            if (item.retryCount > 12) {
+                removeCloudSyncItem(idempotencyKey);
+                return;
+            }
+            save();
+            return;
+        }
+    }
+}
+
+void LocalStore::setCachedLeaderboardJson(const QString& json) {
+    if (m_cachedLeaderboardJson == json) {
+        return;
+    }
+    m_cachedLeaderboardJson = json;
+    save();
 }
 
 } // namespace devdialogue::services

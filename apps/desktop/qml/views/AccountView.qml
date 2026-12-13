@@ -1327,6 +1327,7 @@ AppPage {
                 readonly property string tag: modelData.model || ""
                 readonly property bool isInstalled: backendVM.installedModels.indexOf(tag) >= 0
                 readonly property bool isActive: backendVM.localModelName.toLowerCase() === tag.toLowerCase() && isInstalled
+                readonly property bool isTrulyReady: isActive && backendVM.modelState === "ready" && !backendVM.isOffline
                 readonly property bool isRecommended: backendVM.recommendedModelTag === tag
                 readonly property bool isDownloadingThis: backendVM.isDownloadingModel
                     && (backendVM.downloadingModel === tag || (backendVM.downloadingModel === "" && isActive))
@@ -1336,13 +1337,17 @@ AppPage {
                 Layout.fillWidth: true
                 implicitHeight: modelCardCol.implicitHeight + 22
                 radius: Theme.radiusMd
-                color: isActive
+                color: isTrulyReady
                     ? Theme.alpha(Theme.emerald500, 0.10)
-                    : (isRecommended ? Theme.alpha(Theme.blue500, 0.08) : Theme.backgroundCard)
+                    : (isActive
+                        ? Theme.alpha(Theme.amber500, 0.08)
+                        : (isRecommended ? Theme.alpha(Theme.blue500, 0.08) : Theme.backgroundCard))
                 border.width: 1
-                border.color: isActive
+                border.color: isTrulyReady
                     ? Theme.alpha(Theme.emerald400, 0.65)
-                    : (isRecommended ? Theme.alpha(Theme.blue400, 0.55) : Theme.borderGlass)
+                    : (isActive
+                        ? Theme.alpha(Theme.amber400, 0.55)
+                        : (isRecommended ? Theme.alpha(Theme.blue400, 0.55) : Theme.borderGlass))
 
                 ColumnLayout {
                     id: modelCardCol
@@ -1357,7 +1362,7 @@ AppPage {
 
                     RowLayout {
                         Layout.fillWidth: true
-                        spacing: 8
+                        spacing: 6
 
                         AppText {
                             text: I18n.t(modelCard.modelData.titleUk, modelCard.modelData.titleEn)
@@ -1369,6 +1374,8 @@ AppPage {
                             text: modelCard.tag + " · " + modelCard.modelData.sizeText
                             color: Theme.zinc400
                             font.pixelSize: Typography.xs
+                            elide: Text.ElideRight
+                            Layout.maximumWidth: 165
                         }
 
                         HelpTip {
@@ -1388,13 +1395,17 @@ AppPage {
 
                         Badge {
                             visible: modelCard.isActive && !modelCard.isDeletingThis
-                            tone: backendVM.modelState === "ready" ? "emerald" : "blue"
+                            tone: modelCard.isTrulyReady
+                                ? "emerald"
+                                : (backendVM.isOffline ? "amber" : "blue")
                             dot: true
-                            text: backendVM.modelState === "ready"
+                            text: modelCard.isTrulyReady
                                 ? I18n.t("Активна", "Active")
-                                : (backendVM.modelState === "loading"
-                                    ? I18n.t("Підготовка…", "Preparing…")
-                                    : I18n.t("Обрана", "Selected"))
+                                : (backendVM.isOffline
+                                    ? I18n.t("Підключення…", "Connecting…")
+                                    : ((backendVM.modelState === "loading" || backendVM.modelState === "checking")
+                                        ? I18n.t("Підготовка…", "Preparing…")
+                                        : I18n.t("Обрана", "Selected")))
                             fontSize: Typography.tiny
                         }
 
@@ -1408,7 +1419,7 @@ AppPage {
                                 : I18n.t("Завантажити", "Download")
                             fontSize: Typography.xs
                             implicitHeight: 30
-                            enabled: !backendVM.isDownloadingModel && !backendVM.isDeletingModel
+                            enabled: !backendVM.isDownloadingModel && !backendVM.isDeletingModel && !backendVM.isOffline
                             onClicked: {
                                 modelCard.confirmDelete = false
                                 if (modelCard.isInstalled)
@@ -1428,7 +1439,7 @@ AppPage {
                             implicitHeight: 30
                             leftPadding: 10
                             rightPadding: 10
-                            enabled: !backendVM.isDownloadingModel && !backendVM.isDeletingModel
+                            enabled: !backendVM.isDownloadingModel && !backendVM.isDeletingModel && !backendVM.isOffline
                             onClicked: modelCard.confirmDelete = !modelCard.confirmDelete
                         }
 

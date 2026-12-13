@@ -77,19 +77,28 @@ public class InterviewsController : ControllerBase
             });
         }
 
-        if (_localModelManager != null && !await _localModelManager.EnsureReadyForInterviewAsync())
+        var modelReadyTask = _localModelManager != null
+            ? _localModelManager.EnsureReadyForInterviewAsync()
+            : Task.FromResult(true);
+
+        // Kick off 3D avatar/TTS servers in background so they never block interview creation latency.
+        if (_avatarSpeech != null)
         {
-            return BadRequest(new
+            _ = Task.Run(async () =>
             {
-                error = $"Local AI model '{_localModelManager.ModelName}' is not downloaded. Please download it before starting an interview.",
-                code = "LOCAL_MODEL_REQUIRED",
-                model = _localModelManager.ModelName
+                try { await _avatarSpeech.Ensure3DServersRunningAsync(forceRestart: false); }
+                catch { /* best-effort background warmup */ }
             });
         }
 
-        if (_avatarSpeech != null)
+        if (!await modelReadyTask)
         {
-            await _avatarSpeech.Ensure3DServersRunningAsync(forceRestart: false);
+            return BadRequest(new
+            {
+                error = $"Local AI model '{_localModelManager!.ModelName}' is not downloaded. Please download it before starting an interview.",
+                code = "LOCAL_MODEL_REQUIRED",
+                model = _localModelManager.ModelName
+            });
         }
 
         var userId = User.GetUserId();

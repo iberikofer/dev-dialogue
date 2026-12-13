@@ -124,9 +124,31 @@ int main(int argc, char *argv[]) {
                        auth->applyOnlineMode(true);
                      }
                    });
-  QObject::connect(&app, &QCoreApplication::aboutToQuit,
-                   backendVM.get(),
-                   &viewmodels::BackendStatusViewModel::unloadLocalModelSync);
+  // Silent background cloud sync worker (Local-First: drains outbox to cloud API quietly)
+  auto drainCloudSync = [store = localStore.get(), client = apiClient.get()]() {
+    if (!store || !client) return;
+    const auto items = store->cloudSyncOutbox();
+    if (items.isEmpty()) return;
+    const auto& head = items.first();
+    const QString key = head.idempotencyKey;
+    client->sendCloudSilent(
+        head.endpoint,
+        head.verb.toUtf8(),
+        head.payloadJson.toUtf8(),
+        [store, key](bool ok, int) {
+          if (!store) return;
+          if (ok) store->removeCloudSyncItem(key);
+          else store->incrementCloudSyncRetry(key);
+        });
+  };
+  auto* cloudSyncTimer = new QTimer(&app);
+  cloudSyncTimer->setInterval(60000);
+  QObject::connect(cloudSyncTimer, &QTimer::timeout, &app, drainCloudSync);
+  QObject::connect(localStore.get(), &services::LocalStore::cloudSyncEnqueued,
+                   &app, [drainCloudSync]() { QTimer::singleShot(1500, drainCloudSync); });
+  cloudSyncTimer->start();
+
+  // Keep local Ollama model warm in VRAM across quick app restarts (30m keep_alive handles cleanup).
   auto validators = std::make_unique<viewmodels::FormValidator>();
   auto dashboardVM =
       std::make_unique<viewmodels::DashboardViewModel>(interviewService);

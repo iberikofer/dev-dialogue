@@ -125,25 +125,42 @@ public class StudyAiController : ControllerBase
             }
         };
 
-        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(120) };
-        using var resp = await http.PostAsJsonAsync($"{ollamaUrl}/api/chat", payload, cancellationToken);
-        resp.EnsureSuccessStatusCode();
-
-        var body = await resp.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: cancellationToken);
-        var rawText = string.Empty;
-        if (body.TryGetProperty("message", out var msgProp)
-            && msgProp.TryGetProperty("content", out var contentProp)
-            && contentProp.ValueKind == JsonValueKind.String)
+        try
         {
-            rawText = contentProp.GetString()?.Trim() ?? string.Empty;
-        }
-        else if (body.TryGetProperty("response", out var respProp)
-                 && respProp.ValueKind == JsonValueKind.String)
-        {
-            rawText = respProp.GetString()?.Trim() ?? string.Empty;
-        }
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(120) };
+            using var resp = await http.PostAsJsonAsync($"{ollamaUrl}/api/chat", payload, cancellationToken);
+            resp.EnsureSuccessStatusCode();
 
-        return ExtractJsonObject(rawText);
+            var body = await resp.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: cancellationToken);
+            var rawText = string.Empty;
+            if (body.TryGetProperty("message", out var msgProp)
+                && msgProp.TryGetProperty("content", out var contentProp)
+                && contentProp.ValueKind == JsonValueKind.String)
+            {
+                rawText = contentProp.GetString()?.Trim() ?? string.Empty;
+            }
+            else if (body.TryGetProperty("response", out var respProp)
+                     && respProp.ValueKind == JsonValueKind.String)
+            {
+                rawText = respProp.GetString()?.Trim() ?? string.Empty;
+            }
+
+            return ExtractJsonObject(rawText);
+        }
+        catch (HttpRequestException ex)
+        {
+            _logger.LogWarning(ex, "Local Ollama unreachable at {OllamaUrl}", ollamaUrl);
+            throw new InvalidOperationException(
+                "Локальна AI-модель зараз недоступна. Переконайтеся, що модель запущена у «Профіль → Модель».",
+                ex);
+        }
+        catch (TaskCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogWarning(ex, "Local Ollama request timed out at {OllamaUrl}", ollamaUrl);
+            throw new InvalidOperationException(
+                "Локальна AI-модель відповідає занадто довго. Спробуйте зменшити кількість елементів або повторіть запит.",
+                ex);
+        }
     }
 
     private static string GetStr(JsonElement el, string key, string fallback = "")
