@@ -279,6 +279,7 @@ private:
     int m_totalQuestions{5};
     int m_lastScore{-1};
     QVariantList m_lastCriteria;
+    QString m_voiceNotice;
 
     QString m_avatarEmotion{QStringLiteral("smile")};
     qreal m_avatarVolume{0.85};
