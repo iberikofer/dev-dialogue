@@ -396,7 +396,6 @@ void ChatViewModel::completeInterview() {
         return;
     }
 
-    const auto visual = m_visualAssessmentProbe ? m_visualAssessmentProbe() : std::nullopt;
     m_interviewService->completeInterview(
         interviewId,
         [self, token, finish](const std::variant<models::CompleteInterviewResponse, models::ApiError>& res) {

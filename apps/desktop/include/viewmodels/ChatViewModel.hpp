@@ -157,7 +157,7 @@ public:
     // Posts the candidate's answer and appends the interviewer's reply. Explicit
     // offline sessions use scripted demo replies; online sessions report errors
     // and preserve the draft for retry.
-    Q_INVOKABLE void sendAnswer(const QString& text);
+    Q_INVOKABLE void sendAnswer(const QString& text, bool voice = false);
     Q_INVOKABLE void retryLastMessage();
 
     // Executes one of the post-evaluation actions (explain_reference, explain_answer, next_question, finish).
