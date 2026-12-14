@@ -315,7 +315,8 @@ public class InterviewsController : ControllerBase
     public async Task<ActionResult<CompleteInterviewResponseDto>> CompleteInterview(
         Guid id,
         [FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)]
-        CompleteInterviewRequestDto? request = null)
+        CompleteInterviewRequestDto? request = null,
+        [FromServices] MockAiService? fallbackAi = null)
     {
         var userId = User.GetUserId();
 
@@ -324,7 +325,9 @@ public class InterviewsController : ControllerBase
 
         if (interview == null) return NotFound();
 
-        if (string.Equals(interview.Status, "active", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(interview.Status, "active", StringComparison.OrdinalIgnoreCase)
+            && _localModelManager.IsLocalModelRequired
+            && !OperatingSystem.IsLinux())
         {
             _ = _localModelManager.EnsureReadyForInterviewAsync();
             _ = _avatarSpeech.Ensure3DServersRunningAsync(forceRestart: false);
@@ -338,7 +341,35 @@ public class InterviewsController : ControllerBase
         var transcript = JsonSerializer.Deserialize<List<InterviewMessageDto>>(interview.Transcript)
                          ?? new List<InterviewMessageDto>();
 
-        var feedback = await _aiService.GenerateFeedbackAsync(interview, transcript);
+        // Persist current progress before calling external AI so transcript/count are safe.
+        var userTurns = transcript.Count(m => string.Equals(m.Role, "user", StringComparison.OrdinalIgnoreCase));
+        if (userTurns > interview.QuestionCount)
+        {
+            interview.QuestionCount = userTurns;
+            interview.UpdatedAt = DateTime.UtcNow;
+            await _context.SaveChangesAsync();
+        }
+
+        InterviewFeedbackDto feedback;
+        try
+        {
+            using var aiTimeoutCts = CancellationTokenSource.CreateLinkedTokenSource(HttpContext.RequestAborted);
+            aiTimeoutCts.CancelAfter(TimeSpan.FromSeconds(25));
+            feedback = await _aiService.GenerateFeedbackAsync(interview, transcript, aiTimeoutCts.Token);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !HttpContext.RequestAborted.IsCancellationRequested)
+        {
+            _logger.LogWarning(ex, "AI feedback generation failed or timed out for interview {InterviewId}; using deterministic fallback.", id);
+            feedback = fallbackAi != null
+                ? await fallbackAi.GenerateFeedbackAsync(interview, transcript, CancellationToken.None)
+                : new InterviewFeedbackDto(
+                    Summary: "Interview completed. Fallback evaluation applied after AI timeout.",
+                    Score: Math.Clamp(50 + userTurns * 8, 50, 85),
+                    Strengths: new List<string> { "Completed interview session" },
+                    Weaknesses: new List<string> { "Detailed AI feedback was unavailable at completion time" },
+                    Recommendations: new List<RecommendationDto>(),
+                    QuestionScores: new List<QuestionScoreDto>());
+        }
         var resolvedVisual = request?.VisualAssessment ?? _visualAggregator.GetAggregate(interview.Id.ToString());
         if (resolvedVisual is not null && resolvedVisual.SamplesAnalyzed > 0)
         {
