@@ -634,23 +634,7 @@ AppPage {
             }
         }
 
-        // 4. Disclaimer
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.topMargin: 4
-            spacing: 8
-
-            Icon { name: "info"; size: 14; color: Theme.textMuted }
-            AppText {
-                Layout.fillWidth: true
-                text: qsTr("Note: This evaluation is generated locally from your free-form description and is not a conclusive assessment of your abilities.")
-                color: Theme.textMuted
-                font.pixelSize: Typography.tiny
-                wrapMode: Text.WordWrap
-            }
-        }
-
-        // 5. Actions Footer
+        // 4. Actions Footer (removed non-production disclaimer)
         RowLayout {
             Layout.fillWidth: true
             Layout.topMargin: 12

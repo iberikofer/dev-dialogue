@@ -513,15 +513,11 @@ void AvatarWebViewHost::ensureInitialized() {
                                     return S_OK;
                                 }
                                 // Wait for model.html to finish loading Bust_animated.glb and post "avatar_ready".
-                                // Keep a safe fallback check in case the message arrived before or wasn't received.
+                                // Verify real model presence rather than blindly marking ready.
                                 QTimer::singleShot(4500, this, [this]() {
                                     if (!m_pageReady && m_impl && m_impl->webview) {
-                                        m_pageReady = true;
-                                        emit readyChanged();
-                                        flushPendingScripts();
-                                        updateHostBounds();
-                                        runScript(QStringLiteral("window.__viewer && window.__viewer.refit && window.__viewer.refit();"));
-                                        scheduleSnapshotCapture(900);
+                                        const std::wstring checkJs = L"if (window.__viewer && window.__viewer.model) { if (window.chrome && window.chrome.webview) window.chrome.webview.postMessage('avatar_ready'); } else { location.reload(); }";
+                                        m_impl->webview->ExecuteScript(checkJs.c_str(), nullptr);
                                     }
                                 });
                                 updateHostBounds();
@@ -590,17 +586,21 @@ void AvatarWebViewHost::updateHostBounds() {
         }
         SetWindowPos(m_impl->hostHwnd, HWND_TOP, pxX, pxY, pxW, pxH, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     }
-    if (needsResizeDispatch && m_pageReady) {
+    if (needsResizeDispatch && m_impl->webview) {
         auto dispatchResize = [this]() {
-            if (m_visible && m_pageReady) {
-                runScript(QStringLiteral(
-                    "window.dispatchEvent(new Event('resize'));"
-                    "if (window.__viewer && typeof window.__viewer.refit === 'function') { window.__viewer.refit(); }"
-                ));
+            if (m_visible && m_impl && m_impl->webview) {
+                const std::wstring recoveryJs =
+                    L"if (!window.__viewer || !window.__viewer.model) {"
+                    L"  if (!window.__ddReloading) { window.__ddReloading = true; location.reload(); }"
+                    L"} else {"
+                    L"  window.dispatchEvent(new Event('resize'));"
+                    L"  if (typeof window.__viewer.refit === 'function') { window.__viewer.refit(); }"
+                    L"}";
+                m_impl->webview->ExecuteScript(recoveryJs.c_str(), nullptr);
             }
         };
-        QTimer::singleShot(40, this, dispatchResize);
-        QTimer::singleShot(300, this, dispatchResize);
+        QTimer::singleShot(60, this, dispatchResize);
+        QTimer::singleShot(350, this, dispatchResize);
     }
 #endif
 }

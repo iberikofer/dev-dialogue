@@ -184,7 +184,7 @@ AppPage {
                     x: 24
                     height: parent.height
                     Repeater {
-                        model: [qsTr("Date"), qsTr("Track"), qsTr("Level"), qsTr("Status"), qsTr("Score"), ""]
+                        model: [I18n.t("Дата", "Date"), I18n.t("Напрямок", "Track"), I18n.t("Рівень", "Level"), I18n.t("Статус", "Status"), I18n.t("Бал", "Score"), ""]
                         AppText {
                             required property string modelData
                             required property int index
@@ -224,12 +224,18 @@ AppPage {
                     required property bool isCompleted
                     required property bool hasScore
                     required property int score
+                    required property string status
+                    // Finished before any answer: nothing to resume and no report.
+                    readonly property bool isAbandoned: status === "abandoned"
 
                     width: rows.width
                     height: page.rowHeight
-                    hoverEnabled: true
-                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                    hoverEnabled: !row.isAbandoned
+                    HoverHandler { cursorShape: row.isAbandoned ? Qt.ArrowCursor : Qt.PointingHandCursor }
                     onClicked: {
+                        if (row.isAbandoned) {
+                            return
+                        }
                         if (row.isCompleted) {
                             navVM.navigateToReport(row.interviewId)
                         } else {
@@ -285,8 +291,8 @@ AppPage {
                             height: row.height
                             Badge {
                                 anchors.verticalCenter: parent.verticalCenter
-                                tone: row.isCompleted ? "emerald" : "blue"
-                                text: row.isCompleted ? qsTr("Completed") : qsTr("In progress")
+                                tone: row.isCompleted ? "emerald" : (row.isAbandoned ? "neutral" : "blue")
+                                text: row.isCompleted ? I18n.t("Завершено", "Completed") : (row.isAbandoned ? I18n.t("Перервано", "Ended early") : I18n.t("Триває", "In progress"))
                             }
                         }
                         MonoText {
@@ -302,13 +308,14 @@ AppPage {
                             width: page.columnWidth(5, table.width)
                             height: row.height
                             Row {
+                                visible: !row.isAbandoned
                                 anchors.right: parent.right
                                 anchors.verticalCenter: parent.verticalCenter
                                 spacing: 6
                                 opacity: row.hovered ? 1 : 0.7
                                 AppText {
                                     anchors.verticalCenter: parent.verticalCenter
-                                    text: row.isCompleted ? qsTr("Open report") : qsTr("Resume")
+                                    text: row.isCompleted ? I18n.t("Відкрити звіт", "Open report") : I18n.t("Продовжити", "Resume")
                                     color: Theme.blue400
                                     font.pixelSize: Typography.xs
                                     font.weight: Typography.semibold

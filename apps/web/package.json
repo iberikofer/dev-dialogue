@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "node -e \"const fs=require('fs'); if(fs.existsSync('.next/BUILD_ID')) fs.rmSync('.next', {recursive:true,force:true});\" && next dev -p 3000",
+    "dev:turbo": "node -e \"const fs=require('fs'); if(fs.existsSync('.next/BUILD_ID')) fs.rmSync('.next', {recursive:true,force:true});\" && next dev --turbo -p 3000",
     "clean": "node -e \"const fs=require('fs'); if(fs.existsSync('.next')) fs.rmSync('.next', {recursive:true,force:true});\"",
     "build": "next build",
     "start": "next start",

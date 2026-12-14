@@ -45,9 +45,9 @@ void InterviewService::sendMessage(
     const QString& content,
     network::ApiCallback<models::SendMessageResponse> callback,
     const QString& action,
-    const std::optional<models::VisualContext>& visualContext
+    bool voice
 ) {
-    models::SendMessageRequest req{content.toStdString(), std::nullopt, visualContext};
+    models::SendMessageRequest req{content.toStdString(), std::nullopt, voice};
     if (!action.isEmpty()) {
         req.action = action.toStdString();
     }
@@ -57,13 +57,9 @@ void InterviewService::sendMessage(
 
 void InterviewService::completeInterview(
     const QString& id,
-    network::ApiCallback<models::CompleteInterviewResponse> callback,
-    const std::optional<models::VisualAssessment>& visualAssessment
+    network::ApiCallback<models::CompleteInterviewResponse> callback
 ) {
     nlohmann::json body = nlohmann::json::object();
-    if (visualAssessment.has_value()) {
-        body["visual_assessment"] = *visualAssessment;
-    }
     m_apiClient->post<nlohmann::json, models::CompleteInterviewResponse>(
         endpoints::api::interviewComplete(id), body, callback);
 }

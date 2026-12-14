@@ -117,7 +117,8 @@ BackendStatusViewModel::BackendStatusViewModel(std::shared_ptr<network::ApiClien
 }
 
 BackendStatusViewModel::~BackendStatusViewModel() {
-    unloadLocalModelSync();
+    // Keep local Ollama model warm in VRAM (30m keep_alive handles automatic eviction)
+    // so reopening DevDialogue.exe is instant.
     if (m_localBackendProcess) {
         if (m_localBackendProcess->state() != QProcess::NotRunning) {
             m_localBackendProcess->terminate();
@@ -143,6 +144,9 @@ QString BackendStatusViewModel::modelState() const {
     }
     if (!m_localModelReady) {
         return !m_localModelError.isEmpty() ? QStringLiteral("error") : QStringLiteral("missing");
+    }
+    if (isOffline()) {
+        return QStringLiteral("loading");
     }
     if (m_modelLoadedInContext) {
         return QStringLiteral("ready");
@@ -415,7 +419,7 @@ void BackendStatusViewModel::preloadLocalModel() {
         {"prompt", ""},
         {"keep_alive", "30m"},
         {"stream", false},
-        {"options", {{"num_ctx", 8192}}}
+        {"options", {{"num_ctx", 4096}}}
     };
     QNetworkReply* reply = nam->post(req, QByteArray::fromStdString(payload.dump()));
     QPointer<BackendStatusViewModel> self(this);
@@ -624,6 +628,14 @@ void BackendStatusViewModel::ensureLocalBackendRunning() {
         m_localBackendProcess = nullptr;
         proc->deleteLater();
     }
+
+    // Parallel T=0 boot: start Ollama and begin direct VRAM preload concurrently with .NET API boot.
+    startOllamaProcessIfInstalled();
+    QTimer::singleShot(150, this, [this]() {
+        if (m_localModelRequired && !m_modelLoadedInContext && !m_isLoadingModel && !m_isDownloadingModel) {
+            preloadLocalModel();
+        }
+    });
 }
 
 bool BackendStatusViewModel::isOffline() const {
@@ -654,6 +666,9 @@ void BackendStatusViewModel::startOllamaProcessIfInstalled() {
     auto* proc = new QProcess(this);
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     env.insert(QStringLiteral("OLLAMA_ORIGINS"), QStringLiteral("*"));
+    env.insert(QStringLiteral("OLLAMA_FLASH_ATTENTION"), QStringLiteral("1"));
+    env.insert(QStringLiteral("OLLAMA_KV_CACHE_TYPE"), QStringLiteral("q8_0"));
+    env.insert(QStringLiteral("OLLAMA_KEEP_ALIVE"), QStringLiteral("30m"));
     proc->setProcessEnvironment(env);
 #ifdef Q_OS_WIN
     proc->setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments* args) {
@@ -1316,6 +1331,69 @@ void BackendStatusViewModel::selectLocalModel(const QString& modelName) {
     }
 }
 
+void BackendStatusViewModel::deleteLocalModel(const QString& modelName) {
+    const QString trimmed = modelName.trimmed();
+    if (trimmed.isEmpty() || m_isDownloadingModel || m_isDeletingModel) {
+        return;
+    }
+
+    m_isDeletingModel = true;
+    m_deletingModel = trimmed;
+    m_localModelError.clear();
+    emit localModelChanged();
+
+    if (m_apiClient && m_apiClient->isOnline()) {
+        QPointer<BackendStatusViewModel> self(this);
+        nlohmann::json body = {{"model", trimmed.toStdString()}};
+        m_apiClient->post<nlohmann::json, nlohmann::json>(
+            network::endpoints::api::HealthLocalModelDelete,
+            body,
+            [self](const std::variant<nlohmann::json, models::ApiError>& res) {
+                if (!self) {
+                    return;
+                }
+                self->m_isDeletingModel = false;
+                self->m_deletingModel.clear();
+                if (const auto* json = std::get_if<nlohmann::json>(&res)) {
+                    self->applyStatusJson(*json);
+                } else if (const auto* err = std::get_if<models::ApiError>(&res)) {
+                    self->m_localModelError = QString::fromStdString(err->message);
+                    self->emit localModelChanged();
+                }
+                self->detectHardwareAndRecommend();
+            });
+        return;
+    }
+
+    // Offline fallback: run `ollama rm <model>` directly
+    QPointer<BackendStatusViewModel> self(this);
+    auto* proc = new QProcess(this);
+    connect(proc, &QProcess::finished, this, [self, proc, trimmed](int exitCode, QProcess::ExitStatus) {
+        proc->deleteLater();
+        if (!self) {
+            return;
+        }
+        self->m_isDeletingModel = false;
+        self->m_deletingModel.clear();
+        if (exitCode == 0) {
+            self->m_installedModels.removeAll(trimmed);
+            if (self->m_localModelName.compare(trimmed, Qt::CaseInsensitive) == 0) {
+                self->m_localModelReady = false;
+                self->m_modelLoadedInContext = false;
+                if (!self->m_installedModels.isEmpty()) {
+                    self->m_localModelName = self->m_installedModels.first();
+                    self->m_localModelReady = true;
+                }
+            }
+        } else {
+            self->m_localModelError = tr("Не вдалося видалити модель %1.").arg(trimmed);
+        }
+        self->emit localModelChanged();
+        self->detectHardwareAndRecommend();
+    });
+    proc->start(QStringLiteral("ollama"), {QStringLiteral("rm"), trimmed});
+}
+
 QString BackendStatusViewModel::recommendModelForSpecs(int ramGb, int vramGb) {
     if ((ramGb >= 16 && vramGb >= 8) || ramGb >= 24) {
         return QStringLiteral("gemma4:e4b");
@@ -1582,7 +1660,7 @@ void BackendStatusViewModel::analyzeUserProfile(const QString& paragraph, const 
             {"think", false},
             {"stream", false},
             {"keep_alive", "30m"},
-            {"options", {{"temperature", 0.2}, {"num_predict", 420}}}
+            {"options", {{"temperature", 0.2}, {"num_predict", 420}, {"num_ctx", 4096}}}
         };
 
         auto* nam = new QNetworkAccessManager(self.data());

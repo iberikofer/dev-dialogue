@@ -18,6 +18,8 @@ class MicrophoneService : public QObject {
     Q_PROPERTY(bool testingMic READ isTestingMic NOTIFY testingMicChanged)
     Q_PROPERTY(qreal inputLevel READ inputLevel NOTIFY inputLevelChanged)
     Q_PROPERTY(QString statusText READ statusText NOTIFY statusChanged)
+    // Stable key of the status (muted, no_speech…), so the UI can show it in its own language.
+    Q_PROPERTY(QString statusCode READ statusCode NOTIFY statusChanged)
     Q_PROPERTY(QVariantList availableMicrophones READ availableMicrophones NOTIFY devicesChanged)
     Q_PROPERTY(int selectedMicrophoneIndex READ selectedMicrophoneIndex NOTIFY selectedMicrophoneChanged)
     Q_PROPERTY(QString selectedMicrophoneName READ selectedMicrophoneName NOTIFY selectedMicrophoneChanged)
@@ -36,6 +38,7 @@ public:
     bool isTestingMic() const { return m_testingMic.load(); }
     qreal inputLevel() const { return m_inputLevel; }
     QString statusText() const { return m_statusText; }
+    QString statusCode() const { return m_statusCode; }
     QVariantList availableMicrophones() const { return m_availableMicrophones; }
     int selectedMicrophoneIndex() const { return m_selectedMicrophoneIndex.load(); }
     QString selectedMicrophoneName() const;
@@ -75,7 +78,7 @@ signals:
 
 private:
     void setTranscribing(bool busy);
-    void setStatus(const QString& status);
+    void setStatus(const QString& code, const QString& status);
     void updateInputLevel(qreal level);
     void updateOsPermissionState();
     bool openWaveDevice();
@@ -95,6 +98,7 @@ private:
     bool m_muted{false};
     QString m_apiBaseUrl{QStringLiteral("http://localhost:5238")};
     QString m_statusText;
+    QString m_statusCode;
     QNetworkAccessManager m_nam;
     std::atomic<bool> m_recording{false};
     std::atomic<bool> m_testingMic{false};

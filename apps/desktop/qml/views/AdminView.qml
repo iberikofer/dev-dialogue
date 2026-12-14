@@ -47,7 +47,7 @@ AppPage {
     title: qsTr("Question bank")
     subtitle: adminVM.totalCount === 1 ? qsTr("1 question the interviewer draws from")
                                        : qsTr("%1 questions the interviewer draws from").arg(adminVM.totalCount)
-    badgeText: adminVM.isDemoData ? qsTr("Demo data") : ""
+    badgeText: adminVM.isDemoData ? I18n.t("Локальні дані", "Local data") : ""
 
     actions: [
         TactileButton {

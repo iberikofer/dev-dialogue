@@ -18,6 +18,18 @@ struct FlashcardItem {
     QString resourceTitleEn;
     QString resourceTitleUk;
     QString resourceUrl;
+    QString caseQuestionEn;
+    QString caseQuestionUk;
+    QString kind{QStringLiteral("classic")};
+    bool isCustom{false};
+};
+
+struct CustomFlashcardFolder {
+    QString id;
+    QString name;
+    QString color{QStringLiteral("#3b82f6")};
+    QString description;
+    QString createdAtIso;
 };
 
 struct TrainingTopicOption {

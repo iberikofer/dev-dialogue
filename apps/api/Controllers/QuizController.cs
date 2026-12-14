@@ -138,7 +138,7 @@ public class QuizController : ControllerBase
                 temperature = 0.2,
                 repeat_penalty = 1.15,
                 num_predict = 220,
-                num_ctx = 8192
+                num_ctx = 4096
             }
         };
 

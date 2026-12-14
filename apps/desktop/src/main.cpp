@@ -25,7 +25,6 @@
 #include "services/MicrophoneService.hpp"
 #include "services/QtKeychainSecureStorage.hpp"
 #include "services/StudyPlanService.hpp"
-#include "services/WebcamService.hpp"
 #include "viewmodels/AchievementsViewModel.hpp"
 #include "viewmodels/AdminViewModel.hpp"
 #include "viewmodels/AnalyticsViewModel.hpp"
@@ -89,8 +88,6 @@ int main(int argc, char *argv[]) {
   auto adminService = std::make_shared<services::AdminService>(apiClient);
   auto avatarHost = std::make_unique<services::AvatarWebViewHost>();
   avatarHost->setBaseUrl(QString::fromStdString(appConfig->apiBaseUrl()));
-  auto webcamService = std::make_unique<services::WebcamService>();
-  webcamService->setApiBaseUrl(QString::fromStdString(appConfig->apiBaseUrl()));
   auto micService = std::make_unique<services::MicrophoneService>();
   micService->setApiBaseUrl(QString::fromStdString(appConfig->apiBaseUrl()));
 
@@ -127,9 +124,31 @@ int main(int argc, char *argv[]) {
                        auth->applyOnlineMode(true);
                      }
                    });
-  QObject::connect(&app, &QCoreApplication::aboutToQuit,
-                   backendVM.get(),
-                   &viewmodels::BackendStatusViewModel::unloadLocalModelSync);
+  // Silent background cloud sync worker (Local-First: drains outbox to cloud API quietly)
+  auto drainCloudSync = [store = localStore.get(), client = apiClient.get()]() {
+    if (!store || !client) return;
+    const auto items = store->cloudSyncOutbox();
+    if (items.isEmpty()) return;
+    const auto& head = items.first();
+    const QString key = head.idempotencyKey;
+    client->sendCloudSilent(
+        head.endpoint,
+        head.verb.toUtf8(),
+        head.payloadJson.toUtf8(),
+        [store, key](bool ok, int) {
+          if (!store) return;
+          if (ok) store->removeCloudSyncItem(key);
+          else store->incrementCloudSyncRetry(key);
+        });
+  };
+  auto* cloudSyncTimer = new QTimer(&app);
+  cloudSyncTimer->setInterval(60000);
+  QObject::connect(cloudSyncTimer, &QTimer::timeout, &app, drainCloudSync);
+  QObject::connect(localStore.get(), &services::LocalStore::cloudSyncEnqueued,
+                   &app, [drainCloudSync]() { QTimer::singleShot(1500, drainCloudSync); });
+  cloudSyncTimer->start();
+
+  // Keep local Ollama model warm in VRAM across quick app restarts (30m keep_alive handles cleanup).
   auto validators = std::make_unique<viewmodels::FormValidator>();
   auto dashboardVM =
       std::make_unique<viewmodels::DashboardViewModel>(interviewService);
@@ -145,6 +164,8 @@ int main(int argc, char *argv[]) {
       std::make_shared<services::DemoPreparationService>();
   auto preparationVM = std::make_unique<viewmodels::PreparationViewModel>(
       preparationService, navVM.get());
+  preparationVM->setApiClient(apiClient);
+  preparationVM->setLocalStore(localStore);
 
   auto trainingService =
       std::make_shared<services::LocalQuestionTrainingService>();
@@ -162,8 +183,13 @@ int main(int argc, char *argv[]) {
 
   auto trainingVM = std::make_unique<viewmodels::TrainingViewModel>(
       trainingService, localStore, achievementService);
+  trainingVM->setApiClient(apiClient);
+  trainingVM->setDirection(QStringLiteral("all"));
+  trainingVM->setSessionLimit(10);
   auto studyPlanVM = std::make_unique<viewmodels::StudyPlanViewModel>(
       studyPlanService, achievementService);
+  studyPlanVM->setLocalStore(localStore);
+  studyPlanVM->setApiClient(apiClient);
   auto dailyVM = std::make_unique<viewmodels::DailyQuestionViewModel>(
       trainingService, localStore, achievementService, apiClient);
   auto achievementsVM = std::make_unique<viewmodels::AchievementsViewModel>(
@@ -232,16 +258,6 @@ int main(int argc, char *argv[]) {
   QObject::connect(setupVM.get(),
                    &viewmodels::SetupViewModel::interviewStarted,
                    chatVM.get(), &viewmodels::ChatViewModel::beginSession);
-  QObject::connect(setupVM.get(),
-                   &viewmodels::SetupViewModel::interviewStarted,
-                   webcamService.get(),
-                   [cam = webcamService.get()](const QString& interviewId, const QString&,
-                                               const QString&, const QString& language,
-                                               const QString&, bool) {
-                     if (cam) {
-                       cam->setSessionContext(interviewId, language);
-                     }
-                   });
 
   // Refresh dashboard, analytics, and interview achievements when an interview finishes.
   QObject::connect(chatVM.get(),
@@ -304,9 +320,6 @@ int main(int argc, char *argv[]) {
   QQmlApplicationEngine engine;
   engine.addImportPath(app.applicationDirPath() + QStringLiteral("/qml"));
   engine.addImportPath(app.applicationDirPath());
-  engine.addImageProvider(
-      QStringLiteral("webcam"),
-      new services::WebcamImageProvider(webcamService->frameBuffer()));
   QQmlContext *rootContext = engine.rootContext();
 
   rootContext->setContextProperty("navVM", navVM.get());
@@ -330,7 +343,6 @@ int main(int argc, char *argv[]) {
   rootContext->setContextProperty("leaderboardVM", leaderboardVM.get());
   rootContext->setContextProperty("apiClient", apiClient.get());
   rootContext->setContextProperty("avatarHost", avatarHost.get());
-  rootContext->setContextProperty("webcamService", webcamService.get());
   rootContext->setContextProperty("micService", micService.get());
 
   const QUrl url(QStringLiteral("qrc:/DevDialogue/App/qml/Main.qml"));
