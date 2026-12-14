@@ -190,7 +190,8 @@ public slots:
     // Starts a freshly created interview (wired to SetupViewModel::interviewStarted).
     // `totalQuestions` > 0 means the server runs the flow and the first message is the intro.
     void beginSession(const QString& interviewId, const QString& direction, const QString& level,
-                      const QString& language, const QString& firstQuestion, bool offline);
+                      const QString& language, const QString& firstQuestion, bool offline,
+                      int totalQuestions = 0);
     // Retries pending unsynced completion once backend connectivity recovers.
     void onBackendOnlineRecovered();
 
