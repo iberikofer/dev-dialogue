@@ -357,8 +357,6 @@ public class InterviewsController : ControllerBase
     [HttpPost("{id:guid}/complete")]
     public async Task<ActionResult<CompleteInterviewResponseDto>> CompleteInterview(
         Guid id,
-        [FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)]
-        CompleteInterviewRequestDto? request = null,
         [FromServices] MockAiService? fallbackAi = null)
     {
         var userId = User.GetUserId();
@@ -412,11 +410,6 @@ public class InterviewsController : ControllerBase
                     Weaknesses: new List<string> { "Detailed AI feedback was unavailable at completion time" },
                     Recommendations: new List<RecommendationDto>(),
                     QuestionScores: new List<QuestionScoreDto>());
-        }
-        var resolvedVisual = request?.VisualAssessment ?? _visualAggregator.GetAggregate(interview.Id.ToString());
-        if (resolvedVisual is not null && resolvedVisual.SamplesAnalyzed > 0)
-        {
-            feedback = EnrichFeedbackWithVisual(feedback, resolvedVisual, interview.Language);
         }
 
         // A session with no answered technical question has nothing to score:
