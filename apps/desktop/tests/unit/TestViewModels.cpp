@@ -462,20 +462,84 @@ TEST_F(ViewModelTest, ChatKeepsTheLastScriptedReplyOnceTheScriptIsExhausted) {
     EXPECT_EQ(cell(chat.messagesModel(), lastRow, MessageListModel::ContentRole), replies.last());
 }
 
-TEST_F(ViewModelTest, ChatFallsBackToAScriptedReplyWhenSendingFails) {
-    serve([](const Request&) { return jsonResponse(500, {{"message", "model unavailable"}}); });
+TEST_F(ViewModelTest, ChatPreservesDraftAndAllowsRetryWhenSendingFails) {
+    bool shouldFail = true;
+    serve([&](const Request&) {
+        if (shouldFail) {
+            return jsonResponse(503, {{"message", "Service waking up"}});
+        }
+        models::SendMessageResponse ok;
+        ok.message = "Real backend reply";
+        ok.questionCount = 1;
+        return jsonResponse(200, ok);
+    });
 
     NavigationViewModel navigation;
     ChatViewModel chat(interviewService, &navigation);
-    chat.setFallbackReplyDelay(5);
     chat.beginSession("interview-42", "frontend", "junior", "en", "First question", false);
+
+    QString restoredDraft;
+    QObject::connect(&chat, &ChatViewModel::restoreDraftRequested, &chat,
+                     [&](const QString& draft) { restoredDraft = draft; });
 
     chat.sendAnswer("My answer");
     ASSERT_TRUE(waitUntil([&]() { return !chat.isBusy(); }));
 
+    EXPECT_FALSE(chat.isLocalSession());
+    EXPECT_EQ(chat.messagesModel()->rowCount(), 1);
+    EXPECT_EQ(chat.candidateAnswersCount(), 0);
+    EXPECT_TRUE(chat.hasPendingRetryMessage());
+    EXPECT_EQ(chat.lastUnsentAnswer().toStdString(), "My answer");
+    EXPECT_EQ(restoredDraft.toStdString(), "My answer");
+    EXPECT_FALSE(chat.errorMessage().isEmpty());
+
+    shouldFail = false;
+    chat.retryLastMessage();
+    ASSERT_TRUE(waitUntil([&]() { return !chat.isBusy(); }));
+
+    EXPECT_FALSE(chat.hasPendingRetryMessage());
+    EXPECT_TRUE(chat.errorMessage().isEmpty());
     ASSERT_EQ(chat.messagesModel()->rowCount(), 3);
-    EXPECT_EQ(cell(chat.messagesModel(), 2, MessageListModel::ContentRole), demo::chatReplies("frontend", "en").at(0));
-    EXPECT_EQ(requests.size(), 1);
+    EXPECT_EQ(cell(chat.messagesModel(), 2, MessageListModel::ContentRole).toStdString(), "Real backend reply");
+}
+
+TEST_F(ViewModelTest, ChatCompletionFailureMarksUnsyncedAndRetriesOnRecovery) {
+    bool shouldFail = true;
+    serve([&](const Request&) {
+        if (shouldFail) {
+            return jsonResponse(503, {{"message", "Render waking up"}});
+        }
+        models::CompleteInterviewResponse done;
+        done.score = 88;
+        return jsonResponse(200, done);
+    });
+
+    NavigationViewModel navigation;
+    ChatViewModel chat(interviewService, &navigation);
+    chat.beginSession("interview-42", "backend", "middle", "uk", "First question", false);
+
+    QString completedId;
+    QObject::connect(&chat, &ChatViewModel::interviewCompleted, &chat, [&](const QString& id) { completedId = id; });
+
+    chat.completeInterview();
+    ASSERT_TRUE(waitUntil([&]() { return !chat.isCompleting(); }));
+
+    EXPECT_TRUE(completedId.isEmpty());
+    EXPECT_TRUE(chat.hasActiveSession());
+    EXPECT_TRUE(chat.hasUnsyncedCompletion());
+    EXPECT_FALSE(chat.isLocalSession());
+    EXPECT_FALSE(chat.errorMessage().isEmpty());
+    EXPECT_NE(navigation.currentViewIndex(), NavigationViewModel::Report);
+
+    shouldFail = false;
+    chat.onBackendOnlineRecovered();
+    ASSERT_TRUE(waitUntil([&]() { return !completedId.isEmpty(); }));
+
+    EXPECT_FALSE(chat.hasUnsyncedCompletion());
+    EXPECT_FALSE(chat.hasActiveSession());
+    EXPECT_EQ(completedId.toStdString(), "interview-42");
+    EXPECT_EQ(navigation.currentViewIndex(), NavigationViewModel::Report);
+    EXPECT_EQ(requests.size(), 2);
 }
 
 TEST_F(ViewModelTest, ChatCompletionOpensTheReport) {
@@ -623,6 +687,7 @@ TEST_F(ViewModelTest, ReportShowsTheFeedbackOfTheInterview) {
 
     EXPECT_TRUE(report.hasReport());
     EXPECT_FALSE(report.isDemoData());
+    EXPECT_FALSE(report.isUnsyncedDraft());
     EXPECT_EQ(report.score(), 73);
     EXPECT_EQ(report.summary().toStdString(), "Solid answers.");
     EXPECT_EQ(report.strengths(), QStringList({"Clear structure", "Good examples"}));
@@ -649,6 +714,7 @@ TEST_F(ViewModelTest, ReportOfALocalDemoSessionNeedsNoBackend) {
     EXPECT_FALSE(report.loading());
     EXPECT_TRUE(report.hasReport());
     EXPECT_TRUE(report.isDemoData());
+    EXPECT_FALSE(report.isUnsyncedDraft());
     EXPECT_EQ(report.score(), demo::report("session-k3x9p0a", "en").score);
     QCoreApplication::processEvents();
     EXPECT_TRUE(requests.isEmpty());
@@ -669,6 +735,7 @@ TEST_F(ViewModelTest, ReportScoresTheTranscriptWhenTheInterviewHasNoFeedbackYet)
     ASSERT_TRUE(waitUntil([&]() { return !report.loading(); }));
 
     EXPECT_TRUE(report.isDemoData());
+    EXPECT_TRUE(report.isUnsyncedDraft());
     EXPECT_EQ(report.direction().toStdString(), "backend");
     ASSERT_EQ(report.questionScores().size(), 1);
     EXPECT_EQ(report.questionScores().first().toMap().value("question").toString().toStdString(),
@@ -780,6 +847,7 @@ TEST_F(ViewModelTest, ReportOfAnOfflineInterviewIsBuiltFromItsTranscript) {
 
     EXPECT_FALSE(report.loading());
     EXPECT_TRUE(report.isDemoData());
+    EXPECT_FALSE(report.isUnsyncedDraft());
     EXPECT_EQ(report.direction().toStdString(), "pm");
     EXPECT_EQ(report.level().toStdString(), "junior");
     ASSERT_EQ(report.questionScores().size(), 1);
@@ -1338,12 +1406,11 @@ TEST_F(ViewModelTest, ChatSessionIsActiveUntilItIsFinished) {
     EXPECT_FALSE(chat.isLocalSession());
 }
 
-TEST_F(ViewModelTest, ChatBecomesLocalWhenTheNetworkDropsMidSession) {
+TEST_F(ViewModelTest, ChatStaysOnlineAndPreservesDraftWhenTheNetworkDropsMidSession) {
     takeBackendDown();
 
     NavigationViewModel navigation;
     ChatViewModel chat(interviewService, &navigation);
-    chat.setFallbackReplyDelay(5);
     chat.beginSession("interview-42", "frontend", "junior", "en", "First question", false);
     int sessionChanges = 0;
     QObject::connect(&chat, &ChatViewModel::sessionChanged, &chat, [&]() { ++sessionChanges; });
@@ -1351,9 +1418,12 @@ TEST_F(ViewModelTest, ChatBecomesLocalWhenTheNetworkDropsMidSession) {
     chat.sendAnswer("My answer");
     ASSERT_TRUE(waitUntil([&]() { return !chat.isBusy(); }, 20000));
 
-    EXPECT_TRUE(chat.isLocalSession());
-    EXPECT_EQ(sessionChanges, 1);
-    EXPECT_EQ(chat.messagesModel()->rowCount(), 3);
+    EXPECT_FALSE(chat.isLocalSession());
+    EXPECT_EQ(sessionChanges, 0);
+    EXPECT_EQ(chat.messagesModel()->rowCount(), 1);
+    EXPECT_TRUE(chat.hasPendingRetryMessage());
+    EXPECT_EQ(chat.lastUnsentAnswer().toStdString(), "My answer");
+    EXPECT_FALSE(chat.errorMessage().isEmpty());
 }
 
 TEST_F(ViewModelTest, ChatAvatarControlsEmitSignalsAndSyncState) {

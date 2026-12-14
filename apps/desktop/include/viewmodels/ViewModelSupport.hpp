@@ -58,6 +58,12 @@ inline std::string nowIso() {
     return QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs).toStdString();
 }
 
+// Local demo sessions and sample interviews never reached the server.
+inline bool isOfflineSessionId(const QString& interviewId) {
+    return interviewId.isEmpty() || interviewId.startsWith(QLatin1String("session-")) ||
+           interviewId.startsWith(QLatin1String("mock-"));
+}
+
 // Lets a view model skip a request it already knows will fail. The probe is
 // optional; without one every request is attempted.
 class BackendAware {

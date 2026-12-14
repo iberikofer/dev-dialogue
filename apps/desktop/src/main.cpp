@@ -204,6 +204,14 @@ int main(int argc, char *argv[]) {
   chatVM->setVisualContextProbe([cam = webcamService.get()]() {
     return cam ? cam->buildLiveVisualContext() : std::nullopt;
   });
+  QObject::connect(backendVM.get(),
+                   &viewmodels::BackendStatusViewModel::statusChanged,
+                   chatVM.get(),
+                   [b = backendVM.get(), c = chatVM.get()]() {
+                     if (b && c && !b->isOffline()) {
+                       c->onBackendOnlineRecovered();
+                     }
+                   });
   QObject::connect(settingsVM.get(), &viewmodels::SettingsViewModel::inputSettingsChanged,
                    webcamService.get(), [s = settingsVM.get(), cam = webcamService.get()]() {
                      if (s && cam) {

@@ -69,9 +69,16 @@ void ChatViewModel::openSession(const QString& interviewId) {
     resetSession(interviewId, DefaultDirection, DefaultLevel, DefaultLanguage, false);
 
     if (!m_interviewService || !backendLikelyOnline()) {
-        m_offline = true;
-        emit sessionChanged();
-        appendWelcome();
+        if (support::isOfflineSessionId(interviewId)) {
+            m_offline = true;
+            emit sessionChanged();
+            appendWelcome();
+        } else {
+            const bool uk = m_language == QLatin1String("uk");
+            setErrorMessage(uk
+                ? QString::fromUtf8("Сервер тимчасово недоступний. Перевірте з'єднання і спробуйте ще раз.")
+                : QStringLiteral("Server temporarily unavailable. Check your connection and try again."));
+        }
         return;
     }
 
@@ -107,9 +114,18 @@ void ChatViewModel::openSession(const QString& interviewId) {
                 }
                 return;
             }
-            self->m_offline = true;
-            emit self->sessionChanged();
-            self->appendWelcome();
+            if (support::isOfflineSessionId(self->m_interviewId)) {
+                self->m_offline = true;
+                emit self->sessionChanged();
+                self->appendWelcome();
+            } else {
+                const auto& err = std::get<models::ApiError>(result);
+                const bool uk = self->m_language == QLatin1String("uk");
+                self->setErrorMessage(!err.message.empty()
+                    ? QString::fromStdString(err.message)
+                    : (uk ? QString::fromUtf8("Не вдалося завантажити співбесіду із сервера.")
+                          : QStringLiteral("Failed to load interview from server.")));
+            }
         });
 }
 
@@ -119,14 +135,35 @@ void ChatViewModel::sendAnswer(const QString& text) {
         return;
     }
 
+    const bool explicitOffline = m_offline || support::isOfflineSessionId(m_interviewId);
     const int answersBefore = m_answeredCount;
     ++m_answeredCount;
     appendMessage(RoleUser, answer);
     setErrorMessage(QString());
+    if (!m_lastUnsentAnswer.isEmpty()) {
+        m_lastUnsentAnswer.clear();
+        emit unsyncedStateChanged();
+    }
     setBusy(true);
 
-    if (m_offline || !m_interviewService) {
+    if (explicitOffline) {
         scheduleFallbackReply(answersBefore);
+        return;
+    }
+
+    if (!m_interviewService) {
+        if (m_answeredCount > 0) {
+            --m_answeredCount;
+        }
+        m_messages.removeLast();
+        emit messagesChanged();
+        m_lastUnsentAnswer = answer;
+        emit restoreDraftRequested(answer);
+        emit unsyncedStateChanged();
+        setErrorMessage(m_language == QLatin1String("uk")
+            ? QString::fromUtf8("Сервіс співбесід недоступний. Спробуйте надіслати відповідь ще раз.")
+            : QStringLiteral("Interview service is unavailable. Please retry sending your answer."));
+        setBusy(false);
         return;
     }
 
@@ -135,7 +172,7 @@ void ChatViewModel::sendAnswer(const QString& text) {
     const auto liveVisualContext = m_visualContextProbe ? m_visualContextProbe() : std::nullopt;
     m_interviewService->sendMessage(
         m_interviewId, answer,
-        [self, token, answersBefore](const std::variant<models::SendMessageResponse, models::ApiError>& result) {
+        [self, token, answersBefore, answer](const std::variant<models::SendMessageResponse, models::ApiError>& result) {
             if (!self || token != self->m_sessionToken) {
                 return;
             }
@@ -160,16 +197,45 @@ void ChatViewModel::sendAnswer(const QString& text) {
                 self->setBusy(false);
                 return;
             }
-            // Keep the conversation going without the backend; once the
-            // network is down the rest of the session stays local.
-            if (std::get<models::ApiError>(result).isNetworkDown && !self->m_offline) {
-                self->m_offline = true;
-                emit self->sessionChanged();
+
+            // Online session error: NEVER fall back to m_offline = true or fake demo replies.
+            // Roll back the optimistic user message and preserve the draft for retry.
+            if (self->m_answeredCount > 0) {
+                --self->m_answeredCount;
             }
-            self->scheduleFallbackReply(answersBefore);
+            self->m_messages.removeLast();
+            emit self->messagesChanged();
+
+            self->m_lastUnsentAnswer = answer;
+            emit self->restoreDraftRequested(answer);
+            emit self->unsyncedStateChanged();
+
+            const auto& err = std::get<models::ApiError>(result);
+            const bool uk = self->m_language == QLatin1String("uk");
+            const bool transient = err.isNetworkDown || err.statusCode == 503 || err.statusCode == 502 || err.statusCode == 504;
+            if (transient) {
+                self->setErrorMessage(uk
+                    ? QString::fromUtf8("Сервер тимчасово недоступний або прокидається. Текст збережено — натисніть «Повторити».")
+                    : QStringLiteral("Server temporarily unavailable or waking up. Your answer was preserved — click Retry."));
+            } else if (!err.message.empty()) {
+                self->setErrorMessage(QString::fromStdString(err.message));
+            } else {
+                self->setErrorMessage(uk
+                    ? QString::fromUtf8("Не вдалося надіслати відповідь. Натисніть «Повторити».")
+                    : QStringLiteral("Failed to send answer. Click Retry."));
+            }
+            self->setBusy(false);
         },
         QString(),
         liveVisualContext);
+}
+
+void ChatViewModel::retryLastMessage() {
+    if (m_lastUnsentAnswer.isEmpty() || m_isBusy || m_isCompleting || m_interviewId.isEmpty()) {
+        return;
+    }
+    const QString pending = m_lastUnsentAnswer;
+    sendAnswer(pending);
 }
 
 void ChatViewModel::triggerFollowUpAction(const QString& action) {
@@ -250,19 +316,23 @@ void ChatViewModel::completeInterview() {
         return;
     }
     setCompleting(true);
+    setErrorMessage(QString());
     m_clock.stop();
     emit avatarSpeechStopRequested();
 
     const QString interviewId = m_interviewId;
+    const int token = m_sessionToken;
     QPointer<ChatViewModel> self(this);
-    // The report opens whether or not the server call succeeds; the report
-    // screen has its own fallback, exactly like the web client.
-    auto finish = [self, interviewId](int finalScore) {
-        if (!self) {
+    auto finish = [self, token, interviewId](int finalScore) {
+        if (!self || token != self->m_sessionToken) {
             return;
         }
         self->setCompleting(false);
         self->m_completed = true;
+        if (self->m_hasUnsyncedCompletion) {
+            self->m_hasUnsyncedCompletion = false;
+            emit self->unsyncedStateChanged();
+        }
         emit self->sessionChanged();
         emit self->interviewCompleted(interviewId);
         emit self->interviewCompletedWithScore(interviewId, self->m_direction, self->m_level, finalScore);
@@ -271,22 +341,66 @@ void ChatViewModel::completeInterview() {
         }
     };
 
-    if (m_offline || !m_interviewService) {
+    // Local offline report is strictly reserved for explicit offline sessions.
+    if (m_offline || support::isOfflineSessionId(interviewId)) {
         recordLocalInterview();
         finish(-1);
         return;
     }
+
+    if (!m_interviewService) {
+        setCompleting(false);
+        m_hasUnsyncedCompletion = true;
+        emit unsyncedStateChanged();
+        setErrorMessage(m_language == QLatin1String("uk")
+            ? QString::fromUtf8("Не синхронізовано із сервером: сервіс недоступний. Натисніть «Повторити завершення».")
+            : QStringLiteral("Not synced with server: service unavailable. Click Retry completion."));
+        return;
+    }
+
     const auto visual = m_visualAssessmentProbe ? m_visualAssessmentProbe() : std::nullopt;
     m_interviewService->completeInterview(
         interviewId,
-        [finish](const std::variant<models::CompleteInterviewResponse, models::ApiError>& res) {
-            int score = -1;
-            if (const auto* ok = std::get_if<models::CompleteInterviewResponse>(&res)) {
-                score = ok->score;
+        [self, token, finish](const std::variant<models::CompleteInterviewResponse, models::ApiError>& res) {
+            if (!self || token != self->m_sessionToken) {
+                return;
             }
-            finish(score);
+            if (const auto* ok = std::get_if<models::CompleteInterviewResponse>(&res)) {
+                finish(ok->score);
+                return;
+            }
+
+            // Online completion failed: keep session as unsynced draft, do NOT
+            // call finish(-1) or navigate to a fake demo report.
+            self->setCompleting(false);
+            self->m_hasUnsyncedCompletion = true;
+            emit self->unsyncedStateChanged();
+
+            const auto& err = std::get<models::ApiError>(res);
+            const bool uk = self->m_language == QLatin1String("uk");
+            const bool transient = err.isNetworkDown || err.statusCode == 503 || err.statusCode == 502 || err.statusCode == 504;
+            if (transient) {
+                self->setErrorMessage(uk
+                    ? QString::fromUtf8("Не синхронізовано із сервером: сервер тимчасово недоступний. Натисніть «Повторити завершення» або дочекайтесь відновлення з'єднання.")
+                    : QStringLiteral("Not synced with server: server temporarily unavailable. Click Retry completion or wait for reconnection."));
+            } else if (!err.message.empty()) {
+                self->setErrorMessage(uk
+                    ? QString::fromUtf8("Не синхронізовано із сервером: %1").arg(QString::fromStdString(err.message))
+                    : QStringLiteral("Not synced with server: %1").arg(QString::fromStdString(err.message)));
+            } else {
+                self->setErrorMessage(uk
+                    ? QString::fromUtf8("Не вдалося завершити співбесіду на сервері. Натисніть «Повторити завершення».")
+                    : QStringLiteral("Could not complete interview on server. Click Retry completion."));
+            }
         },
         visual);
+}
+
+void ChatViewModel::onBackendOnlineRecovered() {
+    if (m_hasUnsyncedCompletion && !m_isCompleting && !m_completed
+        && !m_offline && !support::isOfflineSessionId(m_interviewId)) {
+        completeInterview();
+    }
 }
 
 void ChatViewModel::resetSession(const QString& interviewId, const QString& direction, const QString& level,
@@ -298,8 +412,11 @@ void ChatViewModel::resetSession(const QString& interviewId, const QString& dire
     m_language = language;
     m_offline = offline;
     m_completed = false;
+    m_hasUnsyncedCompletion = false;
+    m_lastUnsentAnswer.clear();
     m_startedAt = support::nowIso();
     emit sessionChanged();
+    emit unsyncedStateChanged();
 
     m_messages.clear();
     m_answeredCount = 0;
