@@ -224,30 +224,12 @@ int main(int argc, char *argv[]) {
   chatVM->setLocalModelReadyProbe([b = backendVM.get()]() {
     return b ? (!b->localModelChecked() || b->localModelReady()) : true;
   });
-  chatVM->setVisualAssessmentProbe([cam = webcamService.get()]() {
-    return cam ? cam->buildSessionVisualAssessment() : std::nullopt;
-  });
-  chatVM->setVisualContextProbe([cam = webcamService.get()]() {
-    return cam ? cam->buildLiveVisualContext() : std::nullopt;
-  });
   QObject::connect(backendVM.get(),
                    &viewmodels::BackendStatusViewModel::statusChanged,
                    chatVM.get(),
                    [b = backendVM.get(), c = chatVM.get()]() {
                      if (b && c && !b->isOffline()) {
                        c->onBackendOnlineRecovered();
-                     }
-                   });
-  QObject::connect(settingsVM.get(), &viewmodels::SettingsViewModel::inputSettingsChanged,
-                   webcamService.get(), [s = settingsVM.get(), cam = webcamService.get()]() {
-                     if (s && cam) {
-                       cam->setIncludeInScore(s->includeCameraInScore());
-                     }
-                   });
-  QObject::connect(webcamService.get(), &services::WebcamService::visualMetricsChanged,
-                   settingsVM.get(), [s = settingsVM.get(), cam = webcamService.get()]() {
-                     if (s && cam && s->includeCameraInScore() != cam->includeInScore()) {
-                       s->setIncludeCameraInScore(cam->includeInScore());
                      }
                    });
   reportVM->setBackendOnlineProbe(backendOnline);
