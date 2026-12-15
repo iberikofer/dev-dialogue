@@ -270,91 +270,83 @@ public class AvatarSpeechService
         }
 
         var mp3Path = Path.Combine(_cacheDir, $"tts_{hashKey}.mp3");
-        var wordsPath = Path.Combine(_cacheDir, $"tts_{hashKey}_words.json");
         var wavPath = Path.Combine(_cacheDir, $"tts_{hashKey}.wav");
         var rhubarbJsonPath = Path.Combine(_cacheDir, $"tts_{hashKey}_rhubarb.json");
-        var scriptPath = Path.Combine(_cacheDir, "edge_tts_helper.py");
 
-        EnsurePythonHelperScript(scriptPath);
-
-        // Step 1: Synthesize speech MP3 + word boundary timestamps via edge-tts, with offline Windows SAPI fallback
-        var pyExit = await RunProcessAsync(
-            PythonExePath,
-            [scriptPath, cleanText, resolvedVoice, resolvedRate, resolvedPitch, mp3Path, wordsPath],
-            TimeSpan.FromSeconds(30),
-            cancellationToken);
-
+        // Step 1: Synthesize speech MP3 + word boundary timestamps natively in C# via Edge TTS WebSocket,
+        // with offline Windows SAPI fallback when no internet is available.
+        var words = new List<AvatarWordBoundary>();
         var usingWavFallback = false;
-        if (pyExit.ExitCode != 0 || !File.Exists(mp3Path))
+        try
         {
-            _logger.LogWarning("edge-tts failed (exit {Code}), falling back to local Windows SAPI TTS: {Err}", pyExit.ExitCode, pyExit.StdErr);
+            var ttsResult = await EdgeTtsClient.SynthesizeAsync(
+                cleanText, resolvedVoice, resolvedRate, resolvedPitch, cancellationToken);
+            await File.WriteAllBytesAsync(mp3Path, ttsResult.Mp3Bytes, cancellationToken);
+            words = ttsResult.Words;
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogWarning(ex, "Native Edge TTS failed, falling back to local Windows SAPI TTS.");
             var sapiOk = await TrySynthesizeWindowsSapiWavAsync(cleanText, resolvedVoice, wavPath, cancellationToken);
             if (!sapiOk || !File.Exists(wavPath))
             {
-                throw new InvalidOperationException($"edge-tts failed (exit {pyExit.ExitCode}): {pyExit.StdErr}");
+                throw new InvalidOperationException($"Native Edge TTS failed: {ex.Message}", ex);
             }
             usingWavFallback = true;
         }
 
-        var words = new List<AvatarWordBoundary>();
-        if (!usingWavFallback && File.Exists(wordsPath))
-        {
-            try
-            {
-                var rawWords = await File.ReadAllTextAsync(wordsPath, cancellationToken);
-                words = JsonSerializer.Deserialize<List<AvatarWordBoundary>>(rawWords, JsonOpts) ?? [];
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Failed to deserialize word boundaries.");
-            }
-        }
-
-        // Step 2: Ensure 16kHz mono WAV and analyze mouth shapes with Rhubarb
+        // Step 2: Optional 16kHz mono WAV + Rhubarb lip-sync (never fail audio playback if ffmpeg/rhubarb is missing)
         var mouthCues = new List<AvatarMouthCue>();
         if (!string.IsNullOrEmpty(RhubarbExePath) && File.Exists(RhubarbExePath))
         {
-            var wavReady = usingWavFallback && File.Exists(wavPath);
-            if (!wavReady)
+            try
             {
-                var ff = await RunProcessAsync(
-                    FfmpegExePath,
-                    ["-y", "-i", mp3Path, "-ar", "16000", "-ac", "1", wavPath],
-                    TimeSpan.FromSeconds(20),
-                    cancellationToken);
-                wavReady = ff.ExitCode == 0 && File.Exists(wavPath);
-            }
-
-            if (wavReady)
-            {
-                var rh = await RunProcessAsync(
-                    RhubarbExePath,
-                    ["-r", "phonetic", "-f", "json", "--extendedShapes", "GHX", "-o", rhubarbJsonPath, wavPath],
-                    TimeSpan.FromSeconds(25),
-                    cancellationToken);
-
-                if (rh.ExitCode == 0 && File.Exists(rhubarbJsonPath))
+                var wavReady = usingWavFallback && File.Exists(wavPath);
+                if (!wavReady)
                 {
-                    try
+                    var ff = await RunProcessAsync(
+                        FfmpegExePath,
+                        ["-y", "-i", mp3Path, "-ar", "16000", "-ac", "1", wavPath],
+                        TimeSpan.FromSeconds(20),
+                        cancellationToken);
+                    wavReady = ff.ExitCode == 0 && File.Exists(wavPath);
+                }
+
+                if (wavReady)
+                {
+                    var rh = await RunProcessAsync(
+                        RhubarbExePath,
+                        ["-r", "phonetic", "-f", "json", "--extendedShapes", "GHX", "-o", rhubarbJsonPath, wavPath],
+                        TimeSpan.FromSeconds(25),
+                        cancellationToken);
+
+                    if (rh.ExitCode == 0 && File.Exists(rhubarbJsonPath))
                     {
-                        using var doc = JsonDocument.Parse(await File.ReadAllTextAsync(rhubarbJsonPath, cancellationToken));
-                        if (doc.RootElement.TryGetProperty("mouthCues", out var cuesEl) &&
-                            cuesEl.ValueKind == JsonValueKind.Array)
+                        try
                         {
-                            foreach (var cue in cuesEl.EnumerateArray())
+                            using var doc = JsonDocument.Parse(await File.ReadAllTextAsync(rhubarbJsonPath, cancellationToken));
+                            if (doc.RootElement.TryGetProperty("mouthCues", out var cuesEl) &&
+                                cuesEl.ValueKind == JsonValueKind.Array)
                             {
-                                var start = cue.TryGetProperty("start", out var sEl) ? sEl.GetDouble() : 0.0;
-                                var end = cue.TryGetProperty("end", out var eEl) ? eEl.GetDouble() : 0.0;
-                                var val = cue.TryGetProperty("value", out var vEl) ? (vEl.GetString() ?? "X") : "X";
-                                mouthCues.Add(new AvatarMouthCue(start, end, val));
+                                foreach (var cue in cuesEl.EnumerateArray())
+                                {
+                                    var start = cue.TryGetProperty("start", out var sEl) ? sEl.GetDouble() : 0.0;
+                                    var end = cue.TryGetProperty("end", out var eEl) ? eEl.GetDouble() : 0.0;
+                                    var val = cue.TryGetProperty("value", out var vEl) ? (vEl.GetString() ?? "X") : "X";
+                                    mouthCues.Add(new AvatarMouthCue(start, end, val));
+                                }
                             }
                         }
-                    }
-                    catch (Exception ex)
-                    {
-                        _logger.LogWarning(ex, "Failed to parse Rhubarb mouthCues.");
+                        catch (Exception ex)
+                        {
+                            _logger.LogWarning(ex, "Failed to parse Rhubarb mouthCues.");
+                        }
                     }
                 }
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                _logger.LogDebug(ex, "Optional ffmpeg/Rhubarb lip-sync skipped; returning audio with word boundaries.");
             }
         }
 
@@ -436,43 +428,6 @@ public class AvatarSpeechService
         {
             _logger.LogWarning(ex, "Windows SAPI TTS fallback failed.");
             return false;
-        }
-    }
-
-    private static void EnsurePythonHelperScript(string scriptPath)
-    {
-        const string helperSource = """
-import asyncio
-import json
-import sys
-import edge_tts
-
-async def main():
-    text, voice, rate, pitch, mp3_out, words_out = sys.argv[1:7]
-    comm = edge_tts.Communicate(text, voice, rate=rate, pitch=pitch, boundary="WordBoundary")
-    words = []
-    audio = bytearray()
-    async for chunk in comm.stream():
-        if chunk["type"] == "audio":
-            audio.extend(chunk["data"])
-        elif chunk["type"] == "WordBoundary":
-            words.append({
-                "start": round(chunk["offset"] / 10000000.0, 3),
-                "duration": round(chunk["duration"] / 10000000.0, 3),
-                "end": round((chunk["offset"] + chunk["duration"]) / 10000000.0, 3),
-                "text": chunk["text"],
-            })
-    with open(mp3_out, "wb") as f:
-        f.write(audio)
-    with open(words_out, "w", encoding="utf-8") as f:
-        json.dump(words, f, ensure_ascii=False)
-
-if __name__ == "__main__":
-    asyncio.run(main())
-""";
-        if (!File.Exists(scriptPath) || File.ReadAllText(scriptPath, Encoding.UTF8) != helperSource)
-        {
-            File.WriteAllText(scriptPath, helperSource, Encoding.UTF8);
         }
     }
 

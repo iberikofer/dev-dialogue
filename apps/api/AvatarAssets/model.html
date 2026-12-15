@@ -763,18 +763,44 @@
     const _hairM3 = new THREE.Matrix4();
 
     const TEXTURE_VERSION = 'v2_' + Date.now();
-    function loadCachedTexture(url, isSRGB = true) {
-      if (!textureCache[url]) {
+    function loadCachedTexture(url, isSRGB = true, onReady = null) {
+      let entry = textureCache[url];
+      if (!entry) {
         const fetchUrl = url + (url.includes('?') ? '&' : '?') + 'v=' + TEXTURE_VERSION;
-        const tex = texLoader.load(fetchUrl);
-        tex.flipY = false;
-        tex.colorSpace = isSRGB ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-        textureCache[url] = tex;
+        entry = { tex: null, loaded: false, failed: false, callbacks: [] };
+        textureCache[url] = entry;
+        texLoader.load(
+          fetchUrl,
+          (tex) => {
+            tex.flipY = false;
+            tex.colorSpace = isSRGB ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+            tex.needsUpdate = true;
+            entry.tex = tex;
+            entry.loaded = true;
+            const cbs = entry.callbacks.splice(0);
+            cbs.forEach((cb) => cb(tex));
+          },
+          undefined,
+          (err) => {
+            entry.failed = true;
+            entry.callbacks.length = 0;
+            console.warn('Failed to load avatar texture (keeping embedded fallback):', fetchUrl, err);
+          }
+        );
       }
-      return textureCache[url];
+      if (onReady) {
+        if (entry.loaded && entry.tex) {
+          onReady(entry.tex);
+        } else if (!entry.failed) {
+          entry.callbacks.push(onReady);
+        }
+      }
+      return entry.tex;
     }
 
+    let textureApplyToken = 0;
     function applyDefaultRealisticTextures(presetId = 'realistic', metalness = 0.0, roughness = 1.0) {
+      const token = ++textureApplyToken;
       const folder = `textures/${presetId}/`;
       const skinMat = materialsByName['basemeshmaterial_F'] || materialsByName['basemeshmaterial'];
       const irisMat = materialsByName['Mat_Iris'];
@@ -787,43 +813,57 @@
       const gumsMat = materialsByName['Mat_Gums'];
       const tongueMat = materialsByName['Mat_Tongue'];
 
-      const skinDiff = loadCachedTexture(folder + 'skin_diffuse.png', true);
-      const skinRough = loadCachedTexture(folder + 'skin_roughness.png', false);
-      const irisDiff = loadCachedTexture(folder + 'iris_diffuse.png', true);
-      const scleraDiff = loadCachedTexture(folder + 'sclera_diffuse.png', true);
-      const browDiff = loadCachedTexture(folder + 'eyebrow_diffuse.png', true);
-
       if (skinMat) {
-        skinMat.map = skinDiff;
-        skinMat.roughnessMap = skinRough;
         skinMat.color.setHex(0xffffff);
         skinMat.metalness = metalness;
         skinMat.roughness = roughness;
         skinMat.needsUpdate = true;
+        loadCachedTexture(folder + 'skin_diffuse.png', true, (tex) => {
+          if (token !== textureApplyToken) return;
+          skinMat.map = tex;
+          skinMat.needsUpdate = true;
+        });
+        loadCachedTexture(folder + 'skin_roughness.png', false, (tex) => {
+          if (token !== textureApplyToken) return;
+          skinMat.roughnessMap = tex;
+          skinMat.needsUpdate = true;
+        });
       }
       if (irisMat) {
-        irisMat.map = irisDiff;
         irisMat.color.setHex(0xffffff);
         irisMat.emissive.setHex(0x000000);
         irisMat.emissiveIntensity = 0.0;
         irisMat.roughness = 0.10;
         irisMat.needsUpdate = true;
+        loadCachedTexture(folder + 'iris_diffuse.png', true, (tex) => {
+          if (token !== textureApplyToken) return;
+          irisMat.map = tex;
+          irisMat.needsUpdate = true;
+        });
       }
       if (scleraMat) {
-        scleraMat.map = scleraDiff;
         scleraMat.color.setHex(0xffffff);
         scleraMat.roughness = 0.15;
         scleraMat.needsUpdate = true;
+        loadCachedTexture(folder + 'sclera_diffuse.png', true, (tex) => {
+          if (token !== textureApplyToken) return;
+          scleraMat.map = tex;
+          scleraMat.needsUpdate = true;
+        });
       }
       if (pupilMat) {
         pupilMat.color.setHex(0x030303);
         pupilMat.needsUpdate = true;
       }
       if (browMat) {
-        browMat.map = browDiff;
         browMat.color.setHex(0xffffff);
         browMat.roughness = 0.75;
         browMat.needsUpdate = true;
+        loadCachedTexture(folder + 'eyebrow_diffuse.png', true, (tex) => {
+          if (token !== textureApplyToken) return;
+          browMat.map = tex;
+          browMat.needsUpdate = true;
+        });
       }
       if (mouthMat) { mouthMat.color.setHex(0x3d0b0b); mouthMat.needsUpdate = true; }
       if (mouthDeepMat) { mouthDeepMat.color.setHex(0x150303); mouthDeepMat.needsUpdate = true; }
@@ -2460,7 +2500,7 @@
         const res = await fetch('textures/presets.json');
         if (res.ok) {
           const data = await res.json();
-          texturePresetsCatalog = Array.isArray(data.presets) ? data.presets : [];
+          texturePresetsCatalog = Array.isArray(data) ? data : (Array.isArray(data.presets) ? data.presets : []);
         }
       } catch (e) {
         texturePresetsCatalog = [];
