@@ -30,6 +30,7 @@ public:
     void setMessages(const std::vector<models::InterviewMessage>& messages);
     // Appends a message stamped with the current time.
     void append(const QString& role, const QString& content);
+    void removeLast();
 
     int count() const { return static_cast<int>(m_messages.size()); }
     int userMessageCount() const;

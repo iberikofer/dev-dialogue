@@ -224,6 +224,14 @@ int main(int argc, char *argv[]) {
   chatVM->setLocalModelReadyProbe([b = backendVM.get()]() {
     return b ? (!b->localModelChecked() || b->localModelReady()) : true;
   });
+  QObject::connect(backendVM.get(),
+                   &viewmodels::BackendStatusViewModel::statusChanged,
+                   chatVM.get(),
+                   [b = backendVM.get(), c = chatVM.get()]() {
+                     if (b && c && !b->isOffline()) {
+                       c->onBackendOnlineRecovered();
+                     }
+                   });
   reportVM->setBackendOnlineProbe(backendOnline);
   analyticsVM->setBackendOnlineProbe(backendOnline);
   adminVM->setBackendOnlineProbe(backendOnline);

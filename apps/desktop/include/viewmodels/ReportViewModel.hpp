@@ -19,6 +19,7 @@ class ReportViewModel : public QObject, public support::BackendAware {
     Q_PROPERTY(bool loading READ loading NOTIFY loadingChanged)
     Q_PROPERTY(bool hasReport READ hasReport NOTIFY reportChanged)
     Q_PROPERTY(bool isDemoData READ isDemoData NOTIFY reportChanged)
+    Q_PROPERTY(bool isUnsyncedDraft READ isUnsyncedDraft NOTIFY reportChanged)
     Q_PROPERTY(int score READ score NOTIFY reportChanged)
     Q_PROPERTY(QString summary READ summary NOTIFY reportChanged)
     Q_PROPERTY(QStringList strengths READ strengths NOTIFY reportChanged)
@@ -55,6 +56,7 @@ public:
     bool loading() const { return m_loading; }
     bool hasReport() const { return m_hasReport; }
     bool isDemoData() const { return m_isDemoData; }
+    bool isUnsyncedDraft() const { return m_isUnsyncedDraft; }
     int score() const { return m_report.score; }
     QString summary() const { return QString::fromStdString(m_report.summary); }
     QStringList strengths() const;
@@ -94,7 +96,7 @@ signals:
 
 private:
     void setLoading(bool value);
-    void apply(const models::InterviewFeedbackReport& report, bool isDemo);
+    void apply(const models::InterviewFeedbackReport& report, bool isDemo, bool isUnsyncedDraft = false);
     void applyDemo(const QString& interviewId);
     void fail(const QString& message);
     void setContext(const models::InterviewSummary& interview);
@@ -114,6 +116,7 @@ private:
     bool m_loading{false};
     bool m_hasReport{false};
     bool m_isDemoData{false};
+    bool m_isUnsyncedDraft{false};
     // A sample report of the demo history follows the interface language.
     bool m_followsUiLanguage{false};
 };

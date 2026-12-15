@@ -32,6 +32,9 @@ class ChatViewModel : public QObject, public support::BackendAware {
     Q_PROPERTY(bool isBusy READ isBusy NOTIFY busyChanged)
     Q_PROPERTY(bool isCompleting READ isCompleting NOTIFY completingChanged)
     Q_PROPERTY(QString errorMessage READ errorMessage NOTIFY errorMessageChanged)
+    Q_PROPERTY(QString lastUnsentAnswer READ lastUnsentAnswer NOTIFY unsyncedStateChanged)
+    Q_PROPERTY(bool hasPendingRetryMessage READ hasPendingRetryMessage NOTIFY unsyncedStateChanged)
+    Q_PROPERTY(bool hasUnsyncedCompletion READ hasUnsyncedCompletion NOTIFY unsyncedStateChanged)
     Q_PROPERTY(QString elapsedText READ elapsedText NOTIFY elapsedChanged)
     // True for a session that runs locally without the backend.
     Q_PROPERTY(bool isLocalSession READ isLocalSession NOTIFY sessionChanged)
@@ -100,6 +103,9 @@ public:
     bool isBusy() const { return m_isBusy; }
     bool isCompleting() const { return m_isCompleting; }
     QString errorMessage() const { return m_errorMessage; }
+    QString lastUnsentAnswer() const { return m_lastUnsentAnswer; }
+    bool hasPendingRetryMessage() const { return !m_lastUnsentAnswer.isEmpty(); }
+    bool hasUnsyncedCompletion() const { return m_hasUnsyncedCompletion; }
     // Session time as "mm:ss".
     QString elapsedText() const;
     bool isLocalSession() const { return m_offline; }
@@ -148,10 +154,11 @@ public:
     Q_INVOKABLE void toggleAccessory(const QString& name);
     Q_INVOKABLE void triggerTestEmotion(const QString& emotion);
 
-    // Posts the candidate's answer and appends the interviewer's reply. If
-    // the backend is unreachable a scripted demo reply is used instead.
-    // voice: the answer was dictated, so the API does not mark down terms garbled by speech recognition.
+    // Posts the candidate's answer and appends the interviewer's reply. Explicit
+    // offline sessions use scripted demo replies; online sessions report errors
+    // and preserve the draft for retry.
     Q_INVOKABLE void sendAnswer(const QString& text, bool voice = false);
+    Q_INVOKABLE void retryLastMessage();
 
     // Executes one of the post-evaluation actions (explain_reference, explain_answer, next_question, finish).
     Q_INVOKABLE void triggerFollowUpAction(const QString& action);
@@ -185,6 +192,8 @@ public slots:
     void beginSession(const QString& interviewId, const QString& direction, const QString& level,
                       const QString& language, const QString& firstQuestion, bool offline,
                       int totalQuestions = 0);
+    // Retries pending unsynced completion once backend connectivity recovers.
+    void onBackendOnlineRecovered();
 
 signals:
     void sessionChanged();
@@ -192,6 +201,8 @@ signals:
     void busyChanged();
     void completingChanged();
     void errorMessageChanged();
+    void unsyncedStateChanged();
+    void restoreDraftRequested(const QString& text);
     void elapsedChanged();
     void actionStateChanged();
     void progressChanged();
@@ -251,7 +262,7 @@ private:
     QString m_level;
     QString m_language;
     QString m_errorMessage;
-    QString m_voiceNotice;
+    QString m_lastUnsentAnswer;
     std::string m_startedAt;
     // Incremented for every new session so late replies of an old one are ignored.
     int m_sessionToken{0};
@@ -259,6 +270,7 @@ private:
     int m_fallbackReplyDelayMs{900};
     bool m_offline{false};
     bool m_completed{false};
+    bool m_hasUnsyncedCompletion{false};
     bool m_isBusy{false};
     bool m_isCompleting{false};
     bool m_awaitingNextAction{false};
@@ -268,6 +280,7 @@ private:
     int m_totalQuestions{5};
     int m_lastScore{-1};
     QVariantList m_lastCriteria;
+    QString m_voiceNotice;
 
     QString m_avatarEmotion{QStringLiteral("smile")};
     qreal m_avatarVolume{0.85};

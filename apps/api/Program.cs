@@ -355,47 +355,68 @@ using (var scope = app.Services.CreateScope())
         }
     }
 
-    var existingQuestions = await db.QuestionsBank.ToListAsync();
-    var existingTexts = existingQuestions
-        .Select(q => q.QuestionText)
-        .ToHashSet(StringComparer.OrdinalIgnoreCase);
-
     var seedPool = DevDialogue.Api.Services.AI.QuestionBankSelector.BuildDefaultSeedQuestions();
-    var addedAny = false;
+    var seedTexts = seedPool.Select(s => s.QuestionText).ToList();
+    var existingByText = await db.QuestionsBank
+        .AsNoTracking()
+        .Where(q => seedTexts.Contains(q.QuestionText))
+        .Select(q => new { q.Id, q.QuestionText, q.ExpectedAnswer, q.Level })
+        .ToListAsync();
+
+    var addedOrUpdated = false;
     foreach (var seed in seedPool)
     {
-        var match = existingQuestions.FirstOrDefault(q =>
+        var match = existingByText.FirstOrDefault(q =>
             string.Equals(q.QuestionText, seed.QuestionText, StringComparison.OrdinalIgnoreCase));
         if (match == null)
         {
             db.QuestionsBank.Add(seed);
-            addedAny = true;
+            addedOrUpdated = true;
         }
-        else
+        else if (string.IsNullOrWhiteSpace(match.ExpectedAnswer)
+                 || !string.Equals(match.Level, seed.Level, StringComparison.OrdinalIgnoreCase))
         {
+            var tracked = new QuestionBank
+            {
+                Id = match.Id,
+                ExpectedAnswer = match.ExpectedAnswer,
+                Level = match.Level
+            };
+            db.QuestionsBank.Attach(tracked);
             if (string.IsNullOrWhiteSpace(match.ExpectedAnswer))
             {
-                match.ExpectedAnswer = seed.ExpectedAnswer;
-                addedAny = true;
+                tracked.ExpectedAnswer = seed.ExpectedAnswer;
             }
             if (!string.Equals(match.Level, seed.Level, StringComparison.OrdinalIgnoreCase))
             {
-                match.Level = seed.Level;
-                addedAny = true;
+                tracked.Level = seed.Level;
             }
+            addedOrUpdated = true;
         }
     }
 
-    if (addedAny)
+    if (addedOrUpdated)
     {
         await db.SaveChangesAsync();
     }
 
-    await SqliteMirrorExtensions.SyncSqliteCopyAsync(db, modeState.SqliteConnectionString, modeState.SqliteFilePath);
+    var syncSqliteOnStartup = modeState.UseSqlite
+                              || builder.Configuration.GetValue<bool>("SqliteMirror:SyncOnStartup", false);
+    if (syncSqliteOnStartup)
+    {
+        await SqliteMirrorExtensions.SyncSqliteCopyAsync(db, modeState.SqliteConnectionString, modeState.SqliteFilePath);
+    }
 }
 
 app.Lifetime.ApplicationStarted.Register(() =>
 {
+    var preloadLocalModels = builder.Configuration.GetValue<bool>(
+        "AI:PreloadLocalModelsOnStartup",
+        app.Environment.IsDevelopment());
+    if (!preloadLocalModels)
+    {
+        return;
+    }
     var modelManager = app.Services.GetRequiredService<LocalModelManager>();
     _ = modelManager.StartPreloadAsync();
     _ = modelManager.EnsureSttAutoReadyAsync();

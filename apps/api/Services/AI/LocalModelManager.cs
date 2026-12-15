@@ -588,7 +588,7 @@ public sealed class LocalModelManager
 
     public Task EnsureSttAutoReadyAsync()
     {
-        if (_sttService.IsInitialized)
+        if (!IsLocalModelRequired || _sttService.IsInitialized)
         {
             return Task.CompletedTask;
         }

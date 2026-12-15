@@ -138,6 +138,14 @@ AppPage {
         Layout.alignment: Qt.AlignHCenter
         spacing: 18
 
+        AlertBox {
+            visible: reportVM.isUnsyncedDraft
+            Layout.fillWidth: true
+            tone: "warning"
+            text: I18n.t("Чернетка не синхронізована із сервером (оцінка з'явиться після відправки)",
+                         "Draft not synced with the server (score will appear after submission)")
+        }
+
         // 1. Minimalistic Hero Overview Card
         DarkCard {
             Layout.fillWidth: true
@@ -151,12 +159,43 @@ AppPage {
 
                 ScoreGauge {
                     id: gauge
+                    visible: !reportVM.isUnsyncedDraft
                     Layout.alignment: Qt.AlignVCenter
                     score: reportVM.score
                     suffix: qsTr("/ 100")
                     Connections {
                         target: page
                         function onReadyChanged() { if (page.ready) gauge.restart() }
+                    }
+                }
+
+                Rectangle {
+                    visible: reportVM.isUnsyncedDraft
+                    Layout.alignment: Qt.AlignVCenter
+                    implicitWidth: 112
+                    implicitHeight: 112
+                    radius: 56
+                    color: Theme.alpha(Theme.amber500, 0.08)
+                    border.width: 2
+                    border.color: Theme.alpha(Theme.amber400, 0.45)
+
+                    ColumnLayout {
+                        anchors.centerIn: parent
+                        spacing: 2
+                        MonoText {
+                            Layout.alignment: Qt.AlignHCenter
+                            text: "—"
+                            font.pixelSize: 28
+                            font.weight: Typography.bold
+                            color: Theme.amber400
+                        }
+                        MonoText {
+                            Layout.alignment: Qt.AlignHCenter
+                            caps: true
+                            text: I18n.t("Чернетка", "Draft")
+                            font.pixelSize: Typography.tiny
+                            color: Theme.amber300
+                        }
                     }
                 }
 

@@ -67,6 +67,16 @@ void MessageListModel::append(const QString& role, const QString& content) {
     endInsertRows();
 }
 
+void MessageListModel::removeLast() {
+    if (m_messages.empty()) {
+        return;
+    }
+    const int last = count() - 1;
+    beginRemoveRows(QModelIndex(), last, last);
+    m_messages.pop_back();
+    endRemoveRows();
+}
+
 int MessageListModel::userMessageCount() const {
     return static_cast<int>(std::count_if(m_messages.begin(), m_messages.end(),
                                           [](const models::InterviewMessage& message) { return message.role == "user"; }));

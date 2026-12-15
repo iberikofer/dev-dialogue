@@ -233,6 +233,14 @@ public static class SqliteMirrorExtensions
 
     public static IEndpointRouteBuilder MapSqliteCopyEndpoints(this IEndpointRouteBuilder app)
     {
+        var config = app.ServiceProvider.GetRequiredService<IConfiguration>();
+        var env = app.ServiceProvider.GetRequiredService<IHostEnvironment>();
+        var enableEndpoints = config.GetValue<bool>("SqliteMirror:EnableEndpoints", env.IsDevelopment());
+        if (!enableEndpoints)
+        {
+            return app;
+        }
+
         app.MapGet("/api/health/sqlite-copy", async (
             AppDbContext db,
             DatabaseModeState modeState,
@@ -254,6 +262,7 @@ public static class SqliteMirrorExtensions
                 timestamp = DateTime.UtcNow
             });
         })
+        .RequireAuthorization(policy => policy.RequireRole("admin", "Admin"))
         .WithTags("Health");
 
         app.MapGet("/api/health/db-mode", (AppDbContext db, DatabaseModeState modeState) =>
@@ -269,6 +278,7 @@ public static class SqliteMirrorExtensions
                 timestamp = DateTime.UtcNow
             });
         })
+        .RequireAuthorization(policy => policy.RequireRole("admin", "Admin"))
         .WithTags("Health");
 
         app.MapPost("/api/health/db-mode", async (
@@ -303,9 +313,11 @@ public static class SqliteMirrorExtensions
                 timestamp = DateTime.UtcNow
             });
         })
+        .RequireAuthorization(policy => policy.RequireRole("admin", "Admin"))
         .WithTags("Health");
 
         app.MapGet("/db", () => Results.Content(DbSwitchPageHtml, "text/html; charset=utf-8"))
+            .RequireAuthorization(policy => policy.RequireRole("admin", "Admin"))
             .ExcludeFromDescription();
 
         app.MapGet("/api/health/debug-info", async (
@@ -361,6 +373,7 @@ public static class SqliteMirrorExtensions
                 timestamp = DateTime.UtcNow
             });
         })
+        .RequireAuthorization(policy => policy.RequireRole("admin", "Admin"))
         .WithTags("Health");
 
         return app;

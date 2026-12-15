@@ -362,10 +362,43 @@ AppPage {
         input.text = ""
     }
 
-    AlertBox {
+    Connections {
+        target: chatVM
+        function onRestoreDraftRequested(text) {
+            if (input.text.trim().length === 0) {
+                input.text = text
+            }
+        }
+    }
+
+    RowLayout {
         visible: chatVM.errorMessage !== ""
         Layout.fillWidth: true
-        text: chatVM.errorMessage
+        spacing: 10
+
+        AlertBox {
+            Layout.fillWidth: true
+            text: chatVM.errorMessage
+        }
+
+        TactileButton {
+            visible: chatVM.hasUnsyncedCompletion || chatVM.hasPendingRetryMessage
+            variant: "primary"
+            iconLeft: "refresh-cw"
+            iconSize: 14
+            implicitHeight: 36
+            enabled: !chatVM.isBusy && !chatVM.isCompleting
+            text: chatVM.hasUnsyncedCompletion
+                ? I18n.t("Повторити завершення", "Retry completion")
+                : I18n.t("Повторити", "Retry")
+            onClicked: {
+                if (chatVM.hasUnsyncedCompletion) {
+                    chatVM.completeInterview()
+                } else if (chatVM.hasPendingRetryMessage) {
+                    chatVM.retryLastMessage()
+                }
+            }
+        }
     }
 
     // --------------------------------------------------------- Main Split: Left Chat Drawer + Right Zoom Stage

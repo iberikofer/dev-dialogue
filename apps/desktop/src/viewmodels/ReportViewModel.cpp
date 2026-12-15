@@ -23,13 +23,6 @@ namespace devdialogue::viewmodels {
 
 namespace {
 
-// Local demo sessions and the sample interviews never reached the server,
-// so there is nothing to fetch.
-bool isOfflineSessionId(const QString& interviewId) {
-    return interviewId.isEmpty() || interviewId.startsWith(QLatin1String("session-")) ||
-           interviewId.startsWith(QLatin1String("mock-"));
-}
-
 QStringList toStringList(const std::vector<std::string>& items) {
     QStringList result;
     result.reserve(static_cast<qsizetype>(items.size()));
@@ -146,7 +139,7 @@ void ReportViewModel::load(const QString& interviewId) {
 
     // Sample interviews and interviews finished offline exist only in the
     // demo history.
-    if (isOfflineSessionId(interviewId) || demo::finishedInterview(interviewId) != nullptr) {
+    if (support::isOfflineSessionId(interviewId) || demo::finishedInterview(interviewId) != nullptr) {
         applyDemo(interviewId);
         return;
     }
@@ -178,12 +171,12 @@ void ReportViewModel::load(const QString& interviewId) {
             self->setContext(*detail);
             self->m_followsUiLanguage = false;
             if (detail->feedback.has_value()) {
-                self->apply(*detail->feedback, false);
+                self->apply(*detail->feedback, false, false);
             } else {
-                // Not evaluated yet: score what the transcript holds.
+                // Active/unscored server interview: mark explicitly as unsynced draft.
                 self->apply(demo::reportFromTranscript(support::enumToString(detail->direction), detail->transcript,
                                                        support::enumToString(detail->language)),
-                            true);
+                            true, true);
             }
         });
 }
@@ -222,9 +215,10 @@ void ReportViewModel::setLoading(bool value) {
     }
 }
 
-void ReportViewModel::apply(const models::InterviewFeedbackReport& report, bool isDemo) {
+void ReportViewModel::apply(const models::InterviewFeedbackReport& report, bool isDemo, bool isUnsyncedDraft) {
     m_report = report;
     m_isDemoData = isDemo;
+    m_isUnsyncedDraft = isUnsyncedDraft;
     m_hasReport = true;
     m_errorMessage.clear();
     emit reportChanged();
@@ -234,6 +228,7 @@ void ReportViewModel::apply(const models::InterviewFeedbackReport& report, bool 
 void ReportViewModel::fail(const QString& message) {
     m_report = {};
     m_isDemoData = false;
+    m_isUnsyncedDraft = false;
     m_hasReport = false;
     m_followsUiLanguage = false;
     m_errorMessage = message;
