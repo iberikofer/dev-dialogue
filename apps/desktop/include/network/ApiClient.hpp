@@ -61,7 +61,7 @@ public:
 
     // Template REST Operations
     template<typename TReq, typename TResp>
-    void post(const QString& endpoint, const TReq& body, ApiCallback<TResp> callback);
+    void post(const QString& endpoint, const TReq& body, ApiCallback<TResp> callback, int timeoutMsOverride = -1);
 
     template<typename TResp>
     void get(const QString& endpoint, ApiCallback<TResp> callback);
@@ -140,12 +140,14 @@ private:
 // ==========================================
 
 template<typename TReq, typename TResp>
-void ApiClient::post(const QString& endpoint, const TReq& body, ApiCallback<TResp> callback) {
+void ApiClient::post(const QString& endpoint, const TReq& body, ApiCallback<TResp> callback, int timeoutMsOverride) {
     nlohmann::json j = body;
     QByteArray payload = QByteArray::fromStdString(j.dump());
     QNetworkRequest req = createApiRequest(endpoint);
 
-    int timeoutMs = m_isFirstRequest ? core::constants::ColdStartTimeoutMs : core::constants::StandardTimeoutMs;
+    int timeoutMs = timeoutMsOverride > 0
+        ? timeoutMsOverride
+        : (m_isFirstRequest ? core::constants::ColdStartTimeoutMs : core::constants::StandardTimeoutMs);
     m_isFirstRequest = false;
 
     // POST is non-idempotent: 0 retries on connection error, but replay on 401 refresh is handled separately
