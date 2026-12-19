@@ -722,10 +722,12 @@ void BackendStatusViewModel::start3DServersLocallyIfPresent() {
 void BackendStatusViewModel::ensureAllServicesRunning() {
     setManagingServices(true, tr("Перевірка та запуск Backend, 3D-серверів і моделей..."));
     ensureLocalBackendRunning();
-    if (m_localModelRequired) {
+    if (m_localModelRequired && isLocalApi()) {
         startOllamaProcessIfInstalled();
     }
-    start3DServersLocallyIfPresent();
+    if (isLocalApi()) {
+        start3DServersLocallyIfPresent();
+    }
 
     if (m_apiClient && m_apiClient->isOnline()) {
         QPointer<BackendStatusViewModel> self(this);
@@ -1123,18 +1125,27 @@ void BackendStatusViewModel::applyStatusJson(const nlohmann::json& json) {
         m_sttModelName = QString::fromStdString(json.value("sttModelName", "parakeet-tdt-0.6b-v3"));
     }
 
+    const bool localApi = isLocalApi();
+    if (!localApi) {
+        m_sttModelReady = true;
+        m_sttModelInitialized = true;
+        m_sttDownloading = false;
+        m_sttInitializing = false;
+        m_sttError.clear();
+    }
+
     const bool ready = !required || downloaded;
     applyLocalModelState(ready, true, downloading, progress, model, status, error);
-    if (ready && !downloading && !m_modelLoadedInContext && !m_isLoadingModel && !m_preloadAttempted && error.isEmpty()) {
+    if (localApi && ready && !downloading && !m_modelLoadedInContext && !m_isLoadingModel && !m_preloadAttempted && error.isEmpty()) {
         if (!m_ollamaRunning) {
             startOllamaProcessIfInstalled();
         }
         m_preloadAttempted = true;
         preloadLocalModel();
     }
-    const bool sttStillPreparing = required && (!m_sttModelInitialized) && m_sttError.isEmpty();
-    if (downloading || m_sttDownloading || m_sttInitializing || sttStillPreparing
-        || (ready && !m_modelLoadedInContext && m_isLoadingModel)) {
+    const bool sttStillPreparing = localApi && required && (!m_sttModelInitialized) && m_sttError.isEmpty();
+    if (downloading || (localApi && (m_sttDownloading || m_sttInitializing || sttStillPreparing))
+        || (localApi && ready && !m_modelLoadedInContext && m_isLoadingModel)) {
         if (!m_modelPollTimer.isActive()) {
             m_modelPollTimer.start();
         }
@@ -1148,8 +1159,16 @@ void BackendStatusViewModel::refreshLocalModelStatus() {
         return;
     }
 
-    if (!m_apiClient->isOnline() || !isLocalApi()) {
-        checkDirectOllamaStatus();
+    if (!m_apiClient->isOnline()) {
+        if (isLocalApi()) {
+            checkDirectOllamaStatus();
+        } else {
+            m_localModelRequired = false;
+            m_modelLoadedInContext = true;
+            m_sttModelReady = true;
+            m_sttModelInitialized = true;
+            applyLocalModelState(true, true, false, 100, m_localModelName, tr("Ready"), QString());
+        }
         return;
     }
 
@@ -1164,7 +1183,16 @@ void BackendStatusViewModel::refreshLocalModelStatus() {
                 self->applyStatusJson(*json);
                 return;
             }
-            self->checkDirectOllamaStatus();
+            if (self->isLocalApi()) {
+                self->checkDirectOllamaStatus();
+            } else {
+                // Remote API handles AI/STT on the server; never block interviews on local Ollama.
+                self->m_localModelRequired = false;
+                self->m_modelLoadedInContext = true;
+                self->m_sttModelReady = true;
+                self->m_sttModelInitialized = true;
+                self->applyLocalModelState(true, true, false, 100, self->m_localModelName, tr("Ready"), QString());
+            }
         });
 }
 

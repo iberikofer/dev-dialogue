@@ -1,4 +1,5 @@
 #include "services/InterviewService.hpp"
+#include "core/Constants.hpp"
 #include "network/NetworkEndpoints.hpp"
 #include <QUrlQuery>
 
@@ -18,7 +19,7 @@ void InterviewService::createInterview(
     network::ApiCallback<models::CreateInterviewResponse> callback
 ) {
     m_apiClient->post<models::CreateInterviewRequest, models::CreateInterviewResponse>(
-        endpoints::api::Interviews, req, callback);
+        endpoints::api::Interviews, req, callback, core::constants::ColdStartTimeoutMs);
 }
 
 void InterviewService::getInterviews(
@@ -52,7 +53,7 @@ void InterviewService::sendMessage(
         req.action = action.toStdString();
     }
     m_apiClient->post<models::SendMessageRequest, models::SendMessageResponse>(
-        endpoints::api::interviewMessage(id), req, callback);
+        endpoints::api::interviewMessage(id), req, callback, core::constants::ColdStartTimeoutMs);
 }
 
 void InterviewService::completeInterview(
@@ -65,7 +66,7 @@ void InterviewService::completeInterview(
         body["visual_assessment"] = *visualAssessment;
     }
     m_apiClient->post<nlohmann::json, models::CompleteInterviewResponse>(
-        endpoints::api::interviewComplete(id), body, callback);
+        endpoints::api::interviewComplete(id), body, callback, core::constants::ColdStartTimeoutMs);
 }
 
 void InterviewService::getStats(
