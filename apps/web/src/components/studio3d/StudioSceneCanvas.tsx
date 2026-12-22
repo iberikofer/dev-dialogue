@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { ArrowUpRight, ArrowUp, Download, ChevronDown, CheckCircle2, Package, Lightbulb, X, Smartphone, Send } from 'lucide-react';
+import { ArrowUpRight, ArrowUp, Download, ChevronDown, ChevronLeft, ChevronRight, CheckCircle2, Package, Lightbulb, X, Smartphone, Send, Monitor, Copy, Check, MessageSquare } from 'lucide-react';
 import type { ReleaseAssetItem, ReleaseVersionItem } from '@/app/api/releases/route';
 import { STUDIO_INTENTS, StudioIntentId } from './types';
 import { getLocalizedIntent, STUDIO_UI_COPY, StudioLocale } from './i18n';
@@ -42,19 +42,37 @@ export const StudioSceneCanvas: React.FC = () => {
   const prevProgressRef = useRef<number>(0);
   const targetProgressRef = useRef<number>(0);
   const smoothProgressRef = useRef<number>(0);
+  const railVelRef = useRef<number>(0);
   const progressFillRef = useRef<HTMLDivElement | null>(null);
   const progressDotRef = useRef<HTMLDivElement | null>(null);
   const railDotRefs = useRef<Array<HTMLSpanElement | null>>([]);
+  const horizProgressFillRef = useRef<HTMLDivElement | null>(null);
+  const horizProgressDotRef = useRef<HTMLDivElement | null>(null);
+  const horizRailDotRefs = useRef<Array<HTMLSpanElement | null>>([]);
   const cooldownRingRefs = useRef<Array<SVGCircleElement | null>>([]);
   const lightsHintRef = useRef<HTMLDivElement | null>(null);
   const phoneHintRef = useRef<HTMLDivElement | null>(null);
   const phoneBlurRef = useRef<HTMLDivElement | null>(null);
   const phoneScreenBoxRef = useRef<HTMLDivElement | null>(null);
+  const sectionLayerRef = useRef<HTMLElement | null>(null);
   const messageInputRef = useRef<HTMLTextAreaElement | null>(null);
   const lineRetractRef = useRef<number>(1);
   const lastLineTickRef = useRef<number>(0);
   const phoneOpenRef = useRef<boolean>(false);
+  const phoneFlyTRef = useRef<number>(0);
+  const frameExitLockUntilRef = useRef<number>(0);
+  const introHoverLockRef = useRef<boolean>(false);
+  const faqWrapperRef = useRef<HTMLDivElement | null>(null);
+  const hoverStateRef = useRef<{
+    phone: boolean;
+    sw: boolean;
+    lightsOn: boolean;
+    authorLabel: string | null;
+    intent: StudioIntentId | null;
+  }>({ phone: false, sw: false, lightsOn: false, authorLabel: null, intent: null });
   const faqListRef = useRef<HTMLDivElement | null>(null);
+  const featuresListRef = useRef<HTMLDivElement | null>(null);
+  const accordionScrollTimerRef = useRef<number | null>(null);
   const phoneSubmitTimerRef = useRef<number | null>(null);
   const phoneBlurResetTimerRef = useRef<number | null>(null);
   const prevSmoothRef = useRef<number>(0);
@@ -66,6 +84,7 @@ export const StudioSceneCanvas: React.FC = () => {
   const vortexOuterRef = useRef<SVGCircleElement | null>(null);
   const vortexInnerRef = useRef<SVGCircleElement | null>(null);
   const initialLightsOnRef = useRef<boolean>(false);
+  const initialRestoredRef = useRef<boolean>(false);
 
   const [locale, setLocale] = useState<StudioLocale>('uk');
   const [activeIntent, setActiveIntent] = useState<StudioIntentId>('overview');
@@ -78,6 +97,11 @@ export const StudioSceneCanvas: React.FC = () => {
   const [showReturnTopHint, setShowReturnTopHint] = useState(false);
   const [showPhoneHint, setShowPhoneHint] = useState(false);
   const showPhoneHintRef = useRef<boolean>(false);
+  const [showTeamHint, setShowTeamHint] = useState(false);
+  const [focusedAuthorIdx, setFocusedAuthorIdx] = useState<number | null>(null);
+  const focusedAuthorIdxRef = useRef<number | null>(null);
+  const [contactModalOpen, setContactModalOpen] = useState(false);
+  const contactModalOpenRef = useRef<boolean>(false);
   const [phoneOpen, setPhoneOpen] = useState(false);
   const [phoneArrived, setPhoneArrived] = useState(false);
   const [phoneSubmitting, setPhoneSubmitting] = useState(false);
@@ -94,6 +118,37 @@ export const StudioSceneCanvas: React.FC = () => {
   const [releasesLoading, setReleasesLoading] = useState(true);
   const [selectedTag, setSelectedTag] = useState<string>('');
   const [downloadedAsset, setDownloadedAsset] = useState<string | null>(null);
+  const [isWindowsDesktop, setIsWindowsDesktop] = useState(true);
+  const [linkCopied, setLinkCopied] = useState(false);
+
+  const checkWindowsDesktop = useCallback(() => {
+    if (typeof window === 'undefined') return true;
+    const ua = navigator.userAgent || '';
+    const isMobileUa = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(ua);
+    const platform =
+      (navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData?.platform ||
+      navigator.platform ||
+      '';
+    const isWin = /Win/i.test(platform) || /Windows/i.test(ua);
+    return isWin && !isMobileUa && window.innerWidth > 900;
+  }, []);
+
+  useEffect(() => {
+    setIsWindowsDesktop(checkWindowsDesktop());
+    const onWinResize = () => setIsWindowsDesktop(checkWindowsDesktop());
+    window.addEventListener('resize', onWinResize);
+    return () => window.removeEventListener('resize', onWinResize);
+  }, [checkWindowsDesktop]);
+
+  const handleCopyDownloadLink = useCallback(async (urlToCopy: string) => {
+    try {
+      await navigator.clipboard.writeText(urlToCopy);
+      setLinkCopied(true);
+      window.setTimeout(() => setLinkCopied(false), 2400);
+    } catch {
+      // Fallback ignored if clipboard blocked
+    }
+  }, []);
 
   const syncScrollToIntent = useCallback((intentId: StudioIntentId) => {
     const idx = STUDIO_INTENTS.findIndex((i) => i.id === intentId);
@@ -136,8 +191,44 @@ export const StudioSceneCanvas: React.FC = () => {
   }, []);
 
   useEffect(() => {
+    if (!initialRestoredRef.current) return;
     syncUrlSection(activeIntent);
   }, [activeIntent, syncUrlSection]);
+
+  const updateHoverPill = useCallback(() => {
+    const pill = hoverPillRef.current;
+    const lbl = hoverPillLabelRef.current;
+    if (!pill || !lbl) return;
+    const hs = hoverStateRef.current;
+    if (hs.sw) {
+      lbl.textContent =
+        localeRef.current === 'uk'
+          ? `Світло в кімнаті: ${hs.lightsOn ? 'УВІМК' : 'ВИМК'} (вимкніть, якщо низький FPS)`
+          : `Room Lights: ${hs.lightsOn ? 'ON' : 'OFF'} (turn off if FPS drops)`;
+      pill.style.opacity = '1';
+      return;
+    }
+    if (hs.authorLabel) {
+      lbl.textContent = hs.authorLabel;
+      pill.style.opacity = '1';
+      return;
+    }
+    if (hs.phone) {
+      lbl.textContent = localeRef.current === 'uk' ? 'ЗВʼЯЗОК З НАМИ' : 'CONTACT US';
+      pill.style.opacity = '1';
+      return;
+    }
+    if (hs.intent && hs.intent !== activeIntentRef.current) {
+      const rawMeta = STUDIO_INTENTS.find((i) => i.id === hs.intent) ?? null;
+      const meta = rawMeta ? getLocalizedIntent(rawMeta, localeRef.current) : null;
+      if (meta) {
+        lbl.textContent = meta.hoverLabel;
+        pill.style.opacity = '1';
+        return;
+      }
+    }
+    pill.style.opacity = '0';
+  }, []);
 
   const closePhoneOverlay = useCallback(() => {
     if (phoneSubmitTimerRef.current) {
@@ -149,9 +240,16 @@ export const StudioSceneCanvas: React.FC = () => {
       phoneBlurResetTimerRef.current = null;
     }
     phoneOpenRef.current = false;
+    contactModalOpenRef.current = false;
     setPhoneOpen(false);
+    setContactModalOpen(false);
     setPhoneArrived(false);
     setPhoneSubmitStatus('idle');
+    try {
+      window.sessionStorage.removeItem('dd_studio_phone_open');
+    } catch {
+      // Ignore storage errors
+    }
     controllerRef.current?.setPhoneScreenBlack(false);
     controllerRef.current?.setPhoneOpen(false);
     phoneBlurResetTimerRef.current = window.setTimeout(() => {
@@ -163,6 +261,11 @@ export const StudioSceneCanvas: React.FC = () => {
         blurEl.style.pointerEvents = 'none';
         blurEl.style.backdropFilter = 'none';
         blurEl.style.clipPath = 'none';
+      }
+      if (sectionLayerRef.current) {
+        sectionLayerRef.current.style.opacity = '';
+        sectionLayerRef.current.style.transitionDuration = '';
+        sectionLayerRef.current.style.clipPath = 'none';
       }
     }, 750);
   }, []);
@@ -181,15 +284,46 @@ export const StudioSceneCanvas: React.FC = () => {
     [closePhoneOverlay, syncScrollToIntent]
   );
 
-  const handleSelectFaq = useCallback((idx: number) => {
-    setOpenFaqIndex(idx);
-    controllerRef.current?.setFaqPage(idx);
-  }, []);
+  const scrollAccordionItemIntoView = useCallback(
+    (listEl: HTMLDivElement | null, itemEl: HTMLElement | null) => {
+      if (!listEl || !itemEl) return;
+      if (accordionScrollTimerRef.current) {
+        window.clearTimeout(accordionScrollTimerRef.current);
+      }
+      accordionScrollTimerRef.current = window.setTimeout(() => {
+        accordionScrollTimerRef.current = null;
+        const listRect = listEl.getBoundingClientRect();
+        const itemRect = itemEl.getBoundingClientRect();
+        const overflowTop = itemRect.top - listRect.top - 4;
+        const overflowBottom = itemRect.bottom - listRect.bottom + 8;
+        if (overflowTop < 0) {
+          listEl.scrollBy({ top: overflowTop, behavior: 'smooth' });
+        } else if (overflowBottom > 0) {
+          const maxScroll = Math.max(0, itemRect.top - listRect.top - 4);
+          listEl.scrollBy({ top: Math.min(overflowBottom, maxScroll), behavior: 'smooth' });
+        }
+      }, 260);
+    },
+    []
+  );
 
-  const handleSelectFeature = useCallback((featureId: string) => {
-    setOpenFeatureId(featureId);
-    controllerRef.current?.setFeaturePreview(featureId);
-  }, []);
+  const handleSelectFaq = useCallback(
+    (idx: number, itemEl?: HTMLElement | null) => {
+      setOpenFaqIndex(idx);
+      controllerRef.current?.setFaqPage(idx);
+      scrollAccordionItemIntoView(faqListRef.current, itemEl ?? null);
+    },
+    [scrollAccordionItemIntoView]
+  );
+
+  const handleSelectFeature = useCallback(
+    (featureId: string, itemEl?: HTMLElement | null) => {
+      setOpenFeatureId(featureId);
+      controllerRef.current?.setFeaturePreview(featureId);
+      scrollAccordionItemIntoView(featuresListRef.current, itemEl ?? null);
+    },
+    [scrollAccordionItemIntoView]
+  );
 
   const handleSelectLocale = useCallback((nextLocale: StudioLocale) => {
     localeRef.current = nextLocale;
@@ -204,14 +338,6 @@ export const StudioSceneCanvas: React.FC = () => {
 
   useEffect(() => {
     try {
-      const navEntry = performance.getEntriesByType('navigation')[0] as
-        | PerformanceNavigationTiming
-        | undefined;
-      if (navEntry?.type === 'reload') {
-        window.sessionStorage.removeItem('dd_studio_lights_hint_seen');
-        window.sessionStorage.removeItem('dd_studio_top_hint_seen');
-        window.sessionStorage.removeItem('dd_studio_phone_hint_seen');
-      }
       const saved = window.localStorage.getItem('dd_studio_locale');
       if (saved === 'en' || saved === 'uk') {
         localeRef.current = saved;
@@ -220,7 +346,7 @@ export const StudioSceneCanvas: React.FC = () => {
       const savedLights = window.localStorage.getItem('dd_studio_lights_on');
       const lightsOn = savedLights === 'true';
       initialLightsOnRef.current = lightsOn;
-      const hintSeen = window.sessionStorage.getItem('dd_studio_lights_hint_seen') === '1';
+      const hintSeen = window.localStorage.getItem('dd_studio_lights_hint_seen') === '1';
       if (!lightsOn && !hintSeen) {
         setShowLightsHint(true);
       }
@@ -241,8 +367,12 @@ export const StudioSceneCanvas: React.FC = () => {
 
   useEffect(() => {
     if (activeIntent !== 'faq') return;
+    if (typeof window !== 'undefined' && window.innerWidth <= 900) {
+      setShowReturnTopHint(false);
+      return;
+    }
     try {
-      if (window.sessionStorage.getItem('dd_studio_top_hint_seen') !== '1') {
+      if (window.localStorage.getItem('dd_studio_top_hint_seen') !== '1') {
         setShowReturnTopHint(true);
       }
     } catch {
@@ -251,8 +381,31 @@ export const StudioSceneCanvas: React.FC = () => {
   }, [activeIntent]);
 
   useEffect(() => {
+    if (activeIntent !== 'team') {
+      setShowTeamHint(false);
+      return;
+    }
+    try {
+      if (window.localStorage.getItem('dd_studio_team_hint_seen') !== '1') {
+        setShowTeamHint(true);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, [activeIntent]);
+
+  const dismissTeamHint = useCallback(() => {
+    setShowTeamHint(false);
+    try {
+      window.localStorage.setItem('dd_studio_team_hint_seen', '1');
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  useEffect(() => {
     if (activeIntent !== 'authors') {
-      if (phoneOpenRef.current) {
+      if (phoneOpenRef.current || contactModalOpenRef.current) {
         closePhoneOverlay();
       }
       showPhoneHintRef.current = false;
@@ -260,9 +413,16 @@ export const StudioSceneCanvas: React.FC = () => {
       controllerRef.current?.setPhoneHintActive(false);
       return;
     }
+    if (typeof window !== 'undefined' && window.innerWidth <= 900) {
+      showPhoneHintRef.current = false;
+      setShowPhoneHint(false);
+      controllerRef.current?.setPhoneHintActive(false);
+      return;
+    }
     try {
-      const seen = window.sessionStorage.getItem('dd_studio_phone_hint_seen') === '1';
-      if (!seen) {
+      const seen = window.localStorage.getItem('dd_studio_phone_hint_seen') === '1';
+      const phoneWasOpen = window.sessionStorage.getItem('dd_studio_phone_open') === '1';
+      if (!seen && !phoneWasOpen) {
         showPhoneHintRef.current = true;
         setShowPhoneHint(true);
         controllerRef.current?.setPhoneHintActive(true);
@@ -277,7 +437,7 @@ export const StudioSceneCanvas: React.FC = () => {
     setShowPhoneHint(false);
     controllerRef.current?.setPhoneHintActive(false);
     try {
-      window.sessionStorage.setItem('dd_studio_phone_hint_seen', '1');
+      window.localStorage.setItem('dd_studio_phone_hint_seen', '1');
     } catch {
       // Ignore storage errors
     }
@@ -366,7 +526,7 @@ export const StudioSceneCanvas: React.FC = () => {
   const dismissLightsHint = useCallback(() => {
     setShowLightsHint(false);
     try {
-      window.sessionStorage.setItem('dd_studio_lights_hint_seen', '1');
+      window.localStorage.setItem('dd_studio_lights_hint_seen', '1');
     } catch {
       // Ignore storage errors
     }
@@ -425,6 +585,13 @@ export const StudioSceneCanvas: React.FC = () => {
       if (phoneOpenRef.current && e.target instanceof HTMLTextAreaElement) {
         return;
       }
+      if (window.innerWidth <= 900) {
+        if (e.target instanceof Element && e.target.closest('[data-allow-touch-scroll="true"]')) {
+          return;
+        }
+        e.preventDefault();
+        return;
+      }
       if (
         phoneOpenRef.current ||
         pendingLockIdxRef.current !== null ||
@@ -436,6 +603,7 @@ export const StudioSceneCanvas: React.FC = () => {
 
     const handleScroll = () => {
       if (programmaticScrollRef.current || !controller) return;
+      if (window.innerWidth <= 900) return;
       const now = performance.now();
       if (phoneOpenRef.current || pendingLockIdxRef.current !== null || now < scrollLockUntilRef.current) {
         if (Math.abs(window.scrollY - lockedScrollYRef.current) > 2) {
@@ -506,24 +674,59 @@ export const StudioSceneCanvas: React.FC = () => {
     };
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && phoneOpenRef.current) {
-        e.preventDefault();
-        closePhoneOverlay();
-        return;
-      }
-      if (e.key === 'Escape' && activeIntentRef.current !== 'overview') {
-        e.preventDefault();
-        if (document.activeElement instanceof HTMLElement) {
-          document.activeElement.blur();
+      if (e.key === 'Escape') {
+        if (contactModalOpenRef.current) {
+          e.preventDefault();
+          closePhoneOverlay();
+          return;
         }
-        activeIntentRef.current = 'overview';
-        setActiveIntent('overview');
-        if (hoverPillRef.current) hoverPillRef.current.style.opacity = '0';
-        syncScrollToIntent('overview');
-        controller?.focusIntent('overview');
-        return;
+        if (phoneOpenRef.current) {
+          e.preventDefault();
+          closePhoneOverlay();
+          return;
+        }
+        if (phoneFlyTRef.current > 0.005) {
+          e.preventDefault();
+          return;
+        }
+        if (performance.now() < frameExitLockUntilRef.current) {
+          e.preventDefault();
+          return;
+        }
+        if (focusedAuthorIdxRef.current !== null) {
+          e.preventDefault();
+          controllerRef.current?.focusAuthorFrame(null);
+          return;
+        }
+        if (activeIntentRef.current !== 'overview') {
+          e.preventDefault();
+          if (activeIntentRef.current === 'faq') {
+            setShowReturnTopHint(false);
+            try {
+              window.localStorage.setItem('dd_studio_top_hint_seen', '1');
+            } catch {
+              // Ignore storage errors
+            }
+          }
+          if (document.activeElement instanceof HTMLElement) {
+            document.activeElement.blur();
+          }
+          activeIntentRef.current = 'overview';
+          setActiveIntent('overview');
+          if (hoverPillRef.current) hoverPillRef.current.style.opacity = '0';
+          syncScrollToIntent('overview');
+          controller?.focusIntent('overview');
+          return;
+        }
       }
       if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+      if (focusedAuthorIdxRef.current !== null) {
+        e.preventDefault();
+        const curFrame = focusedAuthorIdxRef.current;
+        const nextFrame = e.key === 'ArrowRight' ? (curFrame + 1) % 4 : (curFrame - 1 + 4) % 4;
+        controllerRef.current?.focusAuthorFrame(nextFrame);
+        return;
+      }
       setActiveIntent((prev) => {
         const cur = STUDIO_INTENTS.findIndex((i) => i.id === prev);
         const nextIdx =
@@ -546,14 +749,24 @@ export const StudioSceneCanvas: React.FC = () => {
 
       const target = targetProgressRef.current;
       const cur = smoothProgressRef.current;
-      const damp = 1 - Math.exp(-11 * dt);
-      const next = Math.abs(target - cur) < 0.0003 ? target : cur + (target - cur) * damp;
-      const velocity = Math.abs(next - prevSmoothRef.current) / dt;
+      const omega = 10.5;
+      const diff = target - cur;
+      let vel = railVelRef.current + (diff * omega * omega - 2 * omega * railVelRef.current) * dt;
+      let next = cur + vel * dt;
+      if (Math.abs(target - next) < 0.00025 && Math.abs(vel) < 0.001) {
+        next = target;
+        vel = 0;
+      }
+      railVelRef.current = vel;
+      const velocity = Math.abs(vel);
       prevSmoothRef.current = next;
       smoothProgressRef.current = next;
 
       if (progressFillRef.current) {
         progressFillRef.current.style.height = `${(next * 100).toFixed(3)}%`;
+      }
+      if (horizProgressFillRef.current) {
+        horizProgressFillRef.current.style.width = `${(next * 100).toFixed(3)}%`;
       }
 
       const segCount = Math.max(STUDIO_INTENTS.length - 1, 1);
@@ -589,55 +802,77 @@ export const StudioSceneCanvas: React.FC = () => {
         }
 
         const dotEl = railDotRefs.current[i];
-        if (!dotEl) continue;
+        const hDotEl = horizRailDotRefs.current[i];
+        if (!dotEl && !hDotEl) continue;
 
-        const rawArrive = Math.max(0, 1 - dist / 0.028);
+        const rawArrive = Math.max(0, 1 - dist / 0.055);
         const arrive = rawArrive * rawArrive * (3 - 2 * rawArrive);
         const passed = next > stop;
 
-        if (arrive > 0.005) {
-          // Smoothly blend from base (unreached or passed) into full glowing amber
-          const baseR = passed ? 107 : 9;
-          const baseG = passed ? 78 : 13;
-          const baseB = passed ? 27 : 20;
-          const r = Math.round(baseR + (251 - baseR) * arrive);
-          const g = Math.round(baseG + (191 - baseG) * arrive);
-          const b = Math.round(baseB + (36 - baseB) * arrive);
+        const applyDotStyle = (el: HTMLSpanElement | null, isHoriz: boolean) => {
+          if (!el) return;
+          if (arrive > 0.005) {
+            // Smoothly blend from base (unreached or passed) into full glowing amber
+            const baseR = passed ? 107 : isHoriz ? 13 : 9;
+            const baseG = passed ? 78 : isHoriz ? 20 : 13;
+            const baseB = passed ? 27 : isHoriz ? 32 : 20;
+            const r = Math.round(baseR + (251 - baseR) * arrive);
+            const g = Math.round(baseG + (191 - baseG) * arrive);
+            const b = Math.round(baseB + (36 - baseB) * arrive);
 
-          dotEl.style.backgroundColor = `rgb(${r}, ${g}, ${b})`;
-          dotEl.style.borderColor = `rgba(251, 191, 36, ${(0.55 + 0.45 * arrive).toFixed(3)})`;
-          dotEl.style.transform = `scale(${(1 + 0.25 * arrive).toFixed(3)})`;
-          dotEl.style.boxShadow = `0 0 ${(12 * arrive).toFixed(1)}px rgba(242, 180, 88, ${(0.85 * arrive).toFixed(3)})`;
-        } else if (passed) {
-          dotEl.style.backgroundColor = '#6b4e1b';
-          dotEl.style.borderColor = 'rgba(251, 191, 36, 0.8)';
-          dotEl.style.transform = 'scale(1)';
-          dotEl.style.boxShadow = 'none';
-        } else {
-          dotEl.style.backgroundColor = '#090d14';
-          dotEl.style.borderColor = 'rgba(255, 255, 255, 0.45)';
-          dotEl.style.transform = 'scale(1)';
-          dotEl.style.boxShadow = 'none';
-        }
+            el.style.backgroundColor = `rgb(${r}, ${g}, ${b})`;
+            el.style.borderColor = `rgba(251, 191, 36, ${(0.55 + 0.45 * arrive).toFixed(3)})`;
+            el.style.transform = `scale(${(1 + 0.25 * arrive).toFixed(3)})`;
+            el.style.boxShadow = `0 0 ${((isHoriz ? 10 : 12) * arrive).toFixed(1)}px rgba(242, 180, 88, ${(0.85 * arrive).toFixed(3)})`;
+          } else if (passed) {
+            el.style.backgroundColor = '#6b4e1b';
+            el.style.borderColor = 'rgba(251, 191, 36, 0.8)';
+            el.style.transform = 'scale(1)';
+            el.style.boxShadow = 'none';
+          } else {
+            el.style.backgroundColor = isHoriz ? '#0d1420' : '#090d14';
+            el.style.borderColor = isHoriz ? 'rgba(255, 255, 255, 0.55)' : 'rgba(255, 255, 255, 0.45)';
+            el.style.transform = 'scale(1)';
+            el.style.boxShadow = 'none';
+          }
+        };
+
+        applyDotStyle(dotEl, false);
+        applyDotStyle(hDotEl, true);
       }
 
+      const fadeIn = Math.min(1, Math.max(0, (minDist - 0.0015) / 0.016));
+      const nearSection = 1 - Math.min(1, minDist / 0.048);
+      const stretchLong = 1 + Math.min(1.15, velocity * 0.65) + nearSection * 0.55;
+      const squashCross = Math.max(0.56, 1 - Math.min(0.35, velocity * 0.18) - nearSection * 0.2);
+
       if (progressDotRef.current) {
-        const fadeIn = Math.min(1, Math.max(0, (minDist - 0.0008) / 0.006));
-        const nearSection = 1 - Math.min(1, minDist / 0.036);
-        const stretchY = 1 + Math.min(1.25, velocity * 0.65) + nearSection * 0.65;
-        const squashX = Math.max(0.58, 1 - Math.min(0.35, velocity * 0.18) - nearSection * 0.22);
         progressDotRef.current.style.top = `${(next * 100).toFixed(3)}%`;
         progressDotRef.current.style.opacity = fadeIn.toFixed(3);
-        progressDotRef.current.style.transform = `translate(-50%, -50%) scale(${squashX.toFixed(3)}, ${stretchY.toFixed(3)})`;
+        progressDotRef.current.style.transform = `translate(-50%, -50%) scale(${squashCross.toFixed(3)}, ${stretchLong.toFixed(3)})`;
+      }
+      if (horizProgressDotRef.current) {
+        horizProgressDotRef.current.style.left = `${(next * 100).toFixed(3)}%`;
+        horizProgressDotRef.current.style.opacity = fadeIn.toFixed(3);
+        horizProgressDotRef.current.style.transform = `translate(-50%, -50%) scale(${stretchLong.toFixed(3)}, ${squashCross.toFixed(3)})`;
       }
       progressRaf = window.requestAnimationFrame(tickProgressRail);
     };
     progressRaf = window.requestAnimationFrame(tickProgressRail);
 
+    const handleResize = () => {
+      if (window.innerWidth <= 900) {
+        setShowReturnTopHint(false);
+        return;
+      }
+      syncScrollToIntent(activeIntentRef.current);
+    };
+
     window.addEventListener('pointermove', handlePointerMove, { passive: true });
     document.addEventListener('pointerleave', handlePointerLeave);
     window.addEventListener('wheel', handleWheel, { passive: false });
     window.addEventListener('scroll', handleScroll, { passive: true });
+    window.addEventListener('resize', handleResize);
     window.addEventListener('keydown', handleKeyDown);
 
     const fallbackTimer = window.setTimeout(() => {
@@ -662,7 +897,7 @@ export const StudioSceneCanvas: React.FC = () => {
           onLightsChange: (lightsOn) => {
             try {
               window.localStorage.setItem('dd_studio_lights_on', String(lightsOn));
-              window.sessionStorage.setItem('dd_studio_lights_hint_seen', '1');
+              window.localStorage.setItem('dd_studio_lights_hint_seen', '1');
             } catch {
               // Ignore storage errors
             }
@@ -687,6 +922,15 @@ export const StudioSceneCanvas: React.FC = () => {
             setPhoneOpen(open);
             setPhoneArrived(arrived);
             if (open) {
+              try {
+                window.sessionStorage.setItem('dd_studio_phone_open', '1');
+              } catch {
+                // Ignore storage errors
+              }
+              if (sectionLayerRef.current) {
+                sectionLayerRef.current.style.transitionDuration = '140ms';
+                sectionLayerRef.current.style.opacity = '0';
+              }
               if (phoneBlurResetTimerRef.current) {
                 window.clearTimeout(phoneBlurResetTimerRef.current);
                 phoneBlurResetTimerRef.current = null;
@@ -698,35 +942,78 @@ export const StudioSceneCanvas: React.FC = () => {
               setShowPhoneHint(false);
               controllerRef.current?.setPhoneHintActive(false);
               try {
-                window.sessionStorage.setItem('dd_studio_phone_hint_seen', '1');
+                window.localStorage.setItem('dd_studio_phone_hint_seen', '1');
               } catch {
                 // Ignore storage errors
               }
             }
           },
           onPhoneFlyFrame: (flyT, bodyRect, screenRect) => {
+            phoneFlyTRef.current = flyT <= 0.005 ? 0 : flyT;
             const blurEl = phoneBlurRef.current;
-            if (blurEl) {
-              if (flyT <= 0.005) {
-                if (phoneBlurResetTimerRef.current) {
-                  window.clearTimeout(phoneBlurResetTimerRef.current);
-                  phoneBlurResetTimerRef.current = null;
-                }
+            const secEl = sectionLayerRef.current;
+            if (flyT <= 0.005) {
+              if (phoneBlurResetTimerRef.current) {
+                window.clearTimeout(phoneBlurResetTimerRef.current);
+                phoneBlurResetTimerRef.current = null;
+              }
+              if (blurEl) {
                 blurEl.style.opacity = '0';
                 blurEl.style.pointerEvents = 'none';
                 blurEl.style.backdropFilter = 'none';
                 blurEl.style.clipPath = 'none';
-              } else {
+              }
+              if (secEl) {
+                secEl.style.opacity = '';
+                secEl.style.transitionDuration = '';
+                secEl.style.clipPath = 'none';
+              }
+            } else {
+              const l = bodyRect.left + 1.5;
+              const t = bodyRect.top + 1.5;
+              const r = bodyRect.right - 1.5;
+              const b = bodyRect.bottom - 1.5;
+              const blurEase = Math.pow(flyT, 0.58);
+              if (blurEl) {
                 blurEl.style.opacity = '1';
                 blurEl.style.pointerEvents = phoneOpenRef.current ? 'auto' : 'none';
-                blurEl.style.backdropFilter = `blur(${(flyT * 10).toFixed(2)}px)`;
-                blurEl.style.backgroundColor = `rgba(6, 9, 17, ${(flyT * 0.55).toFixed(3)})`;
-                const l = bodyRect.left + 1.5;
-                const t = bodyRect.top + 1.5;
-                const r = bodyRect.right - 1.5;
-                const b = bodyRect.bottom - 1.5;
-                const c = Math.min(14 * flyT, (r - l) * 0.14, (b - t) * 0.14);
-                blurEl.style.clipPath = `polygon(evenodd, 0px 0px, 100% 0px, 100% 100%, 0px 100%, 0px 0px, ${(l + c).toFixed(1)}px ${t.toFixed(1)}px, ${(r - c).toFixed(1)}px ${t.toFixed(1)}px, ${r.toFixed(1)}px ${(t + c).toFixed(1)}px, ${r.toFixed(1)}px ${(b - c).toFixed(1)}px, ${(r - c).toFixed(1)}px ${b.toFixed(1)}px, ${(l + c).toFixed(1)}px ${b.toFixed(1)}px, ${l.toFixed(1)}px ${(b - c).toFixed(1)}px, ${l.toFixed(1)}px ${(t + c).toFixed(1)}px)`;
+                blurEl.style.backdropFilter = `blur(${(blurEase * 10).toFixed(2)}px)`;
+                blurEl.style.backgroundColor = `rgba(6, 9, 17, ${(blurEase * 0.55).toFixed(3)})`;
+                const pad = 24;
+                const bl = l + pad;
+                const bt = t + pad;
+                const br = r + pad;
+                const bb = b + pad;
+                const W = blurEl.offsetWidth || window.innerWidth + pad * 2;
+                const H = blurEl.offsetHeight || window.innerHeight + pad * 2;
+                if (br - bl > 2 && bb - bt > 2) {
+                  const rad = Math.min(20 * flyT, (br - bl) * 0.2, (bb - bt) * 0.2);
+                  blurEl.style.clipPath = `path(evenodd, "M 0 0 H ${W} V ${H} H 0 Z M ${(bl + rad).toFixed(1)} ${bt.toFixed(1)} H ${(br - rad).toFixed(1)} Q ${br.toFixed(1)} ${bt.toFixed(1)} ${br.toFixed(1)} ${(bt + rad).toFixed(1)} V ${(bb - rad).toFixed(1)} Q ${br.toFixed(1)} ${bb.toFixed(1)} ${(br - rad).toFixed(1)} ${bb.toFixed(1)} H ${(bl + rad).toFixed(1)} Q ${bl.toFixed(1)} ${bb.toFixed(1)} ${bl.toFixed(1)} ${(bb - rad).toFixed(1)} V ${(bt + rad).toFixed(1)} Q ${bl.toFixed(1)} ${bt.toFixed(1)} ${(bl + rad).toFixed(1)} ${bt.toFixed(1)} Z")`;
+                } else {
+                  blurEl.style.clipPath = 'none';
+                }
+              }
+              if (secEl) {
+                if (phoneOpenRef.current) {
+                  secEl.style.transitionDuration = '140ms';
+                  secEl.style.opacity = '0';
+                } else {
+                  const returnOpacity = Math.min(1, Math.max(0, (0.85 - flyT) / 0.72));
+                  secEl.style.transitionDuration = '0ms';
+                  secEl.style.opacity = returnOpacity.toFixed(3);
+                }
+                const sl = Math.max(0, bodyRect.left - 1);
+                const st = Math.max(0, bodyRect.top - 1);
+                const sr = bodyRect.right + 1;
+                const sb = bodyRect.bottom + 1;
+                const sW = secEl.offsetWidth || window.innerWidth;
+                const sH = secEl.offsetHeight || window.innerHeight;
+                if (sr - sl > 2 && sb - st > 2) {
+                  const rad = Math.min(20 * flyT, (sr - sl) * 0.2, (sb - st) * 0.2);
+                  secEl.style.clipPath = `path(evenodd, "M 0 0 H ${sW} V ${sH} H 0 Z M ${(sl + rad).toFixed(1)} ${st.toFixed(1)} H ${(sr - rad).toFixed(1)} Q ${sr.toFixed(1)} ${st.toFixed(1)} ${sr.toFixed(1)} ${(st + rad).toFixed(1)} V ${(sb - rad).toFixed(1)} Q ${sr.toFixed(1)} ${sb.toFixed(1)} ${(sr - rad).toFixed(1)} ${sb.toFixed(1)} H ${(sl + rad).toFixed(1)} Q ${sl.toFixed(1)} ${sb.toFixed(1)} ${sl.toFixed(1)} ${(sb - rad).toFixed(1)} V ${(st + rad).toFixed(1)} Q ${sl.toFixed(1)} ${st.toFixed(1)} ${(sl + rad).toFixed(1)} ${st.toFixed(1)} Z")`;
+                } else {
+                  secEl.style.clipPath = 'none';
+                }
               }
             }
             const boxEl = phoneScreenBoxRef.current;
@@ -738,23 +1025,26 @@ export const StudioSceneCanvas: React.FC = () => {
             }
           },
           onPhoneHoverChange: (hovered) => {
-            const pill = hoverPillRef.current;
-            const lbl = hoverPillLabelRef.current;
-            if (pill) {
-              pill.style.opacity = hovered ? '1' : '0';
-            }
-            if (lbl && hovered) {
-              lbl.textContent = localeRef.current === 'uk' ? 'ЗВʼЯЗОК З НАМИ' : 'CONTACT US';
-            }
+            hoverStateRef.current.phone = hovered;
+            updateHoverPill();
           },
           onAuthorLinkHover: (link) => {
-            const pill = hoverPillRef.current;
-            const lbl = hoverPillLabelRef.current;
-            if (pill) {
-              pill.style.opacity = link ? '1' : '0';
+            hoverStateRef.current.authorLabel = link ? link.label : null;
+            updateHoverPill();
+          },
+          onAuthorFrameFocus: (idx) => {
+            if (idx === null && focusedAuthorIdxRef.current !== null) {
+              frameExitLockUntilRef.current = performance.now() + 950;
             }
-            if (lbl && link) {
-              lbl.textContent = link.label;
+            focusedAuthorIdxRef.current = idx;
+            setFocusedAuthorIdx(idx);
+            if (idx !== null) {
+              setShowTeamHint(false);
+              try {
+                window.localStorage.setItem('dd_studio_team_hint_seen', '1');
+              } catch {
+                // Ignore storage errors
+              }
             }
           },
           onSwitchProject: ({ x, y, visible }) => {
@@ -773,19 +1063,8 @@ export const StudioSceneCanvas: React.FC = () => {
           },
           onHoverIntentChange: (intentId) => {
             hoveredIntentRef.current = intentId;
-            const pill = hoverPillRef.current;
-            const lbl = hoverPillLabelRef.current;
-            const rawMeta =
-              intentId && intentId !== activeIntentRef.current
-                ? STUDIO_INTENTS.find((i) => i.id === intentId) ?? null
-                : null;
-            const meta = rawMeta ? getLocalizedIntent(rawMeta, localeRef.current) : null;
-            if (pill) {
-              pill.style.opacity = meta ? '1' : '0';
-            }
-            if (lbl && meta) {
-              lbl.textContent = meta.hoverLabel;
-            }
+            hoverStateRef.current.intent = intentId;
+            updateHoverPill();
           },
           onHoverPosition: (x, y) => {
             const el = hoverPillRef.current;
@@ -794,19 +1073,22 @@ export const StudioSceneCanvas: React.FC = () => {
             }
           },
           onSwitchHoverChange: (hovered, lightsOn) => {
-            const pill = hoverPillRef.current;
-            const lbl = hoverPillLabelRef.current;
-            if (pill) {
-              pill.style.opacity = hovered ? '1' : '0';
-            }
-            if (lbl && hovered) {
-              lbl.textContent =
-                localeRef.current === 'uk'
-                  ? `Світло в кімнаті: ${lightsOn ? 'УВІМК' : 'ВИМК'} (вимкніть, якщо низький FPS)`
-                  : `Room Lights: ${lightsOn ? 'ON' : 'OFF'} (turn off if FPS drops)`;
-            }
+            hoverStateRef.current.sw = hovered;
+            hoverStateRef.current.lightsOn = lightsOn;
+            updateHoverPill();
           },
           onAnchorsProject: (anchors: StudioAnchorProjection[]) => {
+            if (window.innerWidth <= 900) {
+              linesIntroDoneRef.current = true;
+              if (introHoverLockRef.current) {
+                introHoverLockRef.current = false;
+                controllerRef.current?.setIntroHoverLocked(false);
+              }
+              if (cursorVortexRef.current) cursorVortexRef.current.style.opacity = '0';
+              if (guideLinesGroupRef.current) guideLinesGroupRef.current.style.opacity = '0';
+              if (beaconRingGroupRef.current) beaconRingGroupRef.current.style.opacity = '0';
+              return;
+            }
             const cur = cursorPosRef.current;
             const hovered = hoveredIntentRef.current;
             const activeId = activeIntentRef.current;
@@ -815,13 +1097,17 @@ export const StudioSceneCanvas: React.FC = () => {
             const canShowLines =
               !phoneModalActive && cur.active && !navHoveredRef.current && !showRing && activeId !== 'team';
 
-            if (canShowLines && !linesIntroDoneRef.current && linesIntroStartRef.current === null) {
+            if (canShowLines && activeId === 'overview' && !linesIntroDoneRef.current && linesIntroStartRef.current === null) {
               if (!pointerStartRef.current) {
                 pointerStartRef.current = { x: cur.x, y: cur.y };
               } else {
                 const moved = Math.hypot(cur.x - pointerStartRef.current.x, cur.y - pointerStartRef.current.y);
                 if (moved >= 90) {
                   linesIntroStartRef.current = performance.now();
+                  if (!introHoverLockRef.current) {
+                    introHoverLockRef.current = true;
+                    controllerRef.current?.setIntroHoverLocked(true);
+                  }
                 }
               }
             }
@@ -831,9 +1117,14 @@ export const StudioSceneCanvas: React.FC = () => {
             const vortexDurationMs = 520;
             const segDurationMs = 420;
             const linesElapsed = Math.max(0, introElapsed - vortexDurationMs);
+            const linesTotalMs = anchors.length * segDurationMs;
 
-            if (!linesIntroDoneRef.current && introStarted && linesElapsed >= anchors.length * segDurationMs) {
+            if (!linesIntroDoneRef.current && introStarted && linesElapsed >= linesTotalMs) {
               linesIntroDoneRef.current = true;
+            }
+            if (introHoverLockRef.current && introStarted && linesElapsed >= linesTotalMs + 450) {
+              introHoverLockRef.current = false;
+              controllerRef.current?.setIntroHoverLocked(false);
             }
 
             const vortexGroup = cursorVortexRef.current;
@@ -959,11 +1250,21 @@ export const StudioSceneCanvas: React.FC = () => {
 
         const syncInitialScrollPose = () => {
           const urlSection = new URLSearchParams(window.location.search).get('section') as StudioIntentId | null;
+          initialRestoredRef.current = true;
           if (urlSection && STUDIO_INTENTS.some((i) => i.id === urlSection)) {
             activeIntentRef.current = urlSection;
             setActiveIntent(urlSection);
             syncScrollToIntent(urlSection);
             mounted.focusIntent(urlSection);
+            if (urlSection === 'authors') {
+              try {
+                if (window.sessionStorage.getItem('dd_studio_phone_open') === '1') {
+                  mounted.setPhoneOpen(true);
+                }
+              } catch {
+                // Ignore storage errors
+              }
+            }
             return;
           }
           if (window.scrollY <= 20) return;
@@ -976,6 +1277,15 @@ export const StudioSceneCanvas: React.FC = () => {
           setActiveIntent(targetId);
           syncScrollToIntent(targetId);
           mounted.focusIntent(targetId);
+          if (targetId === 'authors') {
+            try {
+              if (window.sessionStorage.getItem('dd_studio_phone_open') === '1') {
+                mounted.setPhoneOpen(true);
+              }
+            } catch {
+              // Ignore storage errors
+            }
+          }
         };
 
         syncInitialScrollPose();
@@ -992,6 +1302,7 @@ export const StudioSceneCanvas: React.FC = () => {
       document.removeEventListener('pointerleave', handlePointerLeave);
       window.removeEventListener('wheel', handleWheel);
       window.removeEventListener('scroll', handleScroll);
+      window.removeEventListener('resize', handleResize);
       window.removeEventListener('keydown', handleKeyDown);
       if (scrollTimerRef.current) window.clearTimeout(scrollTimerRef.current);
       if (phoneSubmitTimerRef.current) window.clearTimeout(phoneSubmitTimerRef.current);
@@ -1002,7 +1313,7 @@ export const StudioSceneCanvas: React.FC = () => {
       controller?.dispose();
       controllerRef.current = null;
     };
-  }, [closePhoneOverlay, syncScrollToIntent]);
+  }, [closePhoneOverlay, syncScrollToIntent, updateHoverPill]);
 
   const rawMeta =
     STUDIO_INTENTS.find((i) => i.id === activeIntent) ?? STUDIO_INTENTS[0];
@@ -1019,13 +1330,45 @@ export const StudioSceneCanvas: React.FC = () => {
   const isOverview = activeIntent === 'overview';
   const isInstall = activeIntent === 'install';
   const isTeam = activeIntent === 'team';
+  const isFaq = activeIntent === 'faq';
+
+  useEffect(() => {
+    const wrapper = faqWrapperRef.current;
+    if (!wrapper || !isFaq) return;
+    const onFaqWheel = (e: WheelEvent) => {
+      const list = faqListRef.current;
+      if (!list) return;
+      const insideList = list.contains(e.target as Node);
+      if (!insideList) {
+        list.scrollTop += e.deltaY;
+        e.preventDefault();
+        return;
+      }
+      const atTop = list.scrollTop <= 0 && e.deltaY < 0;
+      const atBottom =
+        list.scrollTop + list.clientHeight >= list.scrollHeight - 1 && e.deltaY > 0;
+      if (atTop || atBottom) {
+        e.preventDefault();
+      }
+    };
+    wrapper.addEventListener('wheel', onFaqWheel, { passive: false });
+    return () => wrapper.removeEventListener('wheel', onFaqWheel);
+  }, [isFaq]);
 
   const triggerAssetDownload = (asset: ReleaseAssetItem) => {
     setDownloadedAsset(asset.name);
   };
 
+  const activeIdx = Math.max(
+    0,
+    STUDIO_INTENTS.findIndex((i) => i.id === activeIntent)
+  );
+  const prevIntent = activeIdx > 0 ? STUDIO_INTENTS[activeIdx - 1] : null;
+  const nextIntent =
+    activeIdx < STUDIO_INTENTS.length - 1 ? STUDIO_INTENTS[activeIdx + 1] : null;
+
   return (
-    <div className="relative w-full bg-[#090d14]">
+    <div className="relative w-full overflow-x-hidden max-[900px]:h-screen max-[900px]:overflow-hidden bg-[#090d14]">
       {/* Minimal Studio Preloader (clean visual pulse, no technical loading text) */}
       {!preloaderGone && (
         <div
@@ -1116,11 +1459,11 @@ export const StudioSceneCanvas: React.FC = () => {
         </div>
       )}
 
-      {/* Top-Left Language Switcher (UA / EN) with smooth sliding pill */}
+      {/* Top-Left Language Switcher (UA / EN) with blurred semi-transparent backdrop */}
       <div
         role="group"
         aria-label="Language"
-        className="fixed left-5 top-5 sm:left-8 md:left-10 lg:left-14 z-30 inline-grid grid-cols-2 items-center rounded-full border border-white/[0.14] bg-[#0b101a]/88 p-1 shadow-lg"
+        className="fixed left-5 top-5 sm:left-8 md:left-10 lg:left-14 z-30 inline-grid grid-cols-2 items-center rounded-full border border-white/20 bg-[#0b101a]/55 p-1 shadow-xl shadow-black/50 backdrop-blur-md"
       >
         <span
           aria-hidden="true"
@@ -1152,10 +1495,10 @@ export const StudioSceneCanvas: React.FC = () => {
         aria-label={ui.canvasAria}
       />
 
-      {/* Responsive Scrim: Left-to-Right on Desktop/Laptop, Bottom-to-Top on Mobile (disabled on Authors) */}
+      {/* Responsive Scrim: Left-to-Right on Desktop (> 900px), Bottom-to-Top on <= 900px (disabled on Authors) */}
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed inset-0 z-10 hidden md:block transition-opacity duration-300"
+        className="pointer-events-none fixed inset-0 z-10 hidden min-[901px]:block transition-opacity duration-300"
         style={{
           opacity: isTeam ? 0 : 1,
           background: isOverview
@@ -1165,20 +1508,21 @@ export const StudioSceneCanvas: React.FC = () => {
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed inset-0 z-10 md:hidden"
+        className="pointer-events-none fixed inset-0 z-10 min-[901px]:hidden"
         style={{
-          background:
-            'linear-gradient(0deg, rgba(7,10,16,0.97) 0%, rgba(7,10,16,0.86) 44%, rgba(7,10,16,0.14) 68%, transparent 100%)',
+          background: isTeam
+            ? 'linear-gradient(0deg, rgba(7,10,16,0.72) 0%, rgba(7,10,16,0.42) 26%, transparent 50%)'
+            : 'linear-gradient(0deg, rgba(7,10,16,0.86) 0%, rgba(7,10,16,0.66) 36%, rgba(7,10,16,0.28) 54%, transparent 72%)',
         }}
       />
 
-      {/* Scroll Runway for Continuous 3D Camera Tour (5 sections) */}
-      <div className="pointer-events-none relative z-0 h-[480vh]" aria-hidden="true" />
+      {/* Scroll Runway for Continuous 3D Camera Tour (5 sections, desktop only) */}
+      <div className="pointer-events-none relative z-0 h-screen min-[901px]:h-[480vh]" aria-hidden="true" />
 
-      {/* SVG Overlay above the shadow scrim (z-[15]): thin cursor-to-anchor lines + bright yellow ring */}
+      {/* SVG Overlay above the shadow scrim (z-[15], desktop > 900px only): thin cursor-to-anchor lines + bright yellow ring */}
       <svg
         aria-hidden="true"
-        className="pointer-events-none fixed inset-0 z-[15] hidden md:block h-full w-full"
+        className="pointer-events-none fixed inset-0 z-[15] hidden min-[901px]:block h-full w-full"
       >
         <g
           ref={guideLinesGroupRef}
@@ -1257,26 +1601,32 @@ export const StudioSceneCanvas: React.FC = () => {
         }
       `}</style>
       <section
+        ref={sectionLayerRef}
         aria-live="polite"
         className={`pointer-events-none fixed inset-0 z-20 flex items-end ${
-          isTeam ? 'md:items-start md:pt-[76px]' : 'md:items-center'
-        } px-5 pb-7 pt-6 sm:px-8 md:px-10 lg:px-14 transition-all duration-500 ${
+          isTeam ? 'min-[901px]:items-start min-[901px]:pt-[76px]' : 'min-[901px]:items-center'
+        } px-5 pb-24 min-[901px]:pb-7 pt-6 sm:px-8 md:px-10 lg:px-14 transition-all duration-500 ${
           !sceneReady
-            ? 'opacity-0 translate-y-3 md:translate-y-0 md:-translate-x-4'
-            : 'opacity-100 translate-y-0 md:translate-x-0'
+            ? 'opacity-0 translate-y-3 min-[901px]:translate-y-0 min-[901px]:-translate-x-4'
+            : focusedAuthorIdx !== null
+              ? 'opacity-0 pointer-events-none'
+              : 'opacity-100 translate-y-0 min-[901px]:translate-x-0'
         }`}
       >
         <div
           key={activeIntent}
+          data-allow-touch-scroll="true"
           style={{ animation: 'ddHeroTextIn 380ms cubic-bezier(0.22, 1, 0.36, 1) both' }}
           className={`${
-            isOverview ? 'pointer-events-none' : 'pointer-events-auto'
-          } max-h-[56vh] md:max-h-[calc(100vh-48px)] overflow-y-auto pr-1 ${
+            isOverview || phoneOpen || focusedAuthorIdx !== null ? 'pointer-events-none' : 'pointer-events-auto'
+          } max-h-[52vh] min-[901px]:max-h-[calc(100vh-48px)] ${
+            isFaq ? 'flex flex-col overflow-hidden' : 'overflow-y-auto'
+          } pr-1 pb-1.5 ${
             isOverview
-              ? 'w-full md:w-[46%] lg:w-[43%] max-w-[540px]'
+              ? 'w-full min-[901px]:w-[46%] lg:w-[43%] min-[901px]:max-w-[540px]'
               : isTeam
-                ? 'w-full md:w-auto max-w-[780px]'
-                : 'w-full md:w-[46%] lg:w-[43%] max-w-[540px]'
+                ? 'w-full min-[901px]:w-auto min-[901px]:max-w-[780px]'
+                : 'w-full min-[901px]:w-[46%] lg:w-[43%] min-[901px]:max-w-[540px]'
           }`}
         >
           {isOverview ? (
@@ -1291,7 +1641,7 @@ export const StudioSceneCanvas: React.FC = () => {
 
           <p
             className={`mt-3 md:mt-4 text-[13.5px] sm:text-sm md:text-[15px] leading-relaxed text-zinc-300/90 ${
-              isTeam ? 'max-w-none md:whitespace-nowrap' : 'max-w-[52ch]'
+              isTeam ? 'max-w-none min-[901px]:whitespace-nowrap' : 'max-w-[52ch] min-[901px]:max-w-[52ch] max-[900px]:max-w-none'
             }`}
           >
             {currentMeta.description}
@@ -1311,14 +1661,20 @@ export const StudioSceneCanvas: React.FC = () => {
 
           {/* Interactive Feature Tabs Accordion synchronized with the 3D Monitor */}
           {currentMeta.features && (
-            <div className="mt-4 md:mt-5 divide-y divide-white/[0.09] border-y border-white/[0.09]">
+            <div
+              ref={featuresListRef}
+              data-allow-touch-scroll="true"
+              className="mt-4 md:mt-5 divide-y divide-white/[0.09] border-y border-white/[0.09] max-[900px]:max-h-[168px] max-[900px]:overflow-y-auto max-[900px]:pr-1.5"
+            >
               {currentMeta.features.map((feat, idx) => {
                 const isOpen = openFeatureId === feat.id;
                 return (
                   <div key={feat.id} className="py-2 md:py-2.5">
                     <button
                       type="button"
-                      onClick={() => handleSelectFeature(feat.id)}
+                      onClick={(e) =>
+                        handleSelectFeature(feat.id, e.currentTarget.parentElement)
+                      }
                       aria-expanded={isOpen}
                       className="flex w-full items-center justify-between gap-3 text-left text-[13px] md:text-[13.5px] font-medium text-zinc-100 transition-colors hover:text-amber-200 focus:outline-none"
                     >
@@ -1367,7 +1723,7 @@ export const StudioSceneCanvas: React.FC = () => {
                   <span>{ui.loadingVersions}</span>
                 </div>
               ) : (
-                <div className="flex items-center justify-between text-xs text-zinc-400">
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-zinc-400 max-[375px]:flex-col max-[375px]:items-start">
                   <div className="flex items-center gap-2">
                     <Package className="h-3.5 w-3.5 text-amber-300" />
                     <span>{ui.releaseVersion}</span>
@@ -1385,29 +1741,81 @@ export const StudioSceneCanvas: React.FC = () => {
                 </div>
               )}
 
-              {/* Direct Downloadable Installer File for Selected Version */}
-              {primaryInstallerAsset && (
-                <div>
-                  <a
-                    href={primaryInstallerAsset.downloadUrl}
-                    download={primaryInstallerAsset.name}
-                    onClick={() => triggerAssetDownload(primaryInstallerAsset)}
-                    className="btn-tactile group flex w-full items-center justify-between gap-3 rounded-xl border border-amber-300/50 bg-amber-400 px-4 py-3 text-zinc-950 shadow-lg shadow-amber-500/15 transition-all hover:bg-amber-300"
-                  >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2 text-[13.5px] md:text-sm font-semibold">
-                        <Download className="h-4 w-4 shrink-0" />
-                        <span className="truncate">{primaryInstallerAsset.label}</span>
-                      </div>
-                      <div className="mt-0.5 truncate text-[11.5px] text-zinc-900/80">
-                        {primaryInstallerAsset.subtitle}
-                      </div>
+              {/* Direct Downloadable Installer File (Windows PC) or OS-aware PC Link Copy */}
+              {!isWindowsDesktop ? (
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="inline-flex items-center gap-2 rounded-full border border-amber-400/35 bg-amber-400/12 px-3 py-1 text-xs font-medium text-amber-200">
+                      <Monitor className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+                      <span>
+                        {locale === 'uk'
+                          ? 'Доступно лише для Windows 10/11 ПК'
+                          : 'Available for Windows 10/11 PC only'}
+                      </span>
                     </div>
-                    <span className="shrink-0 rounded-md bg-zinc-950/12 px-2 py-1 font-mono text-[11px] font-semibold text-zinc-950">
-                      {primaryInstallerAsset.sizeLabel || '.exe'}
-                    </span>
-                  </a>
+                    <a
+                      href="https://github.com/iberikofer/dev-dialogue/releases"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-xs font-medium text-zinc-400 underline underline-offset-4 decoration-zinc-500/70 transition-colors hover:text-amber-300 hover:decoration-amber-300"
+                    >
+                      <span>{ui.previousVersions}</span>
+                      <ArrowUpRight className="h-3.5 w-3.5" />
+                    </a>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleCopyDownloadLink(
+                        primaryInstallerAsset?.downloadUrl ||
+                          `${window.location.origin}/?section=install`
+                      )
+                    }
+                    className="btn-tactile flex w-full items-center justify-center gap-2 rounded-xl border border-white/20 bg-[#151e2e]/95 px-4 py-2.5 text-[13px] font-semibold text-zinc-100 shadow-lg transition-colors hover:border-amber-400/50 hover:bg-[#1c283d]"
+                  >
+                    {linkCopied ? (
+                      <>
+                        <Check className="h-4 w-4 text-emerald-400" />
+                        <span className="text-emerald-300">
+                          {locale === 'uk' ? 'Посилання скопійовано!' : 'Link copied!'}
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-4 w-4 text-amber-300" />
+                        <span>
+                          {locale === 'uk'
+                            ? 'Скопіювати посилання для ПК'
+                            : 'Copy download link for PC'}
+                        </span>
+                      </>
+                    )}
+                  </button>
                 </div>
+              ) : (
+                primaryInstallerAsset && (
+                  <div>
+                    <a
+                      href={primaryInstallerAsset.downloadUrl}
+                      download={primaryInstallerAsset.name}
+                      onClick={() => triggerAssetDownload(primaryInstallerAsset)}
+                      className="btn-tactile group flex w-full items-center justify-between gap-3 rounded-xl border border-amber-300/50 bg-amber-400 px-4 py-3 text-zinc-950 shadow-lg shadow-amber-500/15 transition-all hover:bg-amber-300"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 text-[13.5px] md:text-sm font-semibold">
+                          <Download className="h-4 w-4 shrink-0" />
+                          <span className="truncate">{primaryInstallerAsset.label}</span>
+                        </div>
+                        <div className="mt-0.5 truncate text-[11.5px] text-zinc-900/80">
+                          {primaryInstallerAsset.subtitle}
+                        </div>
+                      </div>
+                      <span className="shrink-0 rounded-md bg-zinc-950/12 px-2 py-1 font-mono text-[11px] font-semibold text-zinc-950">
+                        {primaryInstallerAsset.sizeLabel || '.exe'}
+                      </span>
+                    </a>
+                  </div>
+                )
               )}
 
               {/* Subtle Download Confirmation */}
@@ -1420,17 +1828,19 @@ export const StudioSceneCanvas: React.FC = () => {
                 </div>
               )}
 
-              <div className="pt-0.5">
-                <a
-                  href="https://github.com/iberikofer/dev-dialogue/releases"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-400 transition-colors hover:text-amber-300 hover:underline underline-offset-4"
-                >
-                  <span>{ui.previousVersions}</span>
-                  <ArrowUpRight className="h-3.5 w-3.5" />
-                </a>
-              </div>
+              {isWindowsDesktop && (
+                <div className="pt-0.5">
+                  <a
+                    href="https://github.com/iberikofer/dev-dialogue/releases"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-400 underline underline-offset-4 decoration-zinc-500/70 transition-colors hover:text-amber-300 hover:decoration-amber-300"
+                  >
+                    <span>{ui.previousVersions}</span>
+                    <ArrowUpRight className="h-3.5 w-3.5" />
+                  </a>
+                </div>
+              )}
             </div>
           )}
 
@@ -1465,27 +1875,13 @@ export const StudioSceneCanvas: React.FC = () => {
           {/* Interactive FAQ Accordion synchronized with 3D Notebook Page Turns (with scroll safe-zone) */}
           {currentMeta.faq && (
             <div
-              onWheel={(e) => {
-                const list = faqListRef.current;
-                if (!list) return;
-                const insideList = list.contains(e.target as Node);
-                if (!insideList) {
-                  list.scrollTop += e.deltaY;
-                  e.preventDefault();
-                  return;
-                }
-                const atTop = list.scrollTop <= 0 && e.deltaY < 0;
-                const atBottom =
-                  list.scrollTop + list.clientHeight >= list.scrollHeight - 1 && e.deltaY > 0;
-                if (atTop || atBottom) {
-                  e.preventDefault();
-                }
-              }}
-              className="mt-2 -mx-3 px-3 py-2.5"
+              ref={faqWrapperRef}
+              className="mt-2 -mx-3 flex min-h-0 flex-1 flex-col px-3 pt-2.5 pb-1"
             >
               <div
                 ref={faqListRef}
-                className="max-h-[42vh] overflow-y-auto overscroll-contain pr-1.5 divide-y divide-white/[0.1] border-y border-white/[0.1]"
+                data-allow-touch-scroll="true"
+                className="max-h-[30vh] min-[901px]:max-h-[42vh] overflow-y-auto overscroll-contain pr-1.5 divide-y divide-white/[0.1] border-y border-white/[0.1] max-[900px]:rounded-xl max-[900px]:border max-[900px]:border-white/12 max-[900px]:bg-[#090d14]/78 max-[900px]:px-3 max-[900px]:backdrop-blur-md"
               >
                 {currentMeta.faq.map((item, idx) => {
                   const isOpen = openFaqIndex === idx;
@@ -1493,7 +1889,9 @@ export const StudioSceneCanvas: React.FC = () => {
                     <div key={item.question} className="py-2.5 md:py-3">
                       <button
                         type="button"
-                        onClick={() => handleSelectFaq(idx)}
+                        onClick={(e) =>
+                          handleSelectFaq(idx, e.currentTarget.parentElement)
+                        }
                         aria-expanded={isOpen}
                         className="flex w-full items-center justify-between gap-3 text-left text-[13.5px] md:text-sm font-medium text-zinc-100 transition-colors hover:text-amber-200 focus:outline-none"
                       >
@@ -1532,10 +1930,44 @@ export const StudioSceneCanvas: React.FC = () => {
           {/* Actions (for Overview / Authors) */}
           {(currentMeta.primaryAction || currentMeta.secondaryAction) && (
             <div
-              className={`pointer-events-auto ${isTeam ? 'mt-3' : 'mt-4 md:mt-6'} flex flex-wrap items-center gap-2.5 md:gap-3`}
+              className={`pointer-events-auto ${isTeam ? 'mt-3' : 'mt-4 md:mt-6'} flex flex-wrap items-center gap-2.5 md:gap-3 ${
+                activeIntent === 'authors' ? 'max-[900px]:w-full' : ''
+              }`}
             >
               {currentMeta.primaryAction &&
-                (currentMeta.primaryAction.navigateToIntent ? (
+                (currentMeta.primaryAction.isDownload && !isWindowsDesktop ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleCopyDownloadLink(`${window.location.origin}/?section=install`)
+                    }
+                    className="btn-tactile inline-flex items-center gap-2.5 rounded-xl border border-amber-400/35 bg-[#151e2e]/90 px-3.5 py-2 text-left shadow-lg backdrop-blur-md transition-colors hover:border-amber-400/60 hover:bg-[#1c283d]"
+                  >
+                    {linkCopied ? (
+                      <Check className="h-4 w-4 shrink-0 text-emerald-400" />
+                    ) : (
+                      <Monitor className="h-4 w-4 shrink-0 text-amber-300" />
+                    )}
+                    <span className="flex flex-col leading-tight">
+                      <span className="text-[12.5px] font-semibold text-amber-200">
+                        {locale === 'uk' ? 'Лише для Windows 10/11' : 'Windows 10/11 only'}
+                      </span>
+                      <span
+                        className={`mt-0.5 text-[10.5px] ${
+                          linkCopied ? 'text-emerald-300 font-medium' : 'text-zinc-300/80'
+                        }`}
+                      >
+                        {linkCopied
+                          ? locale === 'uk'
+                            ? 'Посилання скопійовано!'
+                            : 'Link copied!'
+                          : locale === 'uk'
+                            ? 'Натисніть, щоб скопіювати лінк'
+                            : 'Tap to copy PC link'}
+                      </span>
+                    </span>
+                  </button>
+                ) : currentMeta.primaryAction.navigateToIntent ? (
                   <button
                     type="button"
                     onClick={() =>
@@ -1555,7 +1987,11 @@ export const StudioSceneCanvas: React.FC = () => {
                     href={currentMeta.primaryAction.href}
                     target={currentMeta.primaryAction.external ? '_blank' : undefined}
                     rel={currentMeta.primaryAction.external ? 'noopener noreferrer' : undefined}
-                    className="btn-tactile inline-flex items-center gap-2 rounded-xl bg-amber-400 px-4 py-2 md:px-5 md:py-2.5 text-[13px] md:text-sm font-semibold text-zinc-950 shadow-lg shadow-amber-500/20 hover:bg-amber-300"
+                    className={`btn-tactile inline-flex items-center gap-2 rounded-xl bg-amber-400 px-4 py-2 md:px-5 md:py-2.5 text-[13px] md:text-sm font-semibold text-zinc-950 shadow-lg shadow-amber-500/20 hover:bg-amber-300 ${
+                      activeIntent === 'authors'
+                        ? 'max-[900px]:flex-1 max-[900px]:min-w-[200px] max-[900px]:justify-center'
+                        : ''
+                    }`}
                   >
                     {currentMeta.primaryAction.isDownload ? (
                       <Download className="h-4 w-4" />
@@ -1565,6 +2001,21 @@ export const StudioSceneCanvas: React.FC = () => {
                     <span>{currentMeta.primaryAction.label}</span>
                   </a>
                 ))}
+
+              {activeIntent === 'authors' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPhoneSubmitStatus('idle');
+                    contactModalOpenRef.current = true;
+                    setContactModalOpen(true);
+                  }}
+                  className="btn-tactile inline-flex min-[901px]:hidden flex-1 min-w-[200px] items-center justify-center gap-2 rounded-xl border border-white/20 bg-[#151e2e]/95 px-4 py-2 text-[13px] font-semibold text-zinc-100 shadow-lg hover:border-amber-400/50 hover:bg-[#1c283d]"
+                >
+                  <MessageSquare className="h-4 w-4 text-amber-300" />
+                  <span>{locale === 'uk' ? 'Зворотній звʼязок' : 'Contact Us'}</span>
+                </button>
+              )}
 
               {currentMeta.secondaryAction && (
                 <a
@@ -1582,7 +2033,7 @@ export const StudioSceneCanvas: React.FC = () => {
         </div>
       </section>
 
-      {/* Minimalist Vertical Right-Side Dot Rail with Scroll Progress Track */}
+      {/* Minimalist Vertical Right-Side Dot Rail with Scroll Progress Track (Desktop > 900px) */}
       <nav
         aria-label={ui.navAria}
         onMouseEnter={() => {
@@ -1591,13 +2042,13 @@ export const StudioSceneCanvas: React.FC = () => {
         onMouseLeave={() => {
           navHoveredRef.current = false;
         }}
-        className="fixed right-3.5 sm:right-5 lg:right-7 top-[24%] md:top-1/2 z-30 -translate-y-1/2 flex flex-col items-end"
+        className="pointer-events-none fixed right-0.5 sm:right-1 lg:right-1.5 top-[24%] md:top-1/2 z-30 -translate-y-1/2 hidden min-[901px]:flex flex-col items-end"
       >
-        <div className="relative flex flex-col items-end gap-3 md:gap-3.5">
+        <div className="relative flex flex-col items-end">
           {/* Vertical progress track spanning center-to-center between first and last dot */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute top-3 bottom-3 md:top-3.5 md:bottom-3.5 right-[5px] z-0 w-[2px] rounded-full bg-white/15"
+            className="pointer-events-none absolute top-[18px] bottom-[18px] md:top-[21px] md:bottom-[21px] right-[15px] z-0 w-[2px] rounded-full bg-white/15"
           >
             {/* Already-scrolled amber fill (60fps RAF-smoothed) */}
             <div
@@ -1608,7 +2059,7 @@ export const StudioSceneCanvas: React.FC = () => {
             {/* Traveling yellow liquid droplet that glides along the line and merges into section dots */}
             <div
               ref={progressDotRef}
-              className="absolute left-1/2 h-3 w-2.5 rounded-full bg-amber-300 shadow-[0_0_12px_rgba(251,191,36,0.95)] will-change-transform"
+              className="absolute left-1/2 h-3.5 w-3 rounded-full bg-amber-300 shadow-[0_0_14px_rgba(251,191,36,0.95)] will-change-transform"
               style={{ top: '0%', opacity: 0, transform: 'translate(-50%, -50%) scale(1, 1)' }}
             />
           </div>
@@ -1621,24 +2072,25 @@ export const StudioSceneCanvas: React.FC = () => {
               key={intent.id}
               type="button"
               onClick={() => handleSelectIntent(intent.id)}
+              aria-label={intent.label}
               aria-current={isActive ? 'step' : undefined}
-              className="group relative z-20 flex h-6 md:h-7 items-center gap-2.5 md:gap-3 focus:outline-none"
+              className="pointer-events-auto group relative z-20 flex h-9 md:h-[42px] items-center justify-center pl-2.5 pr-2 focus:outline-none"
             >
               <span
-                className={`rounded-full border px-2.5 py-0.5 md:px-3 md:py-1 text-[11px] md:text-xs font-medium transition-all duration-200 ${
+                className={`pointer-events-none absolute right-full top-1/2 mr-1 -translate-y-1/2 whitespace-nowrap rounded-full border px-2.5 py-0.5 md:px-3 md:py-1 text-[11px] md:text-xs font-medium transition-all duration-200 ${
                   isActive
                     ? 'translate-x-0 opacity-100 border-white/[0.14] bg-[#0b101a]/92 text-zinc-100 shadow-lg'
-                    : 'translate-x-2 opacity-0 pointer-events-none border-white/[0.1] bg-[#0b101a]/88 text-zinc-300 group-hover:translate-x-0 group-hover:opacity-100'
+                    : 'translate-x-2 opacity-0 border-white/[0.1] bg-[#0b101a]/88 text-zinc-300 group-hover:translate-x-0 group-hover:opacity-100'
                 }`}
               >
                 {intent.label}
               </span>
 
-              <span className="relative z-20 flex h-3 w-3 shrink-0 items-center justify-center">
+              <span className="relative z-20 flex h-4 w-4 shrink-0 items-center justify-center">
                 <svg
                   aria-hidden="true"
                   viewBox="0 0 22 22"
-                  className="pointer-events-none absolute left-1/2 top-1/2 h-[22px] w-[22px] -translate-x-1/2 -translate-y-1/2 -rotate-90 overflow-visible"
+                  className="pointer-events-none absolute left-1/2 top-1/2 h-[26px] w-[26px] -translate-x-1/2 -translate-y-1/2 -rotate-90 overflow-visible"
                 >
                   <circle
                     ref={(el) => {
@@ -1660,7 +2112,7 @@ export const StudioSceneCanvas: React.FC = () => {
                   ref={(el) => {
                     railDotRefs.current[idx] = el;
                   }}
-                  className="relative z-20 h-2.5 w-2.5 rounded-full border will-change-transform"
+                  className="relative z-20 h-3.5 w-3.5 rounded-full border will-change-transform"
                   style={{
                     backgroundColor: idx === 0 ? '#fbbf24' : '#090d14',
                     borderColor: idx === 0 ? 'rgba(251, 191, 36, 1)' : 'rgba(255, 255, 255, 0.45)',
@@ -1674,7 +2126,7 @@ export const StudioSceneCanvas: React.FC = () => {
         })}
         </div>
         {activeIntent === 'faq' && (
-          <div className="absolute right-0 top-full mt-3 flex items-center gap-2.5 whitespace-nowrap">
+          <div className="pointer-events-none absolute right-1 top-full mt-1.5 flex items-center gap-2.5 whitespace-nowrap">
             {showReturnTopHint && (
               <span className="rounded-full border border-amber-400/25 bg-[#0b101a]/95 px-2.5 py-1 text-[11px] font-medium text-amber-200 shadow-lg">
                 {ui.returnTopHint}
@@ -1685,19 +2137,117 @@ export const StudioSceneCanvas: React.FC = () => {
               onClick={() => {
                 setShowReturnTopHint(false);
                 try {
-                  window.sessionStorage.setItem('dd_studio_top_hint_seen', '1');
+                  window.localStorage.setItem('dd_studio_top_hint_seen', '1');
                 } catch {
                   // Ignore storage errors
                 }
                 handleSelectIntent('overview');
               }}
               aria-label={ui.returnTopHint}
-              className="group flex h-6 w-6 items-center justify-center rounded-full border border-amber-400/50 bg-[#0b101a]/90 text-amber-300 shadow-md transition-colors duration-200 hover:border-amber-300 hover:bg-amber-400/20"
+              className="pointer-events-auto group flex h-6 w-6 items-center justify-center rounded-full border border-amber-400/50 bg-[#0b101a]/90 text-amber-300 shadow-md transition-colors duration-200 hover:border-amber-300 hover:bg-amber-400/20"
             >
               <ArrowUp className="h-3.5 w-3.5 transition-transform duration-200 group-hover:-translate-y-0.5" />
             </button>
           </div>
         )}
+      </nav>
+
+      {/* Responsive Bottom Horizontal Navigation (<= 900px; >= 375px shows dots + arrows, < 375px shows 2 full-width arrow buttons) */}
+      <nav
+        aria-label={ui.navAria}
+        className="fixed inset-x-3 bottom-3.5 z-30 flex flex-col items-center min-[374px]:inset-x-auto min-[374px]:left-1/2 min-[374px]:-translate-x-1/2 min-[901px]:hidden"
+      >
+        <div className="pointer-events-none relative z-20 -mb-[1px] flex items-end justify-center max-[373px]:mb-1.5">
+          {/* Left concave fillet (opaque #151e2e covers the tab's vertical border and aligns 1:1 with dot-bar border-t) */}
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 12 12"
+            className="relative z-10 -mr-[2px] h-3 w-3 shrink-0 max-[373px]:hidden"
+          >
+            <path d="M 11.5 0 Q 11.5 11.5 0 11.5 L 0 12 L 12 12 L 12 0 Z" fill="#151e2e" />
+            <path d="M 11.5 0 Q 11.5 11.5 0 11.5" fill="none" stroke="rgba(255, 255, 255, 0.25)" strokeWidth="1" />
+          </svg>
+          <div className="rounded-t-xl border-x border-t border-b-0 border-white/25 bg-[#151e2e] px-3.5 py-1 text-[11px] font-medium text-zinc-100 max-[373px]:rounded-full max-[373px]:border">
+            {currentMeta.label}
+          </div>
+          {/* Right concave fillet (opaque #151e2e covers the tab's vertical border and aligns 1:1 with dot-bar border-t) */}
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 12 12"
+            className="relative z-10 -ml-[2px] h-3 w-3 shrink-0 max-[373px]:hidden"
+          >
+            <path d="M 0.5 0 Q 0.5 11.5 12 11.5 L 12 12 L 0 12 L 0 0 Z" fill="#151e2e" />
+            <path d="M 0.5 0 Q 0.5 11.5 12 11.5" fill="none" stroke="rgba(255, 255, 255, 0.25)" strokeWidth="1" />
+          </svg>
+        </div>
+
+        <div className="flex w-full items-center justify-center gap-2.5 min-[374px]:w-auto">
+          <button
+            type="button"
+            disabled={!prevIntent}
+            onClick={() => prevIntent && handleSelectIntent(prevIntent.id)}
+            aria-label={prevIntent ? getLocalizedIntent(prevIntent, locale).label : 'Previous'}
+            className="btn-tactile flex h-10 flex-1 items-center justify-center rounded-xl border border-white/25 bg-[#151e2e] px-3 text-zinc-100 shadow-xl shadow-black/60 transition-colors hover:border-white/40 hover:bg-[#1c283d] hover:text-white disabled:pointer-events-none disabled:opacity-40 min-[374px]:w-10 min-[374px]:flex-none min-[374px]:px-0"
+          >
+            <ChevronLeft className="h-4 w-4" />
+          </button>
+
+          <div className="relative flex h-10 items-center gap-3 rounded-xl border border-white/25 bg-[#151e2e] px-4 shadow-xl shadow-black/60 max-[373px]:hidden">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute left-[26px] right-[26px] top-1/2 h-[2px] -translate-y-1/2 rounded-full bg-white/20"
+            >
+              <div
+                ref={horizProgressFillRef}
+                className="h-full rounded-full bg-amber-400/85"
+                style={{ width: '0%' }}
+              />
+              <div
+                ref={horizProgressDotRef}
+                className="absolute top-1/2 h-2.5 w-3 rounded-full bg-amber-300 shadow-[0_0_12px_rgba(251,191,36,0.95)] will-change-transform"
+                style={{ left: '0%', opacity: 0, transform: 'translate(-50%, -50%) scale(1, 1)' }}
+              />
+            </div>
+
+            {STUDIO_INTENTS.map((rawIntent, idx) => {
+              const intent = getLocalizedIntent(rawIntent, locale);
+              const isActive = intent.id === activeIntent;
+              return (
+                <button
+                  key={intent.id}
+                  type="button"
+                  onClick={() => handleSelectIntent(intent.id)}
+                  aria-label={intent.label}
+                  aria-current={isActive ? 'step' : undefined}
+                  className="relative z-10 flex h-5 w-5 items-center justify-center focus:outline-none"
+                >
+                  <span
+                    ref={(el) => {
+                      horizRailDotRefs.current[idx] = el;
+                    }}
+                    className="h-2.5 w-2.5 rounded-full border will-change-transform"
+                    style={{
+                      backgroundColor: idx === 0 ? '#fbbf24' : '#0d1420',
+                      borderColor: idx === 0 ? 'rgba(251, 191, 36, 1)' : 'rgba(255, 255, 255, 0.55)',
+                      transform: idx === 0 ? 'scale(1.25)' : 'scale(1)',
+                      boxShadow: idx === 0 ? '0 0 10px rgba(242, 180, 88, 0.85)' : 'none',
+                    }}
+                  />
+                </button>
+              );
+            })}
+          </div>
+
+          <button
+            type="button"
+            disabled={!nextIntent}
+            onClick={() => nextIntent && handleSelectIntent(nextIntent.id)}
+            aria-label={nextIntent ? getLocalizedIntent(nextIntent, locale).label : 'Next'}
+            className="btn-tactile flex h-10 flex-1 items-center justify-center rounded-xl border border-white/25 bg-[#151e2e] px-3 text-zinc-100 shadow-xl shadow-black/60 transition-colors hover:border-white/40 hover:bg-[#1c283d] hover:text-white disabled:pointer-events-none disabled:opacity-40 min-[374px]:w-10 min-[374px]:flex-none min-[374px]:px-0"
+          >
+            <ChevronRight className="h-4 w-4" />
+          </button>
+        </div>
       </nav>
 
       {/* First-Visit Eco Lighting Mode Hint Popup positioned above the 3D Wall Switch */}
@@ -1781,12 +2331,188 @@ export const StudioSceneCanvas: React.FC = () => {
         </div>
       )}
 
+      {/* First-Visit Developer Frames Hint Popup positioned in top-right free space */}
+      {sceneReady && showTeamHint && activeIntent === 'team' && focusedAuthorIdx === null && (
+        <div
+          role="status"
+          className="fixed right-4 top-4 min-[901px]:right-14 min-[901px]:top-5 z-30 w-[min(300px,calc(100vw-2rem))] rounded-2xl border border-amber-400/35 bg-[#0b101a]/95 p-3.5 text-zinc-100 shadow-2xl shadow-black/70 backdrop-blur-md"
+        >
+          <div className="flex items-start gap-2.5">
+            <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-400/15 text-amber-300">
+              <Lightbulb className="h-4 w-4" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-zinc-100">
+                  {locale === 'uk' ? 'Детальний перегляд рамок' : 'Inspect Developer Frames'}
+                </p>
+                <button
+                  type="button"
+                  onClick={dismissTeamHint}
+                  aria-label="Close"
+                  className="rounded-md p-0.5 text-zinc-400 transition-colors hover:bg-white/10 hover:text-white"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              <p className="mt-1 text-[11.5px] leading-relaxed text-zinc-300/90">
+                {locale === 'uk'
+                  ? 'Натисніть на будь-яку рамку розробника, щоб наблизити камеру й роздивитися інформацію ближче.'
+                  : 'Click any developer frame to zoom in and inspect their details up close.'}
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Developer Frame Focus Controls (Close + Prev/Next Frame) */}
+      {focusedAuthorIdx !== null && activeIntent === 'team' && (
+        <>
+          <button
+            type="button"
+            onClick={() => controllerRef.current?.focusAuthorFrame(null)}
+            aria-label={locale === 'uk' ? 'Вийти з перегляду рамки' : 'Exit frame view'}
+            className="btn-tactile fixed right-4 top-5 sm:right-6 z-30 flex h-10 w-10 items-center justify-center rounded-xl border border-white/25 bg-[#151e2e]/95 text-zinc-100 shadow-xl shadow-black/60 backdrop-blur-md transition-colors hover:border-amber-400/60 hover:bg-[#1c283d] hover:text-white"
+          >
+            <X className="h-5 w-5" />
+          </button>
+
+          <div className="fixed left-3 sm:left-6 top-1/2 -translate-y-1/2 z-30">
+            <button
+              type="button"
+              onClick={() =>
+                controllerRef.current?.focusAuthorFrame((focusedAuthorIdx - 1 + 4) % 4)
+              }
+              aria-label={locale === 'uk' ? 'Попередній розробник' : 'Previous developer'}
+              className="btn-tactile flex h-11 w-11 items-center justify-center rounded-xl border border-white/25 bg-[#151e2e]/95 text-zinc-100 shadow-xl shadow-black/60 backdrop-blur-md transition-colors hover:border-amber-400/60 hover:bg-[#1c283d] hover:text-white"
+            >
+              <ChevronLeft className="h-5 w-5" />
+            </button>
+          </div>
+
+          <div className="fixed right-3 min-[901px]:right-14 top-1/2 -translate-y-1/2 z-30">
+            <button
+              type="button"
+              onClick={() =>
+                controllerRef.current?.focusAuthorFrame((focusedAuthorIdx + 1) % 4)
+              }
+              aria-label={locale === 'uk' ? 'Наступний розробник' : 'Next developer'}
+              className="btn-tactile flex h-11 w-11 items-center justify-center rounded-xl border border-white/25 bg-[#151e2e]/95 text-zinc-100 shadow-xl shadow-black/60 backdrop-blur-md transition-colors hover:border-amber-400/60 hover:bg-[#1c283d] hover:text-white"
+            >
+              <ChevronRight className="h-5 w-5" />
+            </button>
+          </div>
+        </>
+      )}
+
+      {/* Standalone Contact Form Modal for <= 900px (without 3D phone animation) */}
+      {contactModalOpen && (
+        <div
+          onClick={closePhoneOverlay}
+          className="fixed inset-0 z-40 flex items-center justify-center bg-black/65 p-4 backdrop-blur-md"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative w-full max-w-[360px] rounded-2xl border border-white/20 bg-[#0b101a]/98 p-5 text-zinc-100 shadow-2xl shadow-black/80"
+          >
+            <button
+              type="button"
+              onClick={closePhoneOverlay}
+              aria-label="Close"
+              className="absolute right-3.5 top-3.5 rounded-lg p-1 text-zinc-400 transition-colors hover:bg-white/10 hover:text-white"
+            >
+              <X className="h-4 w-4" />
+            </button>
+
+            {phoneSubmitStatus === 'success' ? (
+              <div className="flex flex-col items-center justify-center gap-3 py-8 text-center">
+                <CheckCircle2 className="h-12 w-12 text-emerald-400" />
+                <p className="text-sm font-semibold text-emerald-400">{ui.phoneFormSent}</p>
+              </div>
+            ) : phoneSubmitStatus === 'error' ? (
+              <div className="flex flex-col items-center justify-center gap-3 py-6 text-center">
+                <div className="flex h-12 w-12 items-center justify-center rounded-full border-2 border-orange-400 bg-orange-500/15 text-xl font-extrabold text-orange-400">
+                  !
+                </div>
+                <p className="text-xs leading-relaxed font-medium text-orange-300">
+                  {ui.phoneFormError}
+                </p>
+              </div>
+            ) : (
+              <>
+                <h3 className="text-center text-base font-extrabold tracking-tight text-amber-400">
+                  {ui.phoneFormHeading}
+                </h3>
+                <form onSubmit={handleContactSubmit} className="mt-3.5 space-y-2.5">
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-zinc-400">
+                      {ui.phoneFormName} *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={contactDraft.name}
+                      onChange={(e) => updateContactField('name', e.target.value)}
+                      className="w-full rounded-lg border border-white/15 bg-[#101622] px-3 py-2 text-xs text-zinc-100 outline-none transition-colors focus:border-amber-400/75"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-zinc-400">
+                      {ui.phoneFormEmail} *
+                    </label>
+                    <input
+                      type="email"
+                      required
+                      value={contactDraft.email}
+                      onChange={(e) => updateContactField('email', e.target.value)}
+                      className="w-full rounded-lg border border-white/15 bg-[#101622] px-3 py-2 text-xs text-zinc-100 outline-none transition-colors focus:border-amber-400/75"
+                    />
+                  </div>
+                  <div>
+                    <div className="mb-1 flex items-center justify-between text-[11px] font-medium text-zinc-400">
+                      <span>{ui.phoneFormSubject}</span>
+                      <span className="text-[10px] text-zinc-500">{ui.phoneFormSubjectOpt}</span>
+                    </div>
+                    <input
+                      type="text"
+                      value={contactDraft.subject}
+                      onChange={(e) => updateContactField('subject', e.target.value)}
+                      className="w-full rounded-lg border border-white/15 bg-[#101622] px-3 py-2 text-xs text-zinc-100 outline-none transition-colors focus:border-amber-400/75"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-zinc-400">
+                      {ui.phoneFormMessage} *
+                    </label>
+                    <textarea
+                      required
+                      rows={3}
+                      value={contactDraft.message}
+                      onChange={(e) => updateContactField('message', e.target.value)}
+                      className="w-full resize-none rounded-lg border border-white/15 bg-[#101622] px-3 py-2 text-xs text-zinc-100 outline-none transition-colors focus:border-amber-400/75"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={phoneSubmitting}
+                    className="btn-tactile mt-1 flex w-full items-center justify-center gap-1.5 rounded-lg bg-amber-400 px-3 py-2.5 text-xs font-semibold text-zinc-950 shadow-lg shadow-amber-500/20 transition-colors hover:bg-amber-300 disabled:opacity-60"
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    <span>{phoneSubmitting ? ui.phoneFormSending : ui.phoneFormSubmit}</span>
+                  </button>
+                </form>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Gradual Blur Backdrop with Unblurred 3D Phone Cutout (leaves UA/EN switcher & dot rail at z-30) */}
       <div
         ref={phoneBlurRef}
         onClick={closePhoneOverlay}
         style={{ opacity: 0, pointerEvents: 'none' }}
-        className="fixed inset-0 z-[25]"
+        className="fixed -inset-6 z-[25]"
       />
 
       {/* Interactive Contact Form aligned directly inside the 3D Phone's Screen */}
