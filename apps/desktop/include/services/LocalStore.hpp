@@ -8,6 +8,7 @@
 #include <optional>
 
 #include "models/ApiContracts.hpp"
+#include "models/CloudSyncModels.hpp"
 #include "models/StudyPlanModels.hpp"
 
 namespace devdialogue::services {
@@ -20,6 +21,7 @@ class LocalStore : public QObject {
 
 public:
     static constexpr int CurrentSchemaVersion = 1;
+    static constexpr int CloudSyncSchemaVersion = 1;
 
     explicit LocalStore(QObject* parent = nullptr);
     explicit LocalStore(const QString& storageFilePath, QObject* parent = nullptr);
@@ -85,9 +87,15 @@ public:
     int blitzBestTimeSeconds() const { return m_blitzBestTimeSeconds; }
     void updateBlitzRecord(int score, int elapsedSeconds);
 
+    // Cloud interview sync queue (versioned independently via CloudSyncSchemaVersion)
+    const QVector<models::CloudSyncQueueItem>& cloudSyncItems() const { return m_cloudSyncItems; }
+    std::optional<models::CloudSyncQueueItem> cloudSyncItem(const QString& clientInterviewId) const;
+    void upsertCloudSyncItem(const models::CloudSyncQueueItem& item);
+
 signals:
     void profileChanged();
     void storeChanged();
+    void cloudSyncChanged();
 
 private:
     void load();
@@ -111,6 +119,7 @@ private:
     QSet<QString> m_completedInterviewDirections;
     int m_blitzBestScore{0};
     int m_blitzBestTimeSeconds{0};
+    QVector<models::CloudSyncQueueItem> m_cloudSyncItems;
 };
 
 } // namespace devdialogue::services

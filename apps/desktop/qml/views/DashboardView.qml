@@ -107,6 +107,25 @@ AppPage {
                     font.pixelSize: Typography.base
                     font.weight: Typography.bold
                 }
+                Badge {
+                    visible: cloudSyncVM.hasPendingOrFailed
+                    tone: cloudSyncVM.failedCount > 0 ? "red" : "amber"
+                    text: cloudSyncVM.failedCount > 0
+                        ? I18n.t("Помилка синхр.: %1", "Sync failed: %1").arg(cloudSyncVM.failedCount)
+                        : I18n.t("Очікує синхр.: %1", "Pending sync: %1").arg(cloudSyncVM.pendingCount)
+                }
+                TactileButton {
+                    visible: cloudSyncVM.hasPendingOrFailed || cloudSyncVM.syncing
+                    variant: "secondary"
+                    implicitHeight: 30
+                    iconLeft: "refresh-cw"
+                    iconSize: 13
+                    enabled: !cloudSyncVM.syncing
+                    text: cloudSyncVM.syncing
+                        ? I18n.t("Синхронізація...", "Syncing...")
+                        : I18n.t("Синхронізувати", "Sync")
+                    onClicked: cloudSyncVM.syncNow()
+                }
                 MonoText {
                     visible: !dashboardVM.loading
                     text: I18n.t("Усього: %1", "Total: %1").arg(dashboardVM.interviewCount)
@@ -224,6 +243,8 @@ AppPage {
                     required property bool isCompleted
                     required property bool hasScore
                     required property int score
+                    required property string syncStatus
+                    required property string syncError
 
                     width: rows.width
                     height: page.rowHeight
@@ -283,10 +304,27 @@ AppPage {
                         Item {
                             width: page.columnWidth(3, table.width)
                             height: row.height
-                            Badge {
+                            Row {
                                 anchors.verticalCenter: parent.verticalCenter
-                                tone: row.isCompleted ? "emerald" : "blue"
-                                text: row.isCompleted ? qsTr("Completed") : qsTr("In progress")
+                                spacing: 6
+                                Badge {
+                                    tone: row.isCompleted ? "emerald" : "blue"
+                                    text: row.isCompleted ? qsTr("Completed") : qsTr("In progress")
+                                }
+                                Badge {
+                                    visible: row.syncStatus !== ""
+                                    tone: row.syncStatus === "synced" ? "emerald"
+                                        : (row.syncStatus === "failed" ? "red" : "amber")
+                                    text: row.syncStatus === "synced"
+                                        ? I18n.t("Хмара", "Synced")
+                                        : (row.syncStatus === "failed"
+                                            ? I18n.t("Помилка", "Failed")
+                                            : I18n.t("Очікує", "Pending"))
+                                    AppToolTip {
+                                        visible: parent.hovered && row.syncError !== ""
+                                        text: row.syncError
+                                    }
+                                }
                             }
                         }
                         MonoText {

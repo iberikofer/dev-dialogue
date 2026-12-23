@@ -52,6 +52,7 @@ set(DESKTOP_UI_VIEWMODEL_SOURCES
     src/viewmodels/AdminViewModel.cpp
     src/viewmodels/BackendStatusViewModel.cpp
     src/viewmodels/ChatViewModel.cpp
+    src/viewmodels/CloudSyncViewModel.cpp
     src/viewmodels/DailyQuestionViewModel.cpp
     src/viewmodels/DashboardViewModel.cpp
     src/viewmodels/DemoData.cpp
@@ -75,6 +76,7 @@ set(DESKTOP_UI_VIEWMODEL_HEADERS
     include/viewmodels/AdminViewModel.hpp
     include/viewmodels/BackendStatusViewModel.hpp
     include/viewmodels/ChatViewModel.hpp
+    include/viewmodels/CloudSyncViewModel.hpp
     include/viewmodels/DailyQuestionViewModel.hpp
     include/viewmodels/DashboardViewModel.hpp
     include/viewmodels/DemoData.hpp
@@ -104,6 +106,7 @@ add_executable(DevDialogue
     
     # Models & Contracts
     include/models/ApiContracts.hpp
+    include/models/CloudSyncModels.hpp
     include/models/PreparationModels.hpp
     include/models/StudyPlanModels.hpp
     include/models/TrainingModels.hpp
@@ -118,6 +121,8 @@ add_executable(DevDialogue
     include/services/InMemorySecureStorage.hpp
     include/services/QtKeychainSecureStorage.hpp
     include/services/AuthService.hpp
+    include/services/ICloudSyncService.hpp
+    include/services/CloudSyncService.hpp
     include/services/InterviewService.hpp
     include/services/LeaderboardService.hpp
     include/services/AdminService.hpp
@@ -136,6 +141,7 @@ add_executable(DevDialogue
     src/services/InMemorySecureStorage.cpp
     src/services/QtKeychainSecureStorage.cpp
     src/services/AuthService.cpp
+    src/services/CloudSyncService.cpp
     src/services/InterviewService.cpp
     src/services/LeaderboardService.cpp
     src/services/AdminService.cpp

@@ -17,6 +17,7 @@
 #include "services/AdminService.hpp"
 #include "services/AuthService.hpp"
 #include "services/AvatarWebViewHost.hpp"
+#include "services/CloudSyncService.hpp"
 #include "services/DemoPreparationService.hpp"
 #include "services/InterviewService.hpp"
 #include "services/LeaderboardService.hpp"
@@ -32,6 +33,7 @@
 #include "viewmodels/AuthViewModel.hpp"
 #include "viewmodels/BackendStatusViewModel.hpp"
 #include "viewmodels/ChatViewModel.hpp"
+#include "viewmodels/CloudSyncViewModel.hpp"
 #include "viewmodels/DailyQuestionViewModel.hpp"
 #include "viewmodels/DashboardViewModel.hpp"
 #include "viewmodels/FormValidator.hpp"
@@ -178,6 +180,13 @@ int main(int argc, char *argv[]) {
   auto leaderboardVM = std::make_unique<viewmodels::LeaderboardViewModel>(
       leaderboardService, authService, trainingService, localStore);
 
+  auto cloudSyncService = std::make_shared<services::CloudSyncService>(
+      appConfig, apiClient, authService, interviewService, localStore);
+  auto cloudSyncVM =
+      std::make_unique<viewmodels::CloudSyncViewModel>(cloudSyncService);
+  dashboardVM->setCloudSyncService(cloudSyncService);
+  reportVM->setCloudSyncService(cloudSyncService);
+
   // While the backend is known to be down, screens go straight to their
   // local sample data instead of waiting for requests to time out.
   const auto backendOnline = [client = apiClient.get()]() {
@@ -264,15 +273,35 @@ int main(int argc, char *argv[]) {
                                          {QStringLiteral("score"), score}});
                      }
                    });
+  QObject::connect(chatVM.get(),
+                   &viewmodels::ChatViewModel::interviewCompleted,
+                   cloudSyncService.get(),
+                   [sync = cloudSyncService.get()](const QString& interviewId) {
+                     if (sync) {
+                       sync->enqueueCompletedInterview(interviewId);
+                     }
+                   });
+  QObject::connect(cloudSyncService.get(),
+                   &services::ICloudSyncService::interviewSynced,
+                   leaderboardVM.get(),
+                   [lb = QPointer(leaderboardVM.get()),
+                    dash = QPointer(dashboardVM.get())]() {
+                     if (lb) lb->refresh();
+                     if (dash) dash->refresh();
+                   });
   // Refresh dashboard data automatically when auto-started backend comes online.
   QObject::connect(apiClient.get(), &network::ApiClient::onlineStatusChanged,
                    dashboardVM.get(),
-                   [dashPtr = QPointer(dashboardVM.get()), anaPtr = QPointer(analyticsVM.get())](bool online) {
+                   [dashPtr = QPointer(dashboardVM.get()),
+                    anaPtr = QPointer(analyticsVM.get()),
+                    syncPtr = QPointer(cloudSyncService.get())](bool online) {
                      if (online) {
                        if (dashPtr) dashPtr->refresh();
                        if (anaPtr) anaPtr->refresh();
+                       if (syncPtr) syncPtr->syncNow(false);
                      }
                    });
+  cloudSyncService->syncNow(false);
 
   auto syncAdaptiveProfile = [b = QPointer(backendVM.get()),
                               daily = QPointer(dailyVM.get()),
@@ -328,6 +357,7 @@ int main(int argc, char *argv[]) {
   rootContext->setContextProperty("libraryVM", libraryVM.get());
   rootContext->setContextProperty("notesVM", notesVM.get());
   rootContext->setContextProperty("leaderboardVM", leaderboardVM.get());
+  rootContext->setContextProperty("cloudSyncVM", cloudSyncVM.get());
   rootContext->setContextProperty("apiClient", apiClient.get());
   rootContext->setContextProperty("avatarHost", avatarHost.get());
   rootContext->setContextProperty("webcamService", webcamService.get());

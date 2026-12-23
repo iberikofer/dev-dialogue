@@ -1,5 +1,6 @@
 #include "viewmodels/InterviewListModel.hpp"
 
+#include "services/ICloudSyncService.hpp"
 #include "viewmodels/ViewModelSupport.hpp"
 
 namespace devdialogue::viewmodels {
@@ -33,6 +34,14 @@ QVariant InterviewListModel::data(const QModelIndex& index, int role) const {
         return item.score.has_value();
     case ScoreRole:
         return item.score.value_or(0);
+    case SyncStatusRole:
+        return m_cloudSyncService
+            ? m_cloudSyncService->statusForInterview(QString::fromStdString(item.id))
+            : QString();
+    case SyncErrorRole:
+        return m_cloudSyncService
+            ? m_cloudSyncService->errorForInterview(QString::fromStdString(item.id))
+            : QString();
     default:
         return {};
     }
@@ -48,6 +57,8 @@ QHash<int, QByteArray> InterviewListModel::roleNames() const {
         {IsCompletedRole, "isCompleted"},
         {HasScoreRole, "hasScore"},
         {ScoreRole, "score"},
+        {SyncStatusRole, "syncStatus"},
+        {SyncErrorRole, "syncError"},
     };
 }
 
@@ -55,6 +66,18 @@ void InterviewListModel::setInterviews(std::vector<models::InterviewSummary> int
     beginResetModel();
     m_interviews = std::move(interviews);
     endResetModel();
+}
+
+void InterviewListModel::setCloudSyncService(services::ICloudSyncService* cloudSyncService) {
+    m_cloudSyncService = cloudSyncService;
+    refreshSyncStatuses();
+}
+
+void InterviewListModel::refreshSyncStatuses() {
+    if (m_interviews.empty()) {
+        return;
+    }
+    emit dataChanged(index(0, 0), index(count() - 1, 0), {SyncStatusRole, SyncErrorRole});
 }
 
 } // namespace devdialogue::viewmodels

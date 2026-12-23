@@ -31,6 +31,14 @@ std::string buildDefaultApiUrl() {
         : "http://localhost:5238";
 }
 
+std::string buildDefaultCloudApiUrl() {
+#ifdef DEV_DIALOGUE_DEFAULT_CLOUD_API_URL
+    const std::string val(DEV_DIALOGUE_DEFAULT_CLOUD_API_URL);
+    if (!val.empty()) return val;
+#endif
+    return "https://dev-dialogue-api.onrender.com";
+}
+
 std::string buildDefaultSupabaseUrl() {
 #ifdef DEV_DIALOGUE_DEFAULT_SUPABASE_URL
     const std::string val(DEV_DIALOGUE_DEFAULT_SUPABASE_URL);
@@ -50,6 +58,7 @@ std::string buildDefaultSupabaseAnonKey() {
 void loadJsonConfigFile(
     const QString& path,
     std::string& apiBaseUrl,
+    std::string& cloudApiBaseUrl,
     std::string& supabaseUrl,
     std::string& supabaseAnonKey,
     bool& onlineMode
@@ -79,6 +88,13 @@ void loadJsonConfigFile(
             const std::string v = j["apiUrl"].get<std::string>();
             if (!v.empty()) apiBaseUrl = v;
         }
+        if (j.contains("cloudApiBaseUrl") && j["cloudApiBaseUrl"].is_string()) {
+            const std::string v = j["cloudApiBaseUrl"].get<std::string>();
+            if (!v.empty()) cloudApiBaseUrl = v;
+        } else if (j.contains("cloudApiUrl") && j["cloudApiUrl"].is_string()) {
+            const std::string v = j["cloudApiUrl"].get<std::string>();
+            if (!v.empty()) cloudApiBaseUrl = v;
+        }
         if (j.contains("supabaseUrl") && j["supabaseUrl"].is_string()) {
             const std::string v = j["supabaseUrl"].get<std::string>();
             if (!v.empty()) supabaseUrl = v;
@@ -93,6 +109,7 @@ void loadJsonConfigFile(
 
 void loadLocalFeatureOverrides(
     std::string& apiBaseUrl,
+    std::string& cloudApiBaseUrl,
     std::string& supabaseUrl,
     std::string& supabaseAnonKey,
     bool& onlineMode
@@ -104,7 +121,7 @@ void loadLocalFeatureOverrides(
     if (appDir.isEmpty()) {
         return;
     }
-    loadJsonConfigFile(QDir(appDir).filePath(QStringLiteral("config.json")), apiBaseUrl, supabaseUrl, supabaseAnonKey, onlineMode);
+    loadJsonConfigFile(QDir(appDir).filePath(QStringLiteral("config.json")), apiBaseUrl, cloudApiBaseUrl, supabaseUrl, supabaseAnonKey, onlineMode);
 }
 
 bool parseEnvBool(const char* raw, bool fallback) {
@@ -123,12 +140,13 @@ bool parseEnvBool(const char* raw, bool fallback) {
 
 AppConfig::AppConfig()
     : m_apiBaseUrl(buildDefaultApiUrl()),
+      m_cloudApiBaseUrl(buildDefaultCloudApiUrl()),
       m_supabaseUrl(buildDefaultSupabaseUrl()),
       m_supabaseAnonKey(buildDefaultSupabaseAnonKey()),
       m_offlineMode(false),
       m_onlineMode(defaultOnlineMode()) {
 
-    loadLocalFeatureOverrides(m_apiBaseUrl, m_supabaseUrl, m_supabaseAnonKey, m_onlineMode);
+    loadLocalFeatureOverrides(m_apiBaseUrl, m_cloudApiBaseUrl, m_supabaseUrl, m_supabaseAnonKey, m_onlineMode);
 
     if (qEnvironmentVariableIsSet("DEV_DIALOGUE_ONLINE_MODE")) {
         m_onlineMode = parseEnvBool(qEnvironmentVariable("DEV_DIALOGUE_ONLINE_MODE").toUtf8().constData(), m_onlineMode);
@@ -137,6 +155,9 @@ AppConfig::AppConfig()
     }
     if (qEnvironmentVariableIsSet("DEV_DIALOGUE_API_URL")) {
         m_apiBaseUrl = qEnvironmentVariable("DEV_DIALOGUE_API_URL").toStdString();
+    }
+    if (qEnvironmentVariableIsSet("DEV_DIALOGUE_CLOUD_API_URL")) {
+        m_cloudApiBaseUrl = qEnvironmentVariable("DEV_DIALOGUE_CLOUD_API_URL").toStdString();
     }
     if (qEnvironmentVariableIsSet("DEV_DIALOGUE_SUPABASE_URL")) {
         m_supabaseUrl = qEnvironmentVariable("DEV_DIALOGUE_SUPABASE_URL").toStdString();
@@ -148,6 +169,9 @@ AppConfig::AppConfig()
 
 std::string AppConfig::apiBaseUrl() const { return m_apiBaseUrl; }
 void AppConfig::setApiBaseUrl(const std::string& url) { m_apiBaseUrl = url; }
+
+std::string AppConfig::cloudApiBaseUrl() const { return m_cloudApiBaseUrl; }
+void AppConfig::setCloudApiBaseUrl(const std::string& url) { m_cloudApiBaseUrl = url; }
 
 std::string AppConfig::supabaseUrl() const { return m_supabaseUrl; }
 void AppConfig::setSupabaseUrl(const std::string& url) { m_supabaseUrl = url; }

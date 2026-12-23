@@ -1,6 +1,7 @@
 #include "viewmodels/DashboardViewModel.hpp"
 
 #include <QPointer>
+#include <algorithm>
 #include <optional>
 #include <variant>
 
@@ -79,6 +80,17 @@ void DashboardViewModel::refresh() {
         });
 }
 
+void DashboardViewModel::setCloudSyncService(std::shared_ptr<services::ICloudSyncService> cloudSyncService) {
+    m_cloudSyncService = std::move(cloudSyncService);
+    m_interviews.setCloudSyncService(m_cloudSyncService.get());
+    if (m_cloudSyncService) {
+        connect(m_cloudSyncService.get(), &services::ICloudSyncService::syncStateChanged,
+                this, [this]() { m_interviews.refreshSyncStatuses(); });
+        connect(m_cloudSyncService.get(), &services::ICloudSyncService::interviewSynced,
+                this, [this]() { m_interviews.refreshSyncStatuses(); });
+    }
+}
+
 void DashboardViewModel::setLoading(bool value) {
     if (m_loading != value) {
         m_loading = value;
@@ -88,6 +100,14 @@ void DashboardViewModel::setLoading(bool value) {
 
 void DashboardViewModel::apply(const models::UserDashboardStats& stats,
                                std::vector<models::InterviewSummary> interviews, bool isDemo) {
+    if (m_cloudSyncService) {
+        interviews.erase(
+            std::remove_if(interviews.begin(), interviews.end(),
+                [this](const models::InterviewSummary& item) {
+                    return m_cloudSyncService->isKnownCloudDuplicate(QString::fromStdString(item.id));
+                }),
+            interviews.end());
+    }
     m_stats = stats;
     m_isDemoData = isDemo;
     m_interviews.setInterviews(std::move(interviews));

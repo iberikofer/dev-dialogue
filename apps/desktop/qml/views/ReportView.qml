@@ -73,6 +73,28 @@ AppPage {
     scrollable: true
 
     actions: [
+        Badge {
+            visible: page.ready && reportVM.syncStatus !== ""
+            Layout.alignment: Qt.AlignVCenter
+            tone: reportVM.syncStatus === "synced" ? "emerald"
+                : (reportVM.syncStatus === "failed" ? "red" : "amber")
+            text: reportVM.syncStatus === "synced"
+                ? I18n.t("Синхронізовано з хмарою", "Synced to cloud")
+                : (reportVM.syncStatus === "failed"
+                    ? I18n.t("Помилка синхронізації", "Sync failed")
+                    : I18n.t("Очікує синхронізації", "Pending sync"))
+        },
+        TactileButton {
+            visible: page.ready && (reportVM.syncStatus === "pending" || reportVM.syncStatus === "failed")
+            variant: "secondary"
+            text: cloudSyncVM.syncing
+                ? I18n.t("Синхронізація...", "Syncing...")
+                : I18n.t("Синхронізувати", "Sync")
+            iconLeft: "refresh-cw"
+            implicitHeight: 40
+            enabled: !cloudSyncVM.syncing
+            onClicked: reportVM.syncNow()
+        },
         TactileButton {
             visible: page.ready
             variant: "secondary"
@@ -156,6 +178,13 @@ AppPage {
             tone: "warning"
             text: I18n.t("Чернетка не синхронізована із сервером (оцінка з'явиться після відправки)",
                          "Draft not synced with the server (score will appear after submission)")
+        }
+
+        AlertBox {
+            visible: !reportVM.isUnsyncedDraft && reportVM.syncStatus === "failed" && reportVM.syncError !== ""
+            Layout.fillWidth: true
+            tone: "error"
+            text: I18n.t("Помилка синхронізації з хмарою: %1", "Cloud sync error: %1").arg(reportVM.syncError)
         }
 
         // 1. Minimalistic Hero Overview Card

@@ -53,13 +53,20 @@ void ApiClient::clearTokens() {
 }
 
 QNetworkRequest ApiClient::createApiRequest(const QString& endpoint) {
-    QString baseUrl = QString::fromStdString(m_config->apiBaseUrl());
-    if (baseUrl.endsWith('/')) {
-        baseUrl.chop(1);
+    QUrl targetUrl;
+    if (endpoint.startsWith(QLatin1String("http://"), Qt::CaseInsensitive) ||
+        endpoint.startsWith(QLatin1String("https://"), Qt::CaseInsensitive)) {
+        targetUrl = QUrl(endpoint);
+    } else {
+        QString baseUrl = QString::fromStdString(m_config->apiBaseUrl());
+        if (baseUrl.endsWith('/')) {
+            baseUrl.chop(1);
+        }
+        QString path = endpoint.startsWith('/') ? endpoint : "/" + endpoint;
+        targetUrl = QUrl(baseUrl + path);
     }
-    QString path = endpoint.startsWith('/') ? endpoint : "/" + endpoint;
 
-    QNetworkRequest req{QUrl(baseUrl + path)};
+    QNetworkRequest req{targetUrl};
     req.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
     req.setRawHeader("Accept", "application/json");
     req.setRawHeader("User-Agent", "DevDialogue-Desktop/1.0");
@@ -236,7 +243,8 @@ void ApiClient::sendWithTimeoutAndRetry(
             m_lastError = reply->errorString();
             emit errorOccurred(m_lastError);
 
-            if (m_isOnline) {
+            const QUrl primaryUrl(QString::fromStdString(m_config->apiBaseUrl()));
+            if (request.url().host() == primaryUrl.host() && m_isOnline) {
                 m_isOnline = false;
                 emit onlineStatusChanged(false);
             }
@@ -245,8 +253,9 @@ void ApiClient::sendWithTimeoutAndRetry(
             return;
         }
 
-        // 3. Mark online on receiving any valid HTTP response
-        if (!m_isOnline) {
+        // 3. Mark online on receiving any valid HTTP response from the primary backend
+        const QUrl primaryUrl(QString::fromStdString(m_config->apiBaseUrl()));
+        if (request.url().host() == primaryUrl.host() && !m_isOnline) {
             m_isOnline = true;
             emit onlineStatusChanged(true);
         }

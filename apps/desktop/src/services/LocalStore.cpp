@@ -157,6 +157,7 @@ void LocalStore::resetToDefaults() {
     m_completedInterviewDirections.clear();
     m_blitzBestScore = 0;
     m_blitzBestTimeSeconds = 0;
+    m_cloudSyncItems.clear();
 }
 
 void LocalStore::load() {
@@ -322,6 +323,35 @@ void LocalStore::load() {
             m_blitzBestScore = readJsonInt(b, "bestScore", 0);
             m_blitzBestTimeSeconds = readJsonInt(b, "bestTimeSeconds", 0);
         }
+
+        if (root.contains("cloudSync") && root["cloudSync"].is_object()) {
+            const auto& cs = root["cloudSync"];
+            const int csVersion = readJsonInt(cs, "version", 0);
+            if (csVersion > 0 && csVersion <= CloudSyncSchemaVersion &&
+                cs.contains("items") && cs["items"].is_array()) {
+                for (const auto& entry : cs["items"]) {
+                    if (!entry.is_object()) {
+                        continue;
+                    }
+                    models::CloudSyncQueueItem item;
+                    item.clientInterviewId = readJsonString(entry, "clientInterviewId");
+                    item.userId = readJsonString(entry, "userId");
+                    if (item.clientInterviewId.isEmpty() || item.userId.isEmpty()) {
+                        continue;
+                    }
+                    item.status = models::cloudSyncStatusFromString(readJsonString(entry, "status", QStringLiteral("pending")));
+                    item.cloudId = readJsonString(entry, "cloudId");
+                    item.retryCount = readJsonInt(entry, "retryCount", 0);
+                    item.nextRetryAtIso = readJsonString(entry, "nextRetryAtIso");
+                    item.lastError = readJsonString(entry, "lastError");
+                    item.updatedAtIso = readJsonString(entry, "updatedAtIso");
+                    if (entry.contains("payload") && entry["payload"].is_object()) {
+                        entry["payload"].get_to(item.payload);
+                    }
+                    m_cloudSyncItems.append(std::move(item));
+                }
+            }
+        }
     } catch (const nlohmann::json::exception&) {
         resetToDefaults();
     }
@@ -417,6 +447,25 @@ void LocalStore::save() {
     root["blitz"] = {
         {"bestScore", m_blitzBestScore},
         {"bestTimeSeconds", m_blitzBestTimeSeconds}
+    };
+
+    nlohmann::json syncItemsArr = nlohmann::json::array();
+    for (const auto& item : m_cloudSyncItems) {
+        syncItemsArr.push_back({
+            {"clientInterviewId", toStd(item.clientInterviewId)},
+            {"userId", toStd(item.userId)},
+            {"status", toStd(models::cloudSyncStatusToString(item.status))},
+            {"cloudId", toStd(item.cloudId)},
+            {"retryCount", item.retryCount},
+            {"nextRetryAtIso", toStd(item.nextRetryAtIso)},
+            {"lastError", toStd(item.lastError)},
+            {"updatedAtIso", toStd(item.updatedAtIso)},
+            {"payload", item.payload}
+        });
+    }
+    root["cloudSync"] = {
+        {"version", CloudSyncSchemaVersion},
+        {"items", syncItemsArr}
     };
 
     QSaveFile file(m_filePath);
@@ -564,6 +613,36 @@ void LocalStore::updateBlitzRecord(int score, int elapsedSeconds) {
     m_blitzBestScore = std::max(0, score);
     m_blitzBestTimeSeconds = std::max(0, elapsedSeconds);
     save();
+    emit storeChanged();
+}
+
+std::optional<models::CloudSyncQueueItem> LocalStore::cloudSyncItem(const QString& clientInterviewId) const {
+    for (const auto& item : m_cloudSyncItems) {
+        if (item.clientInterviewId == clientInterviewId) {
+            return item;
+        }
+    }
+    return std::nullopt;
+}
+
+void LocalStore::upsertCloudSyncItem(const models::CloudSyncQueueItem& item) {
+    if (item.clientInterviewId.isEmpty() || item.userId.isEmpty()) {
+        return;
+    }
+    bool updated = false;
+    for (int i = 0; i < m_cloudSyncItems.size(); ++i) {
+        if (m_cloudSyncItems[i].clientInterviewId == item.clientInterviewId &&
+            m_cloudSyncItems[i].userId == item.userId) {
+            m_cloudSyncItems[i] = item;
+            updated = true;
+            break;
+        }
+    }
+    if (!updated) {
+        m_cloudSyncItems.append(item);
+    }
+    save();
+    emit cloudSyncChanged();
     emit storeChanged();
 }
 
