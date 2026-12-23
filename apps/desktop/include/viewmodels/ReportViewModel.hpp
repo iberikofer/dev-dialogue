@@ -7,6 +7,7 @@
 #include <QVariantMap>
 #include <memory>
 
+#include "services/ICloudSyncService.hpp"
 #include "services/InterviewService.hpp"
 #include "viewmodels/ViewModelSupport.hpp"
 
@@ -48,6 +49,8 @@ class ReportViewModel : public QObject, public support::BackendAware {
     Q_PROPERTY(QString errorMessage READ errorMessage NOTIFY reportChanged)
     // Language of the sample report shown when the backend is unreachable.
     Q_PROPERTY(QString uiLanguage READ uiLanguage WRITE setUiLanguage NOTIFY uiLanguageChanged)
+    Q_PROPERTY(QString syncStatus READ syncStatus NOTIFY syncStateChanged)
+    Q_PROPERTY(QString syncError READ syncError NOTIFY syncStateChanged)
 
 public:
     explicit ReportViewModel(std::shared_ptr<services::InterviewService> interviewService,
@@ -77,12 +80,16 @@ public:
     QString errorMessage() const { return m_errorMessage; }
     QString uiLanguage() const { return m_uiLanguage; }
     void setUiLanguage(const QString& language);
+    QString syncStatus() const;
+    QString syncError() const;
+    void setCloudSyncService(std::shared_ptr<services::ICloudSyncService> cloudSyncService);
 
     // Loads the feedback of the given interview. Demo and offline interviews
     // come from the demo history; an interview the server has not evaluated
     // yet is scored from its transcript. A server interview that cannot be
     // fetched sets errorMessage instead of showing a report.
     Q_INVOKABLE void load(const QString& interviewId);
+    Q_INVOKABLE void syncNow();
     Q_INVOKABLE QString exportPdf(const QString& targetPath = QString());
     Q_INVOKABLE void openLastPdf() const;
 
@@ -90,6 +97,7 @@ signals:
     void loadingChanged();
     void reportChanged();
     void uiLanguageChanged();
+    void syncStateChanged();
     void exportChanged();
     void pdfExported(const QString& filePath);
     void pdfExportFailed(const QString& error);
@@ -102,6 +110,7 @@ private:
     void setContext(const models::InterviewSummary& interview);
 
     std::shared_ptr<services::InterviewService> m_interviewService;
+    std::shared_ptr<services::ICloudSyncService> m_cloudSyncService;
     models::InterviewFeedbackReport m_report;
     QString m_uiLanguage{QStringLiteral("en")};
     QString m_interviewId;

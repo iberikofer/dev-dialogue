@@ -37,6 +37,37 @@ QStringList toStringList(const std::vector<std::string>& items) {
 ReportViewModel::ReportViewModel(std::shared_ptr<services::InterviewService> interviewService, QObject* parent)
     : QObject(parent), m_interviewService(std::move(interviewService)) {}
 
+void ReportViewModel::setCloudSyncService(std::shared_ptr<services::ICloudSyncService> cloudSyncService) {
+    m_cloudSyncService = std::move(cloudSyncService);
+    if (m_cloudSyncService) {
+        connect(m_cloudSyncService.get(), &services::ICloudSyncService::syncStateChanged,
+                this, &ReportViewModel::syncStateChanged);
+        connect(m_cloudSyncService.get(), &services::ICloudSyncService::interviewSynced,
+                this, &ReportViewModel::syncStateChanged);
+    }
+    emit syncStateChanged();
+}
+
+QString ReportViewModel::syncStatus() const {
+    if (!m_cloudSyncService || m_interviewId.isEmpty() || m_isDemoData || m_isUnsyncedDraft) {
+        return {};
+    }
+    return m_cloudSyncService->statusForInterview(m_interviewId);
+}
+
+QString ReportViewModel::syncError() const {
+    if (!m_cloudSyncService || m_interviewId.isEmpty()) {
+        return {};
+    }
+    return m_cloudSyncService->errorForInterview(m_interviewId);
+}
+
+void ReportViewModel::syncNow() {
+    if (m_cloudSyncService) {
+        m_cloudSyncService->syncNow(true);
+    }
+}
+
 QStringList ReportViewModel::strengths() const {
     return toStringList(m_report.strengths);
 }
@@ -222,6 +253,7 @@ void ReportViewModel::apply(const models::InterviewFeedbackReport& report, bool 
     m_hasReport = true;
     m_errorMessage.clear();
     emit reportChanged();
+    emit syncStateChanged();
     setLoading(false);
 }
 
@@ -234,6 +266,7 @@ void ReportViewModel::fail(const QString& message) {
     m_errorMessage = message;
     setContext({});
     emit reportChanged();
+    emit syncStateChanged();
     setLoading(false);
 }
 

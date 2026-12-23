@@ -33,6 +33,10 @@ std::string buildDefaultApiUrl() {
 }
 
 std::string buildDefaultCloudApiUrl() {
+#ifdef DEV_DIALOGUE_DEFAULT_CLOUD_API_URL
+    const std::string cloudVal(DEV_DIALOGUE_DEFAULT_CLOUD_API_URL);
+    if (!cloudVal.empty() && !isLoopbackUrl(cloudVal)) return cloudVal;
+#endif
 #ifdef DEV_DIALOGUE_DEFAULT_API_URL
     const std::string val(DEV_DIALOGUE_DEFAULT_API_URL);
     if (!val.empty() && !isLoopbackUrl(val)) return val;
@@ -99,6 +103,13 @@ void loadJsonConfigFile(
                 else cloudApiBaseUrl = v;
             }
         }
+        if (j.contains("cloudApiBaseUrl") && j["cloudApiBaseUrl"].is_string()) {
+            const std::string v = j["cloudApiBaseUrl"].get<std::string>();
+            if (!v.empty()) cloudApiBaseUrl = v;
+        } else if (j.contains("cloudApiUrl") && j["cloudApiUrl"].is_string()) {
+            const std::string v = j["cloudApiUrl"].get<std::string>();
+            if (!v.empty()) cloudApiBaseUrl = v;
+        }
         if (j.contains("supabaseUrl") && j["supabaseUrl"].is_string()) {
             const std::string v = j["supabaseUrl"].get<std::string>();
             if (!v.empty()) supabaseUrl = v;
@@ -157,9 +168,6 @@ AppConfig::AppConfig()
     } else if (qEnvironmentVariableIsSet("DEVDIALOGUE_ONLINE_MODE")) {
         m_onlineMode = parseEnvBool(qEnvironmentVariable("DEVDIALOGUE_ONLINE_MODE").toUtf8().constData(), m_onlineMode);
     }
-    if (qEnvironmentVariableIsSet("DEV_DIALOGUE_CLOUD_API_URL")) {
-        m_cloudApiBaseUrl = qEnvironmentVariable("DEV_DIALOGUE_CLOUD_API_URL").toStdString();
-    }
     if (qEnvironmentVariableIsSet("DEV_DIALOGUE_API_URL")) {
         const std::string envApi = qEnvironmentVariable("DEV_DIALOGUE_API_URL").toStdString();
         if (isLoopbackUrl(envApi)) {
@@ -167,6 +175,9 @@ AppConfig::AppConfig()
         } else if (!envApi.empty()) {
             m_cloudApiBaseUrl = envApi;
         }
+    }
+    if (qEnvironmentVariableIsSet("DEV_DIALOGUE_CLOUD_API_URL")) {
+        m_cloudApiBaseUrl = qEnvironmentVariable("DEV_DIALOGUE_CLOUD_API_URL").toStdString();
     }
     if (qEnvironmentVariableIsSet("DEV_DIALOGUE_SUPABASE_URL")) {
         m_supabaseUrl = qEnvironmentVariable("DEV_DIALOGUE_SUPABASE_URL").toStdString();

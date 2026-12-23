@@ -6,6 +6,7 @@
 #include <memory>
 #include <vector>
 
+#include "services/ICloudSyncService.hpp"
 #include "services/InterviewService.hpp"
 #include "viewmodels/InterviewListModel.hpp"
 #include "viewmodels/ViewModelSupport.hpp"
@@ -46,6 +47,7 @@ public:
     // Loads the statistics and the history. If the backend cannot be
     // reached the screen shows the same sample data as the web client.
     Q_INVOKABLE void refresh();
+    void setCloudSyncService(std::shared_ptr<services::ICloudSyncService> cloudSyncService);
 
 signals:
     void loadingChanged();
@@ -58,6 +60,7 @@ private:
                bool isDemo);
 
     std::shared_ptr<services::InterviewService> m_interviewService;
+    std::shared_ptr<services::ICloudSyncService> m_cloudSyncService;
     InterviewListModel m_interviews;
     models::UserDashboardStats m_stats;
     bool m_loading{false};
