@@ -4,7 +4,7 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import DevDialogue.App
 
-// Clickable documentation link row with an integrated one-click copy URL button.
+// Clickable documentation link row with open-in-browser and copy-URL buttons.
 // With `bookmarkable` it also shows a bookmark toggle; the owner keeps the
 // state in `bookmarked` and handles `bookmarkToggled`.
 Rectangle {
@@ -18,11 +18,57 @@ Rectangle {
     property bool bookmarked: false
     signal bookmarkToggled()
 
+    component LinkButton: AbstractButton {
+        id: linkButton
+        property string label
+        property string iconName
+        property bool done: false
+        Layout.alignment: Qt.AlignVCenter
+        implicitWidth: buttonRow.implicitWidth + 16
+        implicitHeight: 28
+        hoverEnabled: true
+        HoverHandler { cursorShape: Qt.PointingHandCursor }
+
+        background: Rectangle {
+            radius: Theme.radiusXs
+            color: linkButton.done
+                ? Theme.alpha(Theme.emerald500, 0.16)
+                : (linkButton.hovered ? Theme.zinc800 : Theme.alpha(Theme.zinc900, 0.85))
+            border.width: 1
+            border.color: linkButton.done
+                ? Theme.alpha(Theme.emerald500, 0.45)
+                : (linkButton.hovered ? Theme.borderHover : Theme.borderFaint)
+        }
+        contentItem: Item {
+            implicitWidth: buttonRow.implicitWidth
+            implicitHeight: buttonRow.implicitHeight
+            Row {
+                id: buttonRow
+                anchors.centerIn: parent
+                spacing: 5
+                Icon {
+                    visible: linkButton.iconName !== ""
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: linkButton.iconName
+                    size: 12
+                    color: linkButton.done ? Theme.emerald400 : (linkButton.hovered ? Theme.blue300 : Theme.zinc400)
+                }
+                AppText {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: linkButton.label
+                    font.pixelSize: Typography.tiny
+                    font.weight: Typography.medium
+                    color: linkButton.done ? Theme.emerald300 : (linkButton.hovered ? Theme.textPrimary : Theme.zinc300)
+                }
+            }
+        }
+    }
+
     implicitHeight: Math.max(44, linkCol.implicitHeight + 14)
     radius: cardRadius
     color: openBtn.hovered ? Theme.zinc900 : Theme.alpha(Theme.zinc950, 0.55)
     border.width: 1
-    border.color: openBtn.hovered || copyBtn.hovered || bookmarkBtn.hovered
+    border.color: openBtn.hovered || openLinkBtn.hovered || copyBtn.hovered || bookmarkBtn.hovered
         ? Theme.alpha(Theme.blue500, 0.45)
         : Theme.borderFaint
 
@@ -48,14 +94,14 @@ Rectangle {
             Accessible.name: root.title !== "" ? root.title : root.url
             AppToolTip {
                 visible: openBtn.hovered
-                text: qsTr("Open in browser")
+                text: I18n.t("Відкрити в браузері", "Open in browser")
             }
 
             contentItem: RowLayout {
                 spacing: 10
 
                 Icon {
-                    name: "external-link"
+                    name: "book-open"
                     size: 14
                     color: openBtn.hovered ? Theme.blue400 : Theme.zinc500
                 }
@@ -93,10 +139,10 @@ Rectangle {
             hoverEnabled: true
             onClicked: root.bookmarkToggled()
             HoverHandler { cursorShape: Qt.PointingHandCursor }
-            Accessible.name: root.bookmarked ? qsTr("Remove from saved") : qsTr("Save link")
+            Accessible.name: root.bookmarked ? I18n.t("Прибрати зі збережених", "Remove from saved") : I18n.t("Зберегти посилання", "Save link")
             AppToolTip {
                 visible: bookmarkBtn.hovered
-                text: root.bookmarked ? qsTr("Remove from saved") : qsTr("Save link")
+                text: root.bookmarked ? I18n.t("Прибрати зі збережених", "Remove from saved") : I18n.t("Зберегти посилання", "Save link")
             }
 
             background: Rectangle {
@@ -119,53 +165,27 @@ Rectangle {
             }
         }
 
-        AbstractButton {
+        // Open and copy sit side by side, same size and style, so both read as actions of this link.
+        LinkButton {
+            id: openLinkBtn
+            visible: root.url !== ""
+            label: root.width >= 520 ? I18n.t("Відкрити в браузері", "Open in browser") : I18n.t("Відкрити", "Open")
+            iconName: "external-link"
+            Accessible.name: I18n.t("Відкрити в браузері", "Open in browser")
+            onClicked: Qt.openUrlExternally(root.url)
+        }
+
+        LinkButton {
             id: copyBtn
             visible: root.url !== ""
-            Layout.alignment: Qt.AlignVCenter
-            implicitWidth: copyRow.implicitWidth + 16
-            implicitHeight: 28
-            hoverEnabled: true
+            done: root.copied
+            label: root.copied ? I18n.t("Скопійовано", "Copied") : I18n.t("Копіювати", "Copy")
+            iconName: root.copied ? "circle-check" : ""
+            Accessible.name: root.copied ? I18n.t("Скопійовано", "Copied") : I18n.t("Копіювати посилання", "Copy link")
             onClicked: {
                 navVM.copyToClipboard(root.url)
                 root.copied = true
                 copiedResetTimer.restart()
-            }
-            HoverHandler { cursorShape: Qt.PointingHandCursor }
-            Accessible.name: root.copied ? qsTr("Copied") : qsTr("Copy link")
-            AppToolTip {
-                visible: copyBtn.hovered
-                text: root.copied ? qsTr("Copied to clipboard") : qsTr("Copy link")
-            }
-
-            background: Rectangle {
-                radius: Theme.radiusXs
-                color: root.copied
-                    ? Theme.alpha(Theme.emerald500, 0.16)
-                    : (copyBtn.hovered ? Theme.zinc800 : Theme.alpha(Theme.zinc900, 0.85))
-                border.width: 1
-                border.color: root.copied
-                    ? Theme.alpha(Theme.emerald500, 0.45)
-                    : (copyBtn.hovered ? Theme.borderHover : Theme.borderFaint)
-            }
-
-            contentItem: RowLayout {
-                id: copyRow
-                anchors.centerIn: parent
-                spacing: 5
-
-                Icon {
-                    visible: root.copied
-                    name: "circle-check"
-                    size: 12
-                    color: Theme.emerald400
-                }
-                AppText {
-                    text: root.copied ? qsTr("Copied") : qsTr("Copy")
-                    font.pixelSize: Typography.tiny
-                    font.weight: Typography.medium
-                    color: root.copied ? Theme.emerald300 : (copyBtn.hovered ? Theme.textPrimary : Theme.zinc300)
-                }
             }
         }
     }

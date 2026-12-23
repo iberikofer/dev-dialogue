@@ -11,6 +11,8 @@
 
 An interactive technical, behavioral, and language interview simulation platform powered by an adaptive AI interviewer. Designed for the student software engineering olympiad at VNTU (IPZ FITKI).
 
+> 👥 **Team:** Meet the creators in [`docs/DEVELOPERS_TEAM.md`](docs/DEVELOPERS_TEAM.md).
+
 ### 🚀 Technology Stack
 
 | Layer                | Technology                               | Purpose                                                                         |
@@ -24,7 +26,7 @@ An interactive technical, behavioral, and language interview simulation platform
 | **Database & Auth**  | **Supabase** (PostgreSQL 16 + JWT)       | Relational storage for users, question banks, and JSONB transcripts             |
 | **AI Layer**         | `IAiService` (Mock + Cloud API)          | Modular abstraction: offline zero-latency mock or cloud LLM (Groq / OpenRouter) |
 | **Code Formatting**  | **Prettier**                             | Unified formatting rules across `.ts`, `.tsx`, `.md`, and `.json`               |
-| **Deployment**       | **Vercel** (Web) + **Render** (API)      | Automated GitHub CI/CD pipelines and cloud hosting                              |
+| **Deployment**       | **Render** (Web & API)                   | Automated GitHub CI/CD pipelines and cloud hosting                              |
 
 ---
 
@@ -92,11 +94,16 @@ pnpm dev
 You can also run applications individually:
 
 ```bash
-# Frontend only
+# Frontend only (Next.js)
 pnpm --filter @dev-dialogue/web dev
 
-# Backend only
+# Backend only (ASP.NET Core .NET 9)
 cd apps/api && dotnet watch run
+
+# Desktop only (C++20 / Qt 6 / CMake on Windows)
+cd apps/desktop
+cmake -B build -G "Visual Studio 17 2022" -A x64
+cmake --build build --config Release
 ```
 
 #### 3. Format Code (Prettier)
@@ -168,7 +175,7 @@ The AI subsystem is engineered for zero-dependency offline prototyping and seaml
 | **Database & Auth**  | **Supabase** (PostgreSQL 16 + JWT)           | Збереження користувачів, банку питань, транскриптів (JSONB)           |
 | **AI Layer**         | `IAiService` (Mock + Cloud API)              | Модульна абстракція: миттєвий локальний мок або хмарні LLM            |
 | **Форматування**     | **Prettier**                                 | Єдиний стиль коду для `.ts`, `.tsx`, `.md` та `.json`                 |
-| **Деплой**           | **Vercel** (Frontend) + **Render** (Backend) | Автоматичний CI/CD деплой з GitHub                                    |
+| **Деплой**           | **Render** (Frontend і Backend)              | Автоматичний CI/CD деплой з GitHub                                    |
 
 ---
 

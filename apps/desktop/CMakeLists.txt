@@ -63,6 +63,8 @@ set(DESKTOP_UI_VIEWMODEL_SOURCES
     src/viewmodels/NotesViewModel.cpp
     src/viewmodels/PreparationViewModel.cpp
     src/viewmodels/QuestionListModel.cpp
+    src/viewmodels/ReportPdf.cpp
+    src/viewmodels/ReportTips.cpp
     src/viewmodels/ReportViewModel.cpp
     src/viewmodels/SettingsViewModel.cpp
     src/viewmodels/SetupViewModel.cpp
@@ -86,6 +88,8 @@ set(DESKTOP_UI_VIEWMODEL_HEADERS
     include/viewmodels/NotesViewModel.hpp
     include/viewmodels/PreparationViewModel.hpp
     include/viewmodels/QuestionListModel.hpp
+    include/viewmodels/ReportPdf.hpp
+    include/viewmodels/ReportTips.hpp
     include/viewmodels/ReportViewModel.hpp
     include/viewmodels/SettingsViewModel.hpp
     include/viewmodels/SetupViewModel.hpp
@@ -123,7 +127,7 @@ add_executable(DevDialogue
     include/services/AdminService.hpp
     include/services/AvatarWebViewHost.hpp
     include/services/MicrophoneService.hpp
-    include/services/WebcamService.hpp
+    include/services/MicConsent.hpp
     include/services/IPreparationService.hpp
     include/services/DemoPreparationService.hpp
     include/services/LocalStore.hpp
@@ -141,7 +145,6 @@ add_executable(DevDialogue
     src/services/AdminService.cpp
     src/services/AvatarWebViewHost.cpp
     src/services/MicrophoneService.cpp
-    src/services/WebcamService.cpp
     src/services/DemoPreparationService.cpp
     src/services/LocalStore.cpp
     src/services/TrainingQuestionBank.cpp
@@ -235,7 +238,7 @@ target_compile_definitions(DevDialogue PRIVATE
 )
 
 if(WIN32)
-    target_link_libraries(DevDialogue PRIVATE Crypt32 Advapi32 ole32 oleaut32 mf mfplat mfreadwrite mfuuid strmiids winmm psapi)
+    target_link_libraries(DevDialogue PRIVATE Crypt32 Advapi32 ole32 oleaut32 winmm psapi)
     set(WEBVIEW2_LOADER_DLL "${CMAKE_CURRENT_SOURCE_DIR}/third_party/webview2/build/native/x64/WebView2Loader.dll")
     if(EXISTS "${WEBVIEW2_LOADER_DLL}")
         add_custom_command(TARGET DevDialogue POST_BUILD

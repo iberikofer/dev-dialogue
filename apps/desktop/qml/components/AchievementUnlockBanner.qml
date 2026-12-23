@@ -123,12 +123,6 @@ Item {
                     font.weight: Typography.semibold
                     elide: Text.ElideRight
                 }
-                AppText {
-                    Layout.fillWidth: true
-                    text: I18n.t("Натисніть, щоб оглянути у 3D", "Click to inspect in 3D")
-                    color: Theme.zinc400
-                    font.pixelSize: Typography.micro
-                }
             }
         }
     }

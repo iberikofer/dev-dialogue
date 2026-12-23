@@ -1,5 +1,8 @@
 #include "viewmodels/LeaderboardViewModel.hpp"
 
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QPointer>
 #include <QRegularExpression>
 #include <QSet>
@@ -347,7 +350,26 @@ void LeaderboardViewModel::refresh() {
         loadOptions();
     }
 
-    m_isLoading = true;
+    // Local-First: hydrate immediately from cached snapshot if available while refreshing in background
+    if (m_items.isEmpty() && m_page == 1 && m_store && !m_store->cachedLeaderboardJson().isEmpty()) {
+        const QJsonDocument doc = QJsonDocument::fromJson(m_store->cachedLeaderboardJson().toUtf8());
+        if (doc.isObject()) {
+            const QJsonObject obj = doc.object();
+            const QVariantList cachedItems = obj.value(QStringLiteral("items")).toArray().toVariantList();
+            const QVariantList cachedTop = obj.value(QStringLiteral("topThree")).toArray().toVariantList();
+            const QVariantMap cachedMy = obj.value(QStringLiteral("myEntry")).toObject().toVariantMap();
+            if (!cachedItems.isEmpty()) {
+                m_items = cachedItems;
+                m_topThree = cachedTop;
+                m_myEntry = cachedMy;
+                m_totalCount = obj.value(QStringLiteral("totalCount")).toInt(static_cast<int>(cachedItems.size()));
+                m_totalPages = std::max(1, obj.value(QStringLiteral("totalPages")).toInt(1));
+                m_minCompletedInterviews = std::max(1, obj.value(QStringLiteral("minCompletedInterviews")).toInt(1));
+            }
+        }
+    }
+
+    m_isLoading = m_items.isEmpty();
     m_errorMessage.clear();
     emit stateChanged();
 
@@ -364,10 +386,10 @@ void LeaderboardViewModel::refresh() {
             }
             guard->m_isLoading = false;
             if (!success) {
-                guard->m_errorMessage = error;
-                guard->m_items.clear();
-                guard->m_topThree.clear();
-                guard->m_myEntry.clear();
+                // Keep cached leaderboard visible if cloud is temporarily sleeping/unreachable
+                if (guard->m_items.isEmpty()) {
+                    guard->m_errorMessage = error;
+                }
                 guard->emit stateChanged();
                 return;
             }
@@ -393,6 +415,18 @@ void LeaderboardViewModel::refresh() {
             guard->m_myEntry = response.myEntry.has_value()
                                    ? guard->mapEntry(*response.myEntry)
                                    : QVariantMap{};
+
+            if (guard->m_page == 1 && guard->m_store) {
+                QJsonObject snap;
+                snap.insert(QStringLiteral("items"), QJsonArray::fromVariantList(itemsList));
+                snap.insert(QStringLiteral("topThree"), QJsonArray::fromVariantList(topList));
+                snap.insert(QStringLiteral("myEntry"), QJsonObject::fromVariantMap(guard->m_myEntry));
+                snap.insert(QStringLiteral("totalCount"), guard->m_totalCount);
+                snap.insert(QStringLiteral("totalPages"), guard->m_totalPages);
+                snap.insert(QStringLiteral("minCompletedInterviews"), guard->m_minCompletedInterviews);
+                guard->m_store->setCachedLeaderboardJson(
+                    QString::fromUtf8(QJsonDocument(snap).toJson(QJsonDocument::Compact)));
+            }
             emit guard->stateChanged();
         });
 }

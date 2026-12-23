@@ -67,8 +67,6 @@ AppPage {
             settingsVM.micTalkShortcut = seq
         } else if (actionId === "micMute") {
             settingsVM.micMuteShortcut = seq
-        } else if (actionId === "cameraToggle") {
-            settingsVM.cameraToggleShortcut = seq
         } else if (actionId === "aiMute") {
             settingsVM.aiMuteShortcut = seq
         }
@@ -1329,32 +1327,42 @@ AppPage {
                 readonly property string tag: modelData.model || ""
                 readonly property bool isInstalled: backendVM.installedModels.indexOf(tag) >= 0
                 readonly property bool isActive: backendVM.localModelName.toLowerCase() === tag.toLowerCase() && isInstalled
+                readonly property bool isTrulyReady: isActive && backendVM.modelState === "ready" && !backendVM.isOffline
                 readonly property bool isRecommended: backendVM.recommendedModelTag === tag
                 readonly property bool isDownloadingThis: backendVM.isDownloadingModel
                     && (backendVM.downloadingModel === tag || (backendVM.downloadingModel === "" && isActive))
+                readonly property bool isDeletingThis: backendVM.isDeletingModel && backendVM.deletingModel === tag
+                property bool confirmDelete: false
 
                 Layout.fillWidth: true
                 implicitHeight: modelCardCol.implicitHeight + 22
                 radius: Theme.radiusMd
-                color: isActive
+                color: isTrulyReady
                     ? Theme.alpha(Theme.emerald500, 0.10)
-                    : (isRecommended ? Theme.alpha(Theme.blue500, 0.08) : Theme.backgroundCard)
+                    : (isActive
+                        ? Theme.alpha(Theme.amber500, 0.08)
+                        : (isRecommended ? Theme.alpha(Theme.blue500, 0.08) : Theme.backgroundCard))
                 border.width: 1
-                border.color: isActive
+                border.color: isTrulyReady
                     ? Theme.alpha(Theme.emerald400, 0.65)
-                    : (isRecommended ? Theme.alpha(Theme.blue400, 0.55) : Theme.borderGlass)
+                    : (isActive
+                        ? Theme.alpha(Theme.amber400, 0.55)
+                        : (isRecommended ? Theme.alpha(Theme.blue400, 0.55) : Theme.borderGlass))
 
                 ColumnLayout {
                     id: modelCardCol
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
-                    anchors.margins: 12
+                    anchors.leftMargin: 14
+                    anchors.rightMargin: 16
+                    anchors.topMargin: 11
+                    anchors.bottomMargin: 11
                     spacing: 8
 
                     RowLayout {
                         Layout.fillWidth: true
-                        spacing: 8
+                        spacing: 6
 
                         AppText {
                             text: I18n.t(modelCard.modelData.titleUk, modelCard.modelData.titleEn)
@@ -1366,6 +1374,8 @@ AppPage {
                             text: modelCard.tag + " · " + modelCard.modelData.sizeText
                             color: Theme.zinc400
                             font.pixelSize: Typography.xs
+                            elide: Text.ElideRight
+                            Layout.maximumWidth: 165
                         }
 
                         HelpTip {
@@ -1384,19 +1394,23 @@ AppPage {
                         Item { Layout.fillWidth: true }
 
                         Badge {
-                            visible: modelCard.isActive
-                            tone: backendVM.modelState === "ready" ? "emerald" : "blue"
+                            visible: modelCard.isActive && !modelCard.isDeletingThis
+                            tone: modelCard.isTrulyReady
+                                ? "emerald"
+                                : (backendVM.isOffline ? "amber" : "blue")
                             dot: true
-                            text: backendVM.modelState === "ready"
+                            text: modelCard.isTrulyReady
                                 ? I18n.t("Активна", "Active")
-                                : (backendVM.modelState === "loading"
-                                    ? I18n.t("Прогрів...", "Loading...")
-                                    : I18n.t("Обрана", "Selected"))
+                                : (backendVM.isOffline
+                                    ? I18n.t("Підключення…", "Connecting…")
+                                    : ((backendVM.modelState === "loading" || backendVM.modelState === "checking")
+                                        ? I18n.t("Підготовка…", "Preparing…")
+                                        : I18n.t("Обрана", "Selected")))
                             fontSize: Typography.tiny
                         }
 
                         TactileButton {
-                            visible: !modelCard.isActive && !modelCard.isDownloadingThis
+                            visible: !modelCard.isActive && !modelCard.isDownloadingThis && !modelCard.isDeletingThis
                             variant: modelCard.isInstalled ? "secondary" : "primary"
                             iconLeft: modelCard.isInstalled ? "circle-check" : "arrow-right"
                             iconSize: 12
@@ -1405,12 +1419,90 @@ AppPage {
                                 : I18n.t("Завантажити", "Download")
                             fontSize: Typography.xs
                             implicitHeight: 30
-                            enabled: !backendVM.isDownloadingModel
+                            enabled: !backendVM.isDownloadingModel && !backendVM.isDeletingModel && !backendVM.isOffline
                             onClicked: {
+                                modelCard.confirmDelete = false
                                 if (modelCard.isInstalled)
                                     backendVM.selectLocalModel(modelCard.tag)
                                 else
                                     backendVM.downloadLocalModel(modelCard.tag)
+                            }
+                        }
+
+                        TactileButton {
+                            visible: modelCard.isInstalled && !modelCard.isDownloadingThis && !modelCard.isDeletingThis
+                            variant: "ghost"
+                            iconLeft: "trash-2"
+                            iconSize: 13
+                            text: I18n.t("Видалити", "Delete")
+                            fontSize: Typography.xs
+                            implicitHeight: 30
+                            leftPadding: 10
+                            rightPadding: 10
+                            enabled: !backendVM.isDownloadingModel && !backendVM.isDeletingModel && !backendVM.isOffline
+                            onClicked: modelCard.confirmDelete = !modelCard.confirmDelete
+                        }
+
+                        RowLayout {
+                            visible: modelCard.isDeletingThis
+                            spacing: 6
+                            Spinner { size: 13; color: Theme.rose400 }
+                            AppText {
+                                text: I18n.t("Видалення…", "Deleting…")
+                                color: Theme.rose300
+                                font.pixelSize: Typography.xs
+                            }
+                        }
+                    }
+
+                    // Inline confirmation bar for deleting a downloaded model
+                    Rectangle {
+                        visible: modelCard.confirmDelete && modelCard.isInstalled && !modelCard.isDeletingThis
+                        Layout.fillWidth: true
+                        implicitHeight: confirmDelRow.implicitHeight + 14
+                        radius: Theme.radiusSm
+                        color: Theme.alpha(Theme.rose500, 0.10)
+                        border.width: 1
+                        border.color: Theme.alpha(Theme.rose400, 0.40)
+
+                        RowLayout {
+                            id: confirmDelRow
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.margins: 8
+                            spacing: 8
+
+                            AppText {
+                                Layout.fillWidth: true
+                                text: I18n.t(
+                                    "Видалити %1 (%2)? Звільниться місце на диску.",
+                                    "Delete %1 (%2)? This will free up disk space."
+                                ).arg(modelCard.tag).arg(modelCard.modelData.sizeText)
+                                color: Theme.rose200
+                                font.pixelSize: Typography.xs
+                                wrapMode: Text.WordWrap
+                            }
+
+                            TactileButton {
+                                variant: "ghost"
+                                text: I18n.t("Скасувати", "Cancel")
+                                fontSize: Typography.xs
+                                implicitHeight: 28
+                                onClicked: modelCard.confirmDelete = false
+                            }
+
+                            TactileButton {
+                                variant: "danger"
+                                iconLeft: "trash-2"
+                                iconSize: 12
+                                text: I18n.t("Підтвердити", "Confirm")
+                                fontSize: Typography.xs
+                                implicitHeight: 28
+                                onClicked: {
+                                    modelCard.confirmDelete = false
+                                    backendVM.deleteLocalModel(modelCard.tag)
+                                }
                             }
                         }
                     }
@@ -1653,7 +1745,7 @@ AppPage {
     // =========================================================================
     Section {
         visible: page.activeTab === 3
-        heading: I18n.t("Мікрофон і камера", "Microphone & Camera")
+        heading: I18n.t("Мікрофон", "Microphone")
 
         RowLayout {
             Layout.fillWidth: true
@@ -1686,7 +1778,10 @@ AppPage {
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
-                    anchors.margins: 12
+                    anchors.leftMargin: 14
+                    anchors.rightMargin: 16
+                    anchors.topMargin: 11
+                    anchors.bottomMargin: 11
                     spacing: 8
                     Icon { name: "mic"; size: 15; color: settingsVM.micMode === "hold" ? Theme.blue400 : Theme.zinc400 }
                     AppText {
@@ -1731,7 +1826,10 @@ AppPage {
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
-                    anchors.margins: 12
+                    anchors.leftMargin: 14
+                    anchors.rightMargin: 16
+                    anchors.topMargin: 11
+                    anchors.bottomMargin: 11
                     spacing: 8
                     Icon { name: "mic"; size: 15; color: settingsVM.micMode === "toggle" ? Theme.emerald400 : Theme.zinc400 }
                     AppText {
@@ -1774,40 +1872,6 @@ AppPage {
                 onToggled: micService.setMuted(!micService.muted)
             }
         }
-
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 12
-
-            Item {
-                Layout.fillWidth: true
-                implicitHeight: camScoreRow.implicitHeight
-                HoverHandler { id: camScoreHover }
-
-                RowLayout {
-                    id: camScoreRow
-                    spacing: 8
-                    AppText {
-                        text: qsTr("Враховувати камеру в оцінці")
-                        font.weight: Typography.medium
-                    }
-                    Badge {
-                        tone: settingsVM.includeCameraInScore ? "emerald" : "zinc"
-                        mono: true
-                        text: settingsVM.includeCameraInScore ? "15%" : qsTr("ВИМК.")
-                        fontSize: Typography.tiny
-                    }
-                }
-                AppToolTip {
-                    visible: camScoreHover.hovered
-                    text: qsTr("Тільки коли веб-камера увімкнена, AI-інтерв'юер враховує присутність у кадрі, освітлення, поставу, жести й емоції як 5-й критерій при оцінці кожної відповіді та у фінальному звіті.")
-                }
-            }
-            ToggleSwitch {
-                checked: settingsVM.includeCameraInScore
-                onToggled: settingsVM.includeCameraInScore = !settingsVM.includeCameraInScore
-            }
-        }
     }
 
     Section {
@@ -1842,13 +1906,6 @@ AppPage {
                     title: qsTr("Мут мікрофона"),
                     desc: qsTr("Швидко блокує або відновлює мікрофон."),
                     keys: settingsVM.micMuteShortcut
-                },
-                {
-                    id: "cameraToggle",
-                    icon: "video",
-                    title: qsTr("Веб-камера"),
-                    desc: qsTr("Запускає або зупиняє відеопотік вибраної камери."),
-                    keys: settingsVM.cameraToggleShortcut
                 },
                 {
                     id: "aiMute",
