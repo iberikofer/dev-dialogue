@@ -33,17 +33,13 @@ std::string buildDefaultApiUrl() {
 }
 
 std::string buildDefaultCloudApiUrl() {
+#ifdef DEV_DIALOGUE_DEFAULT_CLOUD_API_URL
+    const std::string cloudVal(DEV_DIALOGUE_DEFAULT_CLOUD_API_URL);
+    if (!cloudVal.empty() && !isLoopbackUrl(cloudVal)) return cloudVal;
+#endif
 #ifdef DEV_DIALOGUE_DEFAULT_API_URL
     const std::string val(DEV_DIALOGUE_DEFAULT_API_URL);
     if (!val.empty() && !isLoopbackUrl(val)) return val;
-#endif
-    return "https://dev-dialogue-api.onrender.com";
-}
-
-std::string buildDefaultCloudApiUrl() {
-#ifdef DEV_DIALOGUE_DEFAULT_CLOUD_API_URL
-    const std::string val(DEV_DIALOGUE_DEFAULT_CLOUD_API_URL);
-    if (!val.empty()) return val;
 #endif
     return "https://dev-dialogue-api.onrender.com";
 }
@@ -172,9 +168,6 @@ AppConfig::AppConfig()
     } else if (qEnvironmentVariableIsSet("DEVDIALOGUE_ONLINE_MODE")) {
         m_onlineMode = parseEnvBool(qEnvironmentVariable("DEVDIALOGUE_ONLINE_MODE").toUtf8().constData(), m_onlineMode);
     }
-    if (qEnvironmentVariableIsSet("DEV_DIALOGUE_CLOUD_API_URL")) {
-        m_cloudApiBaseUrl = qEnvironmentVariable("DEV_DIALOGUE_CLOUD_API_URL").toStdString();
-    }
     if (qEnvironmentVariableIsSet("DEV_DIALOGUE_API_URL")) {
         const std::string envApi = qEnvironmentVariable("DEV_DIALOGUE_API_URL").toStdString();
         if (isLoopbackUrl(envApi)) {
@@ -201,9 +194,6 @@ void AppConfig::setApiBaseUrl(const std::string& url) {
         m_cloudApiBaseUrl = url;
     }
 }
-
-std::string AppConfig::cloudApiBaseUrl() const { return m_cloudApiBaseUrl; }
-void AppConfig::setCloudApiBaseUrl(const std::string& url) { m_cloudApiBaseUrl = url; }
 
 std::string AppConfig::cloudApiBaseUrl() const { return m_cloudApiBaseUrl; }
 void AppConfig::setCloudApiBaseUrl(const std::string& url) { m_cloudApiBaseUrl = url; }
