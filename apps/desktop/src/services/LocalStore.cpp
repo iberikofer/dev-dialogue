@@ -163,12 +163,9 @@ void LocalStore::resetToDefaults() {
     m_completedInterviewDirections.clear();
     m_blitzBestScore = 0;
     m_blitzBestTimeSeconds = 0;
-<<<<<<< HEAD
     m_cloudSyncItems.clear();
-=======
     m_cloudSyncOutbox.clear();
     m_cachedLeaderboardJson.clear();
->>>>>>> cb8483939136c03c1f62c260debf36b76d817ee1
 }
 
 void LocalStore::load() {
