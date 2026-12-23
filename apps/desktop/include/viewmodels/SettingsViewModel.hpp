@@ -9,8 +9,8 @@
 
 namespace devdialogue::viewmodels {
 
-// Profile summary plus persisted voice/camera interaction mode and customizable
-// hotkeys (Push-to-Talk vs Toggle mic, mic mute, camera toggle, AI voice mute).
+// Profile summary plus persisted voice interaction mode and customizable
+// hotkeys (Push-to-Talk vs Toggle mic, mic mute, AI voice mute).
 class SettingsViewModel : public QObject {
     Q_OBJECT
     Q_PROPERTY(QString displayName READ displayName NOTIFY profileChanged)
@@ -21,10 +21,8 @@ class SettingsViewModel : public QObject {
     Q_PROPERTY(bool isGuest READ isGuest NOTIFY profileChanged)
 
     Q_PROPERTY(QString micMode READ micMode WRITE setMicMode NOTIFY inputSettingsChanged)
-    Q_PROPERTY(bool includeCameraInScore READ includeCameraInScore WRITE setIncludeCameraInScore NOTIFY inputSettingsChanged)
     Q_PROPERTY(QString micTalkShortcut READ micTalkShortcut WRITE setMicTalkShortcut NOTIFY shortcutsChanged)
     Q_PROPERTY(QString micMuteShortcut READ micMuteShortcut WRITE setMicMuteShortcut NOTIFY shortcutsChanged)
-    Q_PROPERTY(QString cameraToggleShortcut READ cameraToggleShortcut WRITE setCameraToggleShortcut NOTIFY shortcutsChanged)
     Q_PROPERTY(QString aiMuteShortcut READ aiMuteShortcut WRITE setAiMuteShortcut NOTIFY shortcutsChanged)
     Q_PROPERTY(bool recordingShortcut READ isRecordingShortcut WRITE setRecordingShortcut NOTIFY recordingShortcutChanged)
     Q_PROPERTY(QString uiLanguage READ uiLanguage WRITE setUiLanguage NOTIFY languageSettingsChanged)
@@ -43,17 +41,11 @@ public:
     QString micMode() const { return m_micMode; }
     void setMicMode(const QString& mode);
 
-    bool includeCameraInScore() const { return m_includeCameraInScore; }
-    void setIncludeCameraInScore(bool include);
-
     QString micTalkShortcut() const { return m_micTalkShortcut; }
     void setMicTalkShortcut(const QString& shortcut);
 
     QString micMuteShortcut() const { return m_micMuteShortcut; }
     void setMicMuteShortcut(const QString& shortcut);
-
-    QString cameraToggleShortcut() const { return m_cameraToggleShortcut; }
-    void setCameraToggleShortcut(const QString& shortcut);
 
     QString aiMuteShortcut() const { return m_aiMuteShortcut; }
     void setAiMuteShortcut(const QString& shortcut);
@@ -82,7 +74,6 @@ signals:
     void micTalkPressed();
     void micTalkReleased();
     void micMuteTriggered();
-    void cameraToggleTriggered();
     void aiMuteTriggered();
 
 protected:
@@ -94,10 +85,8 @@ private:
 
     std::shared_ptr<services::AuthService> m_authService;
     QString m_micMode{QStringLiteral("hold")};
-    bool m_includeCameraInScore{true};
     QString m_micTalkShortcut{QStringLiteral("Alt+M")};
     QString m_micMuteShortcut{QStringLiteral("Ctrl+M")};
-    QString m_cameraToggleShortcut{QStringLiteral("Alt+C")};
     QString m_aiMuteShortcut{QStringLiteral("Alt+S")};
     bool m_recordingShortcut{false};
     QString m_uiLanguage{QStringLiteral("uk")};

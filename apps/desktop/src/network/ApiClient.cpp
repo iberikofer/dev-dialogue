@@ -52,17 +52,32 @@ void ApiClient::clearTokens() {
     }
 }
 
+namespace {
+
+bool isCloudOnlyEndpoint(const QString& path) {
+    return path.startsWith(QLatin1String("/api/auth/"), Qt::CaseInsensitive)
+        || path.startsWith(QLatin1String("/api/leaderboard"), Qt::CaseInsensitive);
+}
+
+} // namespace
+
 QNetworkRequest ApiClient::createApiRequest(const QString& endpoint) {
     QUrl targetUrl;
     if (endpoint.startsWith(QLatin1String("http://"), Qt::CaseInsensitive) ||
         endpoint.startsWith(QLatin1String("https://"), Qt::CaseInsensitive)) {
         targetUrl = QUrl(endpoint);
     } else {
-        QString baseUrl = QString::fromStdString(m_config->apiBaseUrl());
+        QString path = endpoint.startsWith('/') ? endpoint : "/" + endpoint;
+        const bool routeToCloud = m_config
+            && m_config->onlineMode()
+            && !m_config->cloudApiBaseUrl().empty()
+            && isCloudOnlyEndpoint(path);
+
+        QString baseUrl = QString::fromStdString(
+            routeToCloud ? m_config->cloudApiBaseUrl() : m_config->apiBaseUrl());
         if (baseUrl.endsWith('/')) {
             baseUrl.chop(1);
         }
-        QString path = endpoint.startsWith('/') ? endpoint : "/" + endpoint;
         targetUrl = QUrl(baseUrl + path);
     }
 
@@ -78,6 +93,38 @@ QNetworkRequest ApiClient::createApiRequest(const QString& endpoint) {
 
     req.setAttribute(QNetworkRequest::Http2AllowedAttribute, true);
     return req;
+}
+
+void ApiClient::sendCloudSilent(
+    const QString& endpoint,
+    const QByteArray& verb,
+    const QByteArray& jsonPayload,
+    std::function<void(bool ok, int statusCode)> callback
+) {
+    if (!m_config || !m_config->onlineMode() || m_config->cloudApiBaseUrl().empty() || m_accessToken.empty()) {
+        if (callback) callback(false, 0);
+        return;
+    }
+
+    QString baseUrl = QString::fromStdString(m_config->cloudApiBaseUrl());
+    if (baseUrl.endsWith('/')) {
+        baseUrl.chop(1);
+    }
+    const QString path = endpoint.startsWith('/') ? endpoint : "/" + endpoint;
+
+    QNetworkRequest req{QUrl(baseUrl + path)};
+    req.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
+    req.setRawHeader("Accept", "application/json");
+    req.setRawHeader("User-Agent", "DevDialogue-Desktop/1.0");
+    const QString bearer = QString("Bearer %1").arg(QString::fromStdString(m_accessToken));
+    req.setRawHeader("Authorization", bearer.toUtf8());
+    req.setAttribute(QNetworkRequest::Http2AllowedAttribute, true);
+
+    executeRawRequest(req, verb, jsonPayload, 15000,
+        [callback](int statusCode, const QByteArray&, const QString& netErr) {
+            const bool ok = netErr.isEmpty() && statusCode >= 200 && statusCode < 300;
+            if (callback) callback(ok, statusCode);
+        });
 }
 
 void ApiClient::setWakingUp(bool wakingUp) {

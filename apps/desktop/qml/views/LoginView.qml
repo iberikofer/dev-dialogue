@@ -91,7 +91,7 @@ Item {
         resetMessages()
         authVM.mockLogin(role)
         if (role === "admin" && !authVM.isAdmin)
-            view.notify(qsTr("Signed in as a candidate: the administrator demo is disabled in this build."), "info")
+            view.notify(I18n.t("Ви увійшли в гостьовий режим кандидата.", "Signed in as a guest candidate."), "info")
     }
 
     onVisibleChanged: {
@@ -323,7 +323,7 @@ Item {
                 Layout.topMargin: 14
                 Layout.fillWidth: true
                 horizontalAlignment: Text.AlignHCenter
-                text: I18n.t("Режим розробки (демо):", "Development demo access:")
+                text: I18n.t("Немає акаунту? Продовжити без реєстрації:", "No account? Continue without signing in:")
                 color: Theme.textMuted
                 font.pixelSize: Typography.xs
             }
@@ -337,7 +337,7 @@ Item {
                     Layout.fillWidth: true
                     Layout.preferredWidth: 1
                     variant: "secondary"
-                    text: qsTr("Demo candidate")
+                    text: I18n.t("Гостьовий режим", "Guest mode")
                     iconLeft: "user-check"
                     fontSize: Typography.xs
                     implicitHeight: 38
@@ -347,7 +347,7 @@ Item {
                     Layout.fillWidth: true
                     Layout.preferredWidth: 1
                     variant: "secondary"
-                    text: qsTr("Demo admin")
+                    text: I18n.t("Режим адміністратора", "Administrator")
                     iconLeft: "shield-check"
                     fontSize: Typography.xs
                     implicitHeight: 38

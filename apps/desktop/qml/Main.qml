@@ -12,7 +12,9 @@ ApplicationWindow {
 
     visible: true
     flags: Qt.Window
-    visibility: isFullscreen ? Window.FullScreen : Window.Windowed
+    // Starts as a normal window maximized to the screen, with the system frame and buttons.
+    // F11 switches to full screen and back to the maximized window.
+    visibility: isFullscreen ? Window.FullScreen : Window.Maximized
     width: windowedWidth
     height: windowedHeight
     minimumWidth: 1024
@@ -21,11 +23,11 @@ ApplicationWindow {
     color: Theme.zinc950
     font.family: Theme.fontSans
 
-    property bool isFullscreen: true
+    property bool isFullscreen: false
     property int windowedWidth: 1280
     property int windowedHeight: 820
     property bool isFullscreenTransitioning: false
-    property bool targetFullscreenState: true
+    property bool targetFullscreenState: false
 
     function toggleFullscreen() {
         if (fullscreenTransition.running)
@@ -52,10 +54,6 @@ ApplicationWindow {
         ScriptAction {
             script: {
                 rootWindow.isFullscreen = rootWindow.targetFullscreenState
-                if (!rootWindow.isFullscreen) {
-                    rootWindow.width = rootWindow.windowedWidth
-                    rootWindow.height = rootWindow.windowedHeight
-                }
                 windowStage.scale = rootWindow.targetFullscreenState ? 0.98 : 1.015
             }
         }
@@ -160,7 +158,10 @@ ApplicationWindow {
         switch (target) {
         case "home": navVM.navigateToDashboard(); break
         case "setup": navVM.navigateToSetup(); break
-        case "preparation": navVM.navigateToPreparation(); break
+        case "preparation":
+            studyPlanVM.openCreatePlan()
+            navVM.navigateToStudyPlan()
+            break
         case "training": navVM.navigateToTraining(); break
         case "study_plan": navVM.navigateToStudyPlan(); break
         case "daily": navVM.navigateToDailyQuestion(); break
@@ -211,10 +212,9 @@ ApplicationWindow {
         }
     }
 
-    // Window mode, size and sidebar state survive restarts.
+    // Window size and sidebar state survive restarts; every start is a maximized window.
     Settings {
         category: "window"
-        property alias isFullscreen: rootWindow.isFullscreen
         property alias windowedWidth: rootWindow.windowedWidth
         property alias windowedHeight: rootWindow.windowedHeight
         property alias sidebarExpanded: sidebar.expanded
@@ -236,7 +236,7 @@ ApplicationWindow {
         property string avatarGender: "Male"
         property string avatarPreset: "realistic"
         property real avatarVolume: 0.85
-        property bool avatarMuted: true
+        property bool avatarMuted: false
         property bool hatVisible: false
         property bool glassesVisible: false
         property bool tieVisible: false
@@ -461,7 +461,7 @@ ApplicationWindow {
     Connections {
         target: reportVM
         function onPdfExported(filePath) {
-            toast.show(qsTr("PDF report saved: %1").arg(filePath), "success", qsTr("Open"),
+            toast.show(I18n.t("PDF збережено: %1", "PDF report saved: %1").arg(filePath), "success", I18n.t("Відкрити", "Open"),
                        () => reportVM.openLastPdf())
         }
         function onPdfExportFailed(error) {

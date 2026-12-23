@@ -1,0 +1,545 @@
+{
+  "direction": "frontend",
+  "questions": [
+    {
+      "level": "junior",
+      "topic": "React Components & State",
+      "uk": {
+        "q": "Поясніть різницю між controlled та uncontrolled компонентами у формах.",
+        "a": "У controlled компонентах значення зберігається в React state і змінюється через onChange; у uncontrolled значенням керує сам DOM, а доступ отримують через ref."
+      },
+      "en": {
+        "q": "What is the difference between controlled and uncontrolled components in React forms?",
+        "a": "Controlled components store value in React state updated via onChange; uncontrolled components keep value in the DOM accessed via ref."
+      }
+    },
+    {
+      "level": "junior",
+      "topic": "React Lifecycle & Hooks",
+      "uk": {
+        "q": "Розкажіть про життєвий цикл компонента в React і як хук useEffect співвідноситься з ним?",
+        "a": "Життєвий цикл охоплює монтування, оновлення та розмонтування; useEffect виконує побічні ефекти після рендеру, реагує на масив залежностей і повертає функцію очищення (cleanup) при оновленні або розмонтуванні."
+      },
+      "en": {
+        "q": "Describe the lifecycle of a React component. How does the useEffect hook relate to it?",
+        "a": "The lifecycle is mount, update and unmount; useEffect runs side effects after render, re-runs when its dependency array changes and returns a cleanup function that runs before the next effect and on unmount."
+      }
+    },
+    {
+      "level": "junior",
+      "topic": "CSS Layout",
+      "uk": {
+        "q": "Поясніть механізм CSS box model та різницю між display: flex та display: grid.",
+        "a": "Box model складається з content, padding, border та margin (box-sizing: border-box включає padding і border у width/height). Flexbox — одновимірна модель (рядок або стовпець), Grid — двовимірна (рядки і стовпці одночасно)."
+      },
+      "en": {
+        "q": "Explain the CSS box model and the difference between display: flex and display: grid.",
+        "a": "The box model is content, padding, border and margin (box-sizing: border-box counts padding and border into width/height). Flexbox lays items out in one dimension (a row or a column); Grid works in two dimensions (rows and columns at once)."
+      }
+    },
+    {
+      "level": "junior",
+      "topic": "JavaScript Variables & Scope",
+      "uk": {
+        "q": "Чим відрізняються var, let і const? Що таке hoisting і temporal dead zone?",
+        "a": "var має функціональну область видимості і піднімається з undefined; let і const мають блокову область, теж піднімаються, але до оголошення перебувають у temporal dead zone (звернення дає ReferenceError). const забороняє перепризначення змінної, але не зміну вмісту об'єкта."
+      },
+      "en": {
+        "q": "What is the difference between var, let and const? What are hoisting and the temporal dead zone?",
+        "a": "var is function-scoped and hoisted as undefined; let and const are block-scoped and also hoisted, but sit in the temporal dead zone until declared (access throws ReferenceError). const forbids reassignment, not mutation of an object."
+      }
+    },
+    {
+      "level": "junior",
+      "topic": "JavaScript Types & Equality",
+      "uk": {
+        "q": "Чим відрізняються == і === у JavaScript? Наведіть приклад неочевидного приведення типів.",
+        "a": "=== порівнює без приведення типів (значення і тип), == спершу приводить типи. Приклади: 0 == '' і null == undefined дають true, а NaN не дорівнює навіть собі. Тому на практиці використовують ===."
+      },
+      "en": {
+        "q": "What is the difference between == and === in JavaScript? Give an example of surprising type coercion.",
+        "a": "=== compares value and type without coercion, == coerces types first. For example 0 == '' and null == undefined are true, while NaN is not equal even to itself. In practice === is used."
+      }
+    },
+    {
+      "level": "junior",
+      "topic": "Closures",
+      "uk": {
+        "q": "Що таке замикання (closure) у JavaScript? Наведіть практичний приклад.",
+        "a": "Замикання — функція разом із лексичним оточенням, у якому її створили: вона бачить змінні зовнішньої функції навіть після її завершення. Приклади: лічильник із приватною змінною, обробники подій, фабрики функцій, debounce."
+      },
+      "en": {
+        "q": "What is a closure in JavaScript? Give a practical example.",
+        "a": "A closure is a function together with the lexical scope it was created in: it keeps access to the outer function's variables after that function returns. Examples: a counter with a private variable, event handlers, function factories, debounce."
+      }
+    },
+    {
+      "level": "junior",
+      "topic": "The this Keyword",
+      "uk": {
+        "q": "Як визначається this у JavaScript і чим тут стрілкові функції відрізняються від звичайних?",
+        "a": "У звичайній функції this залежить від способу виклику: метод об'єкта — сам об'єкт, new — новий екземпляр, call/apply/bind — переданий контекст, простий виклик — undefined у strict mode. Стрілкова функція не має власного this і бере його з зовнішньої області."
+      },
+      "en": {
+        "q": "How is this determined in JavaScript, and how do arrow functions differ from regular ones here?",
+        "a": "In a regular function this depends on the call: a method call gives the object, new gives the new instance, call/apply/bind give the passed context, a plain call gives undefined in strict mode. An arrow function has no own this and takes it from the enclosing scope."
+      }
+    },
+    {
+      "level": "junior",
+      "topic": "Promises & async/await",
+      "uk": {
+        "q": "Що таке Promise і як працює async/await? Як обробляти помилки в асинхронному коді?",
+        "a": "Promise — об'єкт майбутнього результату зі станами pending, fulfilled і rejected. async-функція завжди повертає Promise, а await чекає на його результат. Помилки ловлять через try/catch навколо await або .catch(); для паралельних запитів є Promise.all і Promise.allSettled."
+      },
+      "en": {
+        "q": "What is a Promise and how does async/await work? How do you handle errors in async code?",
+        "a": "A Promise represents a future result with pending, fulfilled and rejected states. An async function always returns a Promise and await waits for its result. Errors are caught with try/catch around await or with .catch(); Promise.all and Promise.allSettled handle parallel requests."
+      }
+    },
+    {
+      "level": "junior",
+      "topic": "DOM Events",
+      "uk": {
+        "q": "Що таке спливання (bubbling) і перехоплення (capturing) подій? Що таке делегування подій і навіщо воно?",
+        "a": "Подія спершу йде від кореня до цілі (capturing), потім спливає назад угору (bubbling). Делегування — один обробник на батьківському елементі, який через event.target обробляє події дочірніх; це економить обробники й працює для елементів, доданих пізніше."
+      },
+      "en": {
+        "q": "What are event bubbling and capturing? What is event delegation and why use it?",
+        "a": "An event first travels from the root down to the target (capturing), then bubbles back up (bubbling). Delegation puts one handler on a parent that uses event.target to handle its children's events; it saves handlers and works for elements added later."
+      }
+    },
+    {
+      "level": "junior",
+      "topic": "Semantic HTML & Accessibility",
+      "uk": {
+        "q": "Навіщо потрібна семантична верстка? Що ви робите, щоб сторінкою міг користуватися скрінрідер?",
+        "a": "Семантичні теги (header, nav, main, button, label) дають браузеру і допоміжним технологіям структуру сторінки, покращують SEO й доступність. Для скрінрідера: alt у зображень, label у полів, правильний порядок заголовків, доступність з клавіатури і видимий фокус, ARIA лише там, де немає рідного елемента."
+      },
+      "en": {
+        "q": "Why does semantic HTML matter? What do you do so a screen reader user can use the page?",
+        "a": "Semantic tags (header, nav, main, button, label) give browsers and assistive tech the page structure and help SEO and accessibility. For screen readers: alt text on images, labels on inputs, a proper heading order, keyboard access with visible focus, and ARIA only where no native element exists."
+      }
+    },
+    {
+      "level": "junior",
+      "topic": "CSS Specificity & Cascade",
+      "uk": {
+        "q": "Як браузер вирішує, який CSS-стиль застосувати, якщо кілька правил конфліктують?",
+        "a": "Каскад враховує важливість (!important), специфічність селектора (inline > id > клас/атрибут/псевдоклас > тег) і порядок: за рівної специфічності перемагає пізніше правило. Частину властивостей елемент успадковує від батька."
+      },
+      "en": {
+        "q": "How does the browser decide which CSS rule applies when several rules conflict?",
+        "a": "The cascade weighs importance (!important), selector specificity (inline > id > class/attribute/pseudo-class > tag) and order: with equal specificity the later rule wins. Some properties are also inherited from the parent."
+      }
+    },
+    {
+      "level": "junior",
+      "topic": "React Lists & Keys",
+      "uk": {
+        "q": "Навіщо React потрібен key при рендері списків і чому індекс масиву — поганий key?",
+        "a": "key допомагає React зіставити елементи між рендерами і оновити лише змінені. Індекс змінюється при вставці, видаленні чи сортуванні, тому React плутає елементи: губиться стан полів, з'являються зайві перерендери. Краще брати стабільний id з даних."
+      },
+      "en": {
+        "q": "Why does React need a key when rendering lists, and why is the array index a poor key?",
+        "a": "The key lets React match items between renders and update only what changed. An index shifts on insert, delete or sort, so React mixes items up: input state gets lost and extra re-renders happen. A stable id from the data is better."
+      }
+    },
+    {
+      "level": "junior",
+      "topic": "Props & State",
+      "uk": {
+        "q": "Чим props відрізняються від state у React? Що означає «підняти стан угору»?",
+        "a": "props передає батько, і компонент їх лише читає; state — внутрішні дані компонента, зміна яких викликає перерендер. Підняти стан — перенести його в найближчого спільного батька, щоб кілька дочірніх компонентів працювали з одними даними через props і колбеки."
+      },
+      "en": {
+        "q": "How do props differ from state in React? What does lifting state up mean?",
+        "a": "Props come from the parent and are read-only for the component; state is the component's own data, and changing it triggers a re-render. Lifting state up moves it to the closest common parent so several children share the same data through props and callbacks."
+      }
+    },
+    {
+      "level": "junior",
+      "topic": "HTTP Requests",
+      "uk": {
+        "q": "Як зробити HTTP-запит із браузера через fetch і правильно обробити помилки? Чим GET відрізняється від POST?",
+        "a": "fetch повертає Promise з Response; він відхиляється лише при мережевій помилці, а 404 чи 500 треба перевіряти через response.ok або status. Тіло читають через response.json(). GET отримує дані й не має тіла, POST надсилає дані в тілі запиту і не є ідемпотентним."
+      },
+      "en": {
+        "q": "How do you make an HTTP request with fetch and handle errors correctly? How does GET differ from POST?",
+        "a": "fetch returns a Promise of a Response; it rejects only on network failure, so 404 or 500 must be checked through response.ok or status. The body is read with response.json(). GET fetches data and has no body; POST sends data in the body and is not idempotent."
+      }
+    },
+    {
+      "level": "junior",
+      "topic": "Browser Storage",
+      "uk": {
+        "q": "Чим відрізняються localStorage, sessionStorage і cookies? Що з цього не варто використовувати для токенів?",
+        "a": "localStorage живе без терміну, sessionStorage — до закриття вкладки, обидва доступні лише з JS і не йдуть на сервер. Cookies автоматично надсилаються з запитами, мають термін дії і прапори HttpOnly, Secure, SameSite. Токени в localStorage вразливі до XSS, тому краще HttpOnly cookie."
+      },
+      "en": {
+        "q": "How do localStorage, sessionStorage and cookies differ? Which of them should not hold auth tokens?",
+        "a": "localStorage persists with no expiry, sessionStorage lasts until the tab closes; both are JS-only and never sent to the server. Cookies go with requests automatically and have expiry and the HttpOnly, Secure and SameSite flags. Tokens in localStorage are exposed to XSS, so an HttpOnly cookie is safer."
+      }
+    },
+    {
+      "level": "middle",
+      "topic": "Virtual DOM & Reconciliation",
+      "uk": {
+        "q": "Як працює Virtual DOM і за рахунок чого React оптимізує оновлення інтерфейсу?",
+        "a": "Virtual DOM — легка копія реального DOM у пам'яті; при зміні стану React будує нове дерево, порівнює його з попереднім (diffing / reconciliation) і оновлює в реальному DOM лише змінені вузли."
+      },
+      "en": {
+        "q": "How does the Virtual DOM work, and how does React use it to update the UI efficiently?",
+        "a": "The Virtual DOM is a lightweight in-memory copy of the DOM; on a state change React builds a new tree, diffs it against the previous one (reconciliation) and patches only the changed nodes in the real DOM."
+      }
+    },
+    {
+      "level": "middle",
+      "topic": "React Performance",
+      "uk": {
+        "q": "Які підходи ви використовуєте для оптимізації рендерингу (useMemo, useCallback, React.memo)?",
+        "a": "React.memo запобігає повторному рендеру компонента при незмінних props; useMemo кешує результат дорогих обчислень; useCallback мемоїзує посилання на функцію для стабільних props або залежностей."
+      },
+      "en": {
+        "q": "Which techniques do you use to optimize rendering (useMemo, useCallback, React.memo)?",
+        "a": "React.memo skips re-rendering a component when its props are unchanged; useMemo caches the result of an expensive computation; useCallback keeps a stable function reference for props or dependencies."
+      }
+    },
+    {
+      "level": "middle",
+      "topic": "Rendering Strategies",
+      "uk": {
+        "q": "Чим відрізняються client-side rendering (CSR) і server-side rendering (SSR) у Next.js?",
+        "a": "При CSR браузер отримує майже порожній HTML і будує інтерфейс через JS; при SSR сервер рендерить HTML на кожен запит, що пришвидшує перший показ (FCP/LCP) і покращує SEO, а потім клієнт виконує гідратацію."
+      },
+      "en": {
+        "q": "Could you explain the difference between client-side rendering (CSR) and server-side rendering (SSR) in Next.js?",
+        "a": "CSR renders UI in the browser via JS after loading a minimal shell; SSR renders HTML per request on the server, improving initial load time (FCP/LCP) and SEO before hydrating on the client."
+      }
+    },
+    {
+      "level": "middle",
+      "topic": "JavaScript Runtime",
+      "uk": {
+        "q": "Як працює event loop у браузері, зокрема черги мікрозадач і макрозадач?",
+        "a": "Спершу виконується синхронний код зі стеку викликів; потім event loop повністю спорожнює чергу мікрозадач (Promise, queueMicrotask) і лише тоді бере наступну макрозадачу (setTimeout, I/O, події інтерфейсу) та дає браузеру відмалювати сторінку."
+      },
+      "en": {
+        "q": "How does the browser event loop work, specifically regarding the microtask and macrotask queues?",
+        "a": "The call stack runs synchronous code first; then the event loop drains the entire microtask queue (Promises, queueMicrotask) before picking the next macrotask (setTimeout, I/O, UI events) and rendering."
+      }
+    },
+    {
+      "level": "middle",
+      "topic": "State Management",
+      "uk": {
+        "q": "Як ви підходите до керування глобальним станом у сучасному React-застосунку?",
+        "a": "Відокремлюють серверний кеш (React Query, SWR) від клієнтського стану інтерфейсу; стан тримають локально, де можна, а Context, Zustand чи Redux Toolkit беруть лише для справді спільних даних."
+      },
+      "en": {
+        "q": "How do you approach global state management in modern React applications?",
+        "a": "Separate server cache (React Query/SWR) from client UI state; keep state local when possible and use Context, Zustand, or Redux Toolkit only for shared cross-cutting state."
+      }
+    },
+    {
+      "level": "middle",
+      "topic": "Custom Hooks",
+      "uk": {
+        "q": "Коли ви виносите логіку у власний хук? Які правила хуків і чому вони саме такі?",
+        "a": "Власний хук виносить логіку зі станом чи ефектами, яку повторюють кілька компонентів (запити, підписки, форми). Хуки викликають лише на верхньому рівні функції-компонента чи іншого хука, не в умовах і циклах, бо React зіставляє стан хуків за порядком виклику."
+      },
+      "en": {
+        "q": "When do you extract logic into a custom hook? What are the rules of hooks and why do they exist?",
+        "a": "A custom hook extracts stateful or effectful logic that several components repeat (requests, subscriptions, forms). Hooks are called only at the top level of a component or another hook, never in conditions or loops, because React matches hook state by call order."
+      }
+    },
+    {
+      "level": "middle",
+      "topic": "React Context",
+      "uk": {
+        "q": "Які проблеми з продуктивністю може створити React Context і як їх уникнути?",
+        "a": "Коли змінюється value провайдера, перерендерюються всі споживачі, навіть якщо їм потрібна лише частина даних. Допомагає розділити контексти за частотою змін, мемоїзувати value, винести функції в окремий контекст або взяти стор із селекторами (Zustand, Redux)."
+      },
+      "en": {
+        "q": "What performance problems can React Context cause and how do you avoid them?",
+        "a": "When the provider's value changes, every consumer re-renders even if it needs only part of the data. Splitting contexts by how often they change, memoizing the value, moving functions to a separate context or using a store with selectors (Zustand, Redux) helps."
+      }
+    },
+    {
+      "level": "middle",
+      "topic": "TypeScript",
+      "uk": {
+        "q": "Чим interface відрізняється від type у TypeScript? Навіщо потрібні generics і чим unknown кращий за any?",
+        "a": "interface можна розширювати й об'єднувати оголошеннями, type вміє union, intersection і mapped types. Generics дають типобезпечний повторно використовуваний код (наприклад, функція чи компонент для різних типів даних). unknown змушує перевірити тип перед використанням, а any вимикає перевірку."
+      },
+      "en": {
+        "q": "How does interface differ from type in TypeScript? Why use generics, and why is unknown better than any?",
+        "a": "An interface can be extended and merged across declarations; type supports unions, intersections and mapped types. Generics give type-safe reusable code, such as a function or component for different data types. unknown forces a type check before use, while any turns checking off."
+      }
+    },
+    {
+      "level": "middle",
+      "topic": "Browser Rendering",
+      "uk": {
+        "q": "Як браузер рендерить сторінку (critical rendering path)? Чим reflow відрізняється від repaint?",
+        "a": "Браузер будує DOM і CSSOM, з них — дерево рендеру, рахує геометрію (layout), малює (paint) і компонує шари. Reflow — перерахунок геометрії після зміни розмірів чи положення, дорогий; repaint — лише перемальовування кольорів. transform і opacity змінюються без reflow."
+      },
+      "en": {
+        "q": "How does the browser render a page (the critical rendering path)? How does reflow differ from repaint?",
+        "a": "The browser builds the DOM and CSSOM, combines them into a render tree, computes layout, paints and composites layers. Reflow recomputes geometry after size or position changes and is costly; repaint only redraws colors. transform and opacity change without a reflow."
+      }
+    },
+    {
+      "level": "middle",
+      "topic": "CORS",
+      "uk": {
+        "q": "Що таке CORS і навіщо браузер робить preflight-запит?",
+        "a": "Same-origin policy забороняє читати відповіді з іншого домену; CORS дозволяє серверу явно дозволити це заголовками Access-Control-Allow-*. Для «непростих» запитів (інші методи, свої заголовки, JSON) браузер спершу шле OPTIONS preflight, щоб перевірити дозвіл. Помилку CORS виправляють на сервері, а не на клієнті."
+      },
+      "en": {
+        "q": "What is CORS and why does the browser send a preflight request?",
+        "a": "The same-origin policy blocks reading responses from another origin; CORS lets the server allow it with Access-Control-Allow-* headers. For non-simple requests (other methods, custom headers, JSON) the browser first sends an OPTIONS preflight to check permission. CORS errors are fixed on the server, not the client."
+      }
+    },
+    {
+      "level": "middle",
+      "topic": "Frontend Security",
+      "uk": {
+        "q": "Що таке XSS і CSRF? Як захистити від них фронтенд?",
+        "a": "XSS — впровадження чужого скрипту на сторінку; захищає екранування виводу (React робить це сам), відмова від dangerouslySetInnerHTML без санітизації і Content Security Policy. CSRF — запит від імені користувача з чужого сайту; захищають SameSite cookie, CSRF-токени і перевірка Origin."
+      },
+      "en": {
+        "q": "What are XSS and CSRF? How do you protect a frontend against them?",
+        "a": "XSS injects a foreign script into the page; output escaping (React does it by default), avoiding unsanitized dangerouslySetInnerHTML and a Content Security Policy protect against it. CSRF sends a request on the user's behalf from another site; SameSite cookies, CSRF tokens and Origin checks protect against it."
+      }
+    },
+    {
+      "level": "middle",
+      "topic": "Frontend Testing",
+      "uk": {
+        "q": "Як ви тестуєте фронтенд? Чим unit-, інтеграційні та e2e-тести відрізняються і що варто перевіряти кожним видом?",
+        "a": "Unit-тести перевіряють чисті функції й хуки, інтеграційні (React Testing Library) — компонент разом із дітьми так, як його бачить користувач (за ролями й текстом, а не деталями реалізації), e2e (Playwright, Cypress) — ключові сценарії в справжньому браузері. Мережу мокають, наприклад, через MSW."
+      },
+      "en": {
+        "q": "How do you test a frontend? How do unit, integration and e2e tests differ, and what should each one check?",
+        "a": "Unit tests cover pure functions and hooks; integration tests (React Testing Library) render a component with its children the way a user sees it, by roles and text rather than implementation details; e2e tests (Playwright, Cypress) cover key flows in a real browser. The network is mocked, for example with MSW."
+      }
+    },
+    {
+      "level": "middle",
+      "topic": "Bundling & Code Splitting",
+      "uk": {
+        "q": "Що таке code splitting, lazy loading і tree shaking? Як вони зменшують розмір бандла?",
+        "a": "Code splitting ділить бандл на частини, які вантажаться за потреби (dynamic import, React.lazy з Suspense, поділ за маршрутами). Tree shaking викидає невикористаний код з ES-модулів під час збірки. Разом вони зменшують обсяг JS, який треба завантажити і виконати на старті."
+      },
+      "en": {
+        "q": "What are code splitting, lazy loading and tree shaking? How do they reduce bundle size?",
+        "a": "Code splitting breaks the bundle into chunks loaded on demand (dynamic import, React.lazy with Suspense, per-route splitting). Tree shaking drops unused code from ES modules at build time. Together they cut the JS that must be downloaded and run at startup."
+      }
+    },
+    {
+      "level": "middle",
+      "topic": "Data Fetching",
+      "uk": {
+        "q": "Які проблеми виникають, коли дані завантажують у useEffect, і як їх розв'язати?",
+        "a": "Можливі гонки (старіша відповідь приходить пізніше і перезаписує новішу), оновлення стану після розмонтування, дубльовані запити й відсутність кешу. Допомагають AbortController або прапорець у cleanup, а краще — бібліотеки на кшталт React Query чи SWR з кешуванням, повторами й дедуплікацією."
+      },
+      "en": {
+        "q": "What problems come up when you fetch data in useEffect, and how do you solve them?",
+        "a": "Race conditions (an older response arrives later and overwrites a newer one), state updates after unmount, duplicate requests and no caching. AbortController or a flag in the cleanup help, and libraries like React Query or SWR add caching, retries and deduplication."
+      }
+    },
+    {
+      "level": "middle",
+      "topic": "Debounce & Throttle",
+      "uk": {
+        "q": "Чим debounce відрізняється від throttle? Наведіть приклади, де ви застосували б кожен.",
+        "a": "Debounce викликає функцію лише після паузи в подіях (пошук під час введення, автозбереження). Throttle викликає її не частіше одного разу за інтервал (scroll, resize, рух миші). Обидва зменшують кількість дорогих викликів."
+      },
+      "en": {
+        "q": "How does debounce differ from throttle? Give an example where you would use each.",
+        "a": "Debounce calls the function only after events pause (search as you type, autosave). Throttle calls it at most once per interval (scroll, resize, mouse move). Both cut the number of expensive calls."
+      }
+    },
+    {
+      "level": "senior",
+      "topic": "Frontend Architecture",
+      "uk": {
+        "q": "Як ви проєктуєте архітектуру мікрофронтендів або великого SPA з фокусом на продуктивність, кешування та ізоляцію стану?",
+        "a": "Чіткий поділ модулів/доменів, незалежні контракти API, стратегії кешування (stale-while-revalidate, HTTP cache), code-splitting, моніторинг Core Web Vitals та ізоляція збоїв (error boundaries)."
+      },
+      "en": {
+        "q": "How do you design the architecture of micro-frontends or a large SPA with a focus on performance, caching and state isolation?",
+        "a": "A clear split into modules and domains, independent API contracts, caching strategies (stale-while-revalidate, HTTP cache), code splitting, Core Web Vitals monitoring and failure isolation with error boundaries."
+      }
+    },
+    {
+      "level": "senior",
+      "topic": "Web Performance",
+      "uk": {
+        "q": "Які стратегії ви застосовуєте, щоб покращити Core Web Vitals (LCP, INP, CLS)?",
+        "a": "Для LCP оптимізують зображення, шрифти і час відповіді сервера; для INP розбивають довгі JS-задачі й зменшують зайві перерендери; для CLS задають розміри медіа й рекламних блоків наперед, щоб макет не зсувався."
+      },
+      "en": {
+        "q": "What strategies do you employ to improve Core Web Vitals (LCP, INP, CLS)?",
+        "a": "Optimize images/fonts and server response for LCP, break up long JS tasks and minimize re-renders for INP, and reserve explicit dimensions for media/ads to prevent layout shifts (CLS)."
+      }
+    },
+    {
+      "level": "senior",
+      "topic": "Rendering Architecture",
+      "uk": {
+        "q": "Як ви обираєте між SSR, SSG, ISR, стрімінгом і React Server Components для конкретного продукту? Які компроміси кожного підходу?",
+        "a": "SSG — для статичного контенту (швидко й дешево, але збірка росте з кількістю сторінок), ISR — статика з фоновим оновленням, SSR — персоналізовані чи часто змінні дані ціною навантаження на сервер і TTFB, стрімінг віддає HTML частинами. Server Components зменшують клієнтський JS, але ускладнюють модель даних і кешування. Вибір залежить від свіжості даних, SEO, персоналізації і бюджету на інфраструктуру."
+      },
+      "en": {
+        "q": "How do you choose between SSR, SSG, ISR, streaming and React Server Components for a given product? What are the trade-offs of each?",
+        "a": "SSG suits static content (fast and cheap, but build time grows with pages), ISR is static with background revalidation, SSR serves personalized or fast-changing data at the cost of server load and TTFB, and streaming sends HTML in parts. Server Components cut client JS but complicate the data and caching model. The choice depends on data freshness, SEO, personalization and the infrastructure budget."
+      }
+    },
+    {
+      "level": "senior",
+      "topic": "Design Systems",
+      "uk": {
+        "q": "Як би ви побудували і підтримували дизайн-систему (бібліотеку компонентів), якою користуються кілька команд?",
+        "a": "Дизайн-токени як єдине джерело кольорів, відступів і типографіки; доступні компоненти з продуманим API (композиція замість десятків пропсів); Storybook і візуальні регресійні тести; семантичне версіонування з changelog і кодмодами для breaking changes; процес внеску від команд і власник системи."
+      },
+      "en": {
+        "q": "How would you build and maintain a design system (component library) used by several teams?",
+        "a": "Design tokens as the single source for colors, spacing and type; accessible components with a thought-out API (composition over dozens of props); Storybook and visual regression tests; semantic versioning with a changelog and codemods for breaking changes; a contribution process and a clear owner."
+      }
+    },
+    {
+      "level": "senior",
+      "topic": "Real-time Data",
+      "uk": {
+        "q": "Як ви організуєте оновлення даних у реальному часі на фронтенді? Порівняйте WebSocket, Server-Sent Events і polling.",
+        "a": "Polling простий, але дає затримку і зайве навантаження; SSE — односпрямований потік від сервера через HTTP з автоматичним перепідключенням; WebSocket — двосторонній канал для чатів і спільного редагування. Треба продумати перепідключення з backoff, пропущені події після обриву, порядок повідомлень, конфлікти оптимістичних оновлень і масштабування на сервері."
+      },
+      "en": {
+        "q": "How do you deliver real-time data updates on the frontend? Compare WebSocket, Server-Sent Events and polling.",
+        "a": "Polling is simple but adds delay and load; SSE is a one-way server stream over HTTP with automatic reconnect; WebSocket is a two-way channel for chat and collaborative editing. You need reconnect with backoff, recovery of events missed during a drop, message ordering, conflicts with optimistic updates and server-side scaling."
+      }
+    },
+    {
+      "level": "senior",
+      "topic": "Monorepo & Tooling",
+      "uk": {
+        "q": "Монорепозиторій чи кілька репозиторіїв для фронтенду кількох команд? Що ви обрали б і чому?",
+        "a": "Монорепо (Nx, Turborepo, pnpm workspaces) спрощує спільні пакети, атомарні зміни й єдині інструменти, але потребує кешування збірок, запуску лише зачеплених проєктів і чітких меж власності. Окремі репозиторії дають автономію й незалежні релізи ціною версіонування спільного коду і дрейфу залежностей."
+      },
+      "en": {
+        "q": "A monorepo or several repositories for the frontend of several teams? Which would you choose and why?",
+        "a": "A monorepo (Nx, Turborepo, pnpm workspaces) eases shared packages, atomic changes and one toolchain, but needs build caching, running only affected projects and clear ownership boundaries. Separate repos give autonomy and independent releases at the cost of versioning shared code and dependency drift."
+      }
+    },
+    {
+      "level": "senior",
+      "topic": "Performance Monitoring",
+      "uk": {
+        "q": "Як не дати продуктивності застосунку погіршуватися з часом? Як ви вимірюєте її в CI і в продакшні?",
+        "a": "Задають бюджети продуктивності (розмір бандла, LCP, INP) і перевіряють їх у CI (Lighthouse CI, size-limit), блокуючи PR, що їх перевищують. У продакшні збирають RUM-метрики реальних користувачів (web-vitals, Sentry, Datadog) з розбивкою за пристроями й сторінками і ставлять алерти на погіршення."
+      },
+      "en": {
+        "q": "How do you keep an app's performance from degrading over time? How do you measure it in CI and in production?",
+        "a": "Set performance budgets (bundle size, LCP, INP) and check them in CI (Lighthouse CI, size-limit), blocking PRs that exceed them. In production collect RUM metrics from real users (web-vitals, Sentry, Datadog) split by device and page, with alerts on regressions."
+      }
+    },
+    {
+      "level": "senior",
+      "topic": "Legacy Migration",
+      "uk": {
+        "q": "Розкажіть, як би ви поступово мігрували великий застарілий фронтенд (наприклад, з JavaScript на TypeScript або на інший фреймворк), не зупиняючи розробку фіч.",
+        "a": "Інкрементально за патерном strangler fig: нові частини пишуть на новому стеку, старі переводять за пріоритетом, між ними тонкий шар сумісності. Для TypeScript — allowJs, поступове посилення strict і типи спершу на межах модулів. Потрібні тести-страховка, метрики прогресу, feature flags і домовленість, що новий код пишуть лише по-новому."
+      },
+      "en": {
+        "q": "How would you gradually migrate a large legacy frontend (for example from JavaScript to TypeScript or to another framework) without stopping feature work?",
+        "a": "Incrementally, with the strangler fig pattern: new parts use the new stack, old ones move over by priority, with a thin compatibility layer between them. For TypeScript: allowJs, gradually stricter settings and types first at module boundaries. You need safety-net tests, progress metrics, feature flags and an agreement that new code uses only the new way."
+      }
+    },
+    {
+      "level": "senior",
+      "topic": "Error Handling & Observability",
+      "uk": {
+        "q": "Як ви організуєте обробку помилок і моніторинг на фронтенді, щоб дізнаватися про проблеми раніше за користувачів?",
+        "a": "Error boundaries ізолюють збої частин інтерфейсу і показують запасний UI; глобальні обробники ловлять unhandled rejections. Помилки йдуть у Sentry чи аналог із source maps, релізом і контекстом користувача; алерти налаштовують на нові помилки й ріст частоти. Для запитів — повтори з backoff і зрозумілі повідомлення замість білого екрана."
+      },
+      "en": {
+        "q": "How do you set up error handling and monitoring on the frontend so you learn about problems before users report them?",
+        "a": "Error boundaries isolate failing parts of the UI and show a fallback; global handlers catch unhandled rejections. Errors go to Sentry or similar with source maps, release and user context, and alerts fire on new errors and rising rates. Requests get retries with backoff and clear messages instead of a blank screen."
+      }
+    },
+    {
+      "level": "senior",
+      "topic": "Authentication Architecture",
+      "uk": {
+        "q": "Як ви спроєктуєте автентифікацію у SPA? Де зберігати токени і які компроміси різних варіантів?",
+        "a": "Надійний варіант — Authorization Code Flow з PKCE і токени в HttpOnly Secure SameSite cookie (або патерн BFF), щоб JS не мав до них доступу; access token короткоживучий, refresh token ротується. Токени в localStorage простіші, але відкриті для XSS, а в пам'яті губляться при перезавантаженні. Плюс CSP, захист від CSRF і коректний вихід на всіх вкладках."
+      },
+      "en": {
+        "q": "How would you design authentication in an SPA? Where do you store tokens, and what are the trade-offs of each option?",
+        "a": "A solid option is the Authorization Code Flow with PKCE and tokens in an HttpOnly Secure SameSite cookie (or the BFF pattern) so JS cannot read them; the access token is short-lived and the refresh token rotates. Tokens in localStorage are simpler but exposed to XSS, and in-memory tokens are lost on reload. Add CSP, CSRF protection and proper logout across tabs."
+      }
+    },
+    {
+      "level": "senior",
+      "topic": "Internationalization",
+      "uk": {
+        "q": "Як ви побудуєте інтернаціоналізацію великого застосунку на кілька мов, включно з мовами справа наліво?",
+        "a": "Ключі перекладів замість рядків у коді, бібліотека з ICU-форматом для множини й підстановок (i18next, FormatJS), формати дат, чисел і валют через Intl, ліниве завантаження мовних пакетів. Для RTL — логічні CSS-властивості (margin-inline-start) і атрибут dir. Плюс процес роботи з перекладачами і перевірка, що ключі не губляться."
+      },
+      "en": {
+        "q": "How would you build internationalization for a large app in several languages, including right-to-left ones?",
+        "a": "Translation keys instead of strings in code, a library with the ICU format for plurals and placeholders (i18next, FormatJS), dates, numbers and currencies through Intl, and lazy-loaded locale bundles. For RTL: logical CSS properties (margin-inline-start) and the dir attribute. Plus a process with translators and checks that no keys go missing."
+      }
+    },
+    {
+      "level": "senior",
+      "topic": "Testing Strategy",
+      "uk": {
+        "q": "Яку стратегію тестування ви запропонуєте великій фронтенд-команді з частими релізами? Як боротися з нестабільними тестами?",
+        "a": "Більшість перевірок — швидкі інтеграційні тести компонентів, unit-тести для логіки, небагато e2e на критичні сценарії, візуальні регресійні тести для дизайн-системи і контрактні тести з бекендом. Тести запускаються в кожному PR. Нестабільні тести ізолюють і виправляють, а не перезапускають: прибирають залежність від часу й мережі, використовують стабільні селектори."
+      },
+      "en": {
+        "q": "What testing strategy would you propose for a large frontend team with frequent releases? How do you deal with flaky tests?",
+        "a": "Mostly fast component integration tests, unit tests for logic, a few e2e tests for critical flows, visual regression tests for the design system and contract tests with the backend, all run on every PR. Flaky tests get quarantined and fixed rather than retried: remove dependence on time and network and use stable selectors."
+      }
+    },
+    {
+      "level": "senior",
+      "topic": "Memory Leaks",
+      "uk": {
+        "q": "Користувачі скаржаться, що SPA гальмує після кількох годин роботи. Як ви знайдете і виправите витік пам'яті?",
+        "a": "У DevTools порівнюють heap snapshots до і після повторюваного сценарію, шукають відірвані DOM-вузли й об'єкти, що ростуть, дивляться Performance monitor. Типові причини — неприбрані слухачі подій, таймери, підписки й WebSocket без cleanup в useEffect, замикання на великі об'єкти, кеші без обмеження розміру."
+      },
+      "en": {
+        "q": "Users say the SPA gets slow after a few hours of use. How would you find and fix a memory leak?",
+        "a": "In DevTools compare heap snapshots before and after a repeated flow, look for detached DOM nodes and growing objects, and watch the Performance monitor. Typical causes are event listeners, timers, subscriptions and WebSockets left without cleanup in useEffect, closures holding large objects and caches with no size limit."
+      }
+    },
+    {
+      "level": "senior",
+      "topic": "Technical Decisions",
+      "uk": {
+        "q": "Розкажіть про складне технічне рішення, яке ви ухвалювали на фронтенді. Як ви порівнювали варіанти і як донесли рішення до команди?",
+        "a": "Сильна відповідь описує контекст і обмеження, 2–3 розглянуті варіанти з компромісами (продуктивність, вартість підтримки, ризики, навчання команди), критерії вибору й прототип чи вимірювання. Рішення фіксують в ADR, обговорюють на рев'ю, а згодом перевіряють, чи виправдалось, і чесно називають, що зробили б інакше."
+      },
+      "en": {
+        "q": "Tell me about a hard technical decision you made on the frontend. How did you compare the options and get the team behind it?",
+        "a": "A strong answer covers the context and constraints, 2–3 options with their trade-offs (performance, maintenance cost, risk, team learning), the criteria and a prototype or measurement. The decision goes into an ADR and is discussed in review, later checked against results, with an honest note on what you would do differently."
+      }
+    },
+    {
+      "level": "senior",
+      "topic": "Deployment & Caching",
+      "uk": {
+        "q": "Як ви налаштуєте деплой фронтенду, щоб користувачі не отримували суміш старих і нових файлів і щоб реліз можна було швидко відкотити?",
+        "a": "Статика з хешами в іменах файлів кешується на CDN надовго (immutable), а index.html — без кешу або з коротким кешем. Нова версія викладається поруч зі старою й перемикається атомарно, відкат — повернення попереднього index.html. Ризикові зміни ховають за feature flags і випускають через canary; старі чанки тримають якийсь час для відкритих вкладок."
+      },
+      "en": {
+        "q": "How would you set up frontend deployment so users never get a mix of old and new files and a release can be rolled back quickly?",
+        "a": "Hashed static assets are cached long-term on the CDN (immutable) while index.html is not cached or cached briefly. The new version is uploaded next to the old one and switched atomically; rollback restores the previous index.html. Risky changes sit behind feature flags and ship through a canary; old chunks stay available for open tabs."
+      }
+    }
+  ]
+}

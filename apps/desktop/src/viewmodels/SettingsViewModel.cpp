@@ -14,7 +14,6 @@ constexpr const char* DemoUserId = "mock-user-123";
 constexpr const char* DefaultMicMode = "hold";
 constexpr const char* DefaultMicTalkShortcut = "Alt+M";
 constexpr const char* DefaultMicMuteShortcut = "Ctrl+M";
-constexpr const char* DefaultCameraToggleShortcut = "Alt+C";
 constexpr const char* DefaultAiMuteShortcut = "Alt+S";
 
 bool isModifierOnlyKey(int key) {
@@ -44,10 +43,8 @@ SettingsViewModel::SettingsViewModel(std::shared_ptr<services::AuthService> auth
     QSettings settings(QStringLiteral("DevDialogue"), QStringLiteral("DevDialogue"));
     const QString savedMode = settings.value(QStringLiteral("input/micMode"), QLatin1String(DefaultMicMode)).toString();
     m_micMode = (savedMode == QLatin1String("toggle")) ? QStringLiteral("toggle") : QStringLiteral("hold");
-    m_includeCameraInScore = settings.value(QStringLiteral("input/includeCameraInScore"), true).toBool();
     m_micTalkShortcut = settings.value(QStringLiteral("shortcuts/micTalk"), QLatin1String(DefaultMicTalkShortcut)).toString();
     m_micMuteShortcut = settings.value(QStringLiteral("shortcuts/micMute"), QLatin1String(DefaultMicMuteShortcut)).toString();
-    m_cameraToggleShortcut = settings.value(QStringLiteral("shortcuts/cameraToggle"), QLatin1String(DefaultCameraToggleShortcut)).toString();
     m_aiMuteShortcut = settings.value(QStringLiteral("shortcuts/aiMute"), QLatin1String(DefaultAiMuteShortcut)).toString();
 
     const QString savedUiLang = settings.value(QStringLiteral("app/uiLanguage"), QStringLiteral("uk")).toString().trimmed().toLower();
@@ -118,15 +115,6 @@ void SettingsViewModel::setMicMode(const QString& mode) {
     }
 }
 
-void SettingsViewModel::setIncludeCameraInScore(bool include) {
-    if (m_includeCameraInScore != include) {
-        m_includeCameraInScore = include;
-        QSettings settings(QStringLiteral("DevDialogue"), QStringLiteral("DevDialogue"));
-        settings.setValue(QStringLiteral("input/includeCameraInScore"), include);
-        emit inputSettingsChanged();
-    }
-}
-
 void SettingsViewModel::setMicTalkShortcut(const QString& shortcut) {
     const QString clean = normalizeShortcut(shortcut);
     if (!clean.isEmpty() && m_micTalkShortcut != clean) {
@@ -143,16 +131,6 @@ void SettingsViewModel::setMicMuteShortcut(const QString& shortcut) {
         m_micMuteShortcut = clean;
         QSettings settings(QStringLiteral("DevDialogue"), QStringLiteral("DevDialogue"));
         settings.setValue(QStringLiteral("shortcuts/micMute"), clean);
-        emit shortcutsChanged();
-    }
-}
-
-void SettingsViewModel::setCameraToggleShortcut(const QString& shortcut) {
-    const QString clean = normalizeShortcut(shortcut);
-    if (!clean.isEmpty() && m_cameraToggleShortcut != clean) {
-        m_cameraToggleShortcut = clean;
-        QSettings settings(QStringLiteral("DevDialogue"), QStringLiteral("DevDialogue"));
-        settings.setValue(QStringLiteral("shortcuts/cameraToggle"), clean);
         emit shortcutsChanged();
     }
 }
@@ -210,13 +188,11 @@ QString SettingsViewModel::formatKeyEvent(int key, int modifiers) const {
 void SettingsViewModel::resetShortcutsToDefaults() {
     m_micTalkShortcut = QLatin1String(DefaultMicTalkShortcut);
     m_micMuteShortcut = QLatin1String(DefaultMicMuteShortcut);
-    m_cameraToggleShortcut = QLatin1String(DefaultCameraToggleShortcut);
     m_aiMuteShortcut = QLatin1String(DefaultAiMuteShortcut);
 
     QSettings settings(QStringLiteral("DevDialogue"), QStringLiteral("DevDialogue"));
     settings.setValue(QStringLiteral("shortcuts/micTalk"), m_micTalkShortcut);
     settings.setValue(QStringLiteral("shortcuts/micMute"), m_micMuteShortcut);
-    settings.setValue(QStringLiteral("shortcuts/cameraToggle"), m_cameraToggleShortcut);
     settings.setValue(QStringLiteral("shortcuts/aiMute"), m_aiMuteShortcut);
     emit shortcutsChanged();
 }
@@ -300,14 +276,6 @@ bool SettingsViewModel::eventFilter(QObject* watched, QEvent* event) {
             return QObject::eventFilter(watched, event);
         }
         emit micMuteTriggered();
-        return true;
-    }
-
-    if (matchesShortcut(m_cameraToggleShortcut, ke->key(), mods, safeInEditor)) {
-        if (inTextInput && !safeInEditor) {
-            return QObject::eventFilter(watched, event);
-        }
-        emit cameraToggleTriggered();
         return true;
     }
 

@@ -80,6 +80,14 @@ public:
         std::function<void(int statusCode, const QByteArray& responseData, const QString& networkError)> callback
     );
 
+    // Silent background sync request to cloud API (never blocks UI, never emits errorOccurred)
+    void sendCloudSilent(
+        const QString& endpoint,
+        const QByteArray& verb,
+        const QByteArray& jsonPayload,
+        std::function<void(bool ok, int statusCode)> callback = nullptr
+    );
+
 signals:
     void onlineStatusChanged(bool isOnline);
     void wakingUpChanged(bool isWakingUp);

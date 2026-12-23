@@ -48,8 +48,22 @@ void SetupViewModel::setLocalModelReadyProbe(std::function<bool()> probe) {
 }
 
 void SetupViewModel::start() {
+    startWithContext(m_direction, m_level, m_language, QString());
+}
+
+void SetupViewModel::startWithContext(const QString& direction, const QString& level,
+                                      const QString& language, const QString& studyPlanContext) {
     if (m_isBusy) {
         return;
+    }
+    if (!direction.trimmed().isEmpty()) {
+        setDirection(direction.trimmed().toLower());
+    }
+    if (!level.trimmed().isEmpty()) {
+        setLevel(level.trimmed().toLower());
+    }
+    if (!language.trimmed().isEmpty()) {
+        setLanguage(language.trimmed().toLower());
     }
     setErrorMessage(QString());
 
@@ -58,13 +72,13 @@ void SetupViewModel::start() {
     }
 
     if (m_localModelReadyProbe && !m_localModelReadyProbe()) {
-        setErrorMessage(tr("Потрібно завантажити локальні моделі (gemma4:e4b та Parakeet STT), перш ніж починати співбесіду."));
+        setErrorMessage(tr("Спочатку завантажте та підготуйте локальну модель у Профілі."));
         emit localModelRequired();
         return;
     }
 
     if (!m_interviewService || !backendLikelyOnline()) {
-        setErrorMessage(tr("Локальний сервер ще запускається або недоступний. Спробуйте за кілька секунд."));
+        setErrorMessage(tr("Сервіс ще запускається або недоступний. Спробуйте за кілька секунд."));
         return;
     }
 
@@ -73,6 +87,7 @@ void SetupViewModel::start() {
     request.direction = support::enumFromString<models::InterviewDirection>(m_direction);
     request.level = support::enumFromString<models::InterviewLevel>(m_level);
     request.language = support::enumFromString<models::InterviewLanguage>(m_language);
+    request.studyPlanContext = studyPlanContext.trimmed().toStdString();
 
     QPointer<SetupViewModel> self(this);
     m_interviewService->createInterview(
@@ -83,7 +98,8 @@ void SetupViewModel::start() {
             self->setBusy(false);
             if (const auto* created = std::get_if<models::CreateInterviewResponse>(&result)) {
                 self->launch(QString::fromStdString(created->interviewId),
-                             QString::fromStdString(created->firstQuestion), false);
+                             QString::fromStdString(created->firstQuestion), false,
+                             created->totalQuestions.value_or(0));
                 return;
             }
             const models::ApiError& error = std::get<models::ApiError>(result);
@@ -117,8 +133,9 @@ void SetupViewModel::setErrorMessage(const QString& message) {
     }
 }
 
-void SetupViewModel::launch(const QString& interviewId, const QString& firstQuestion, bool offline) {
-    emit interviewStarted(interviewId, m_direction, m_level, m_language, firstQuestion, offline);
+void SetupViewModel::launch(const QString& interviewId, const QString& firstQuestion, bool offline,
+                            int totalQuestions) {
+    emit interviewStarted(interviewId, m_direction, m_level, m_language, firstQuestion, offline, totalQuestions);
     if (m_navigation) {
         m_navigation->navigateToChat(interviewId);
     }

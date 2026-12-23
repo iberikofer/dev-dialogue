@@ -5,7 +5,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UserSecretsId>6c5cf637-c9da-45f7-bb48-ee3dc1f90d10</UserSecretsId>
-    <DefaultItemExcludes>$(DefaultItemExcludes);Data\*.db;Data\*.db-shm;Data\*.db-wal;Data\*.db-journal;Data\*.key</DefaultItemExcludes>
+    <DefaultItemExcludes>$(DefaultItemExcludes);Data\*.db;Data\*.db-shm;Data\*.db-wal;Data\*.db-journal;Data\*.key;tests\**</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>
@@ -31,6 +31,22 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </Content>
+  </ItemGroup>
+
+  <!-- Prompts for the model: copied next to the API (read at start, see Prompts/README.md)
+       and built into the assembly as the fallback when a file is missing or broken. -->
+  <ItemGroup>
+    <None Remove="Prompts\**" />
+    <Content Remove="Prompts\**" />
+    <Content Include="Prompts\*.md">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+    <EmbeddedResource Include="Prompts\*.md" Exclude="Prompts\README.md" LogicalName="Prompts.%(Filename)%(Extension)" />
+    <!-- The built-in question bank (see Services/AI/QuestionCatalog.cs) -->
+    <Content Remove="Data\QuestionBank\**" />
+    <None Remove="Data\QuestionBank\**" />
+    <EmbeddedResource Include="Data\QuestionBank\*.json" LogicalName="QuestionBank.%(Filename)%(Extension)" />
   </ItemGroup>
 
 </Project>

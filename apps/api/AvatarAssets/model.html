@@ -520,8 +520,8 @@
       <div class="sound-volume-row">
         <span class="sound-volume-label">Швидкість вимови:</span>
         <input type="range" id="speech-speed-slider" class="sound-volume-slider" min="0.5" max="1.5" step="0.05"
-          value="0.95" oninput="setSpeechSpeed(this.value)">
-        <span id="speech-speed-label" class="sound-volume-value">0.95x</span>
+          value="1.15" oninput="setSpeechSpeed(this.value)">
+        <span id="speech-speed-label" class="sound-volume-value">1.15x</span>
       </div>
 
       <div class="sound-volume-row">
@@ -763,18 +763,44 @@
     const _hairM3 = new THREE.Matrix4();
 
     const TEXTURE_VERSION = 'v2_' + Date.now();
-    function loadCachedTexture(url, isSRGB = true) {
-      if (!textureCache[url]) {
+    function loadCachedTexture(url, isSRGB = true, onReady = null) {
+      let entry = textureCache[url];
+      if (!entry) {
         const fetchUrl = url + (url.includes('?') ? '&' : '?') + 'v=' + TEXTURE_VERSION;
-        const tex = texLoader.load(fetchUrl);
-        tex.flipY = false;
-        tex.colorSpace = isSRGB ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-        textureCache[url] = tex;
+        entry = { tex: null, loaded: false, failed: false, callbacks: [] };
+        textureCache[url] = entry;
+        texLoader.load(
+          fetchUrl,
+          (tex) => {
+            tex.flipY = false;
+            tex.colorSpace = isSRGB ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+            tex.needsUpdate = true;
+            entry.tex = tex;
+            entry.loaded = true;
+            const cbs = entry.callbacks.splice(0);
+            cbs.forEach((cb) => cb(tex));
+          },
+          undefined,
+          (err) => {
+            entry.failed = true;
+            entry.callbacks.length = 0;
+            console.warn('Failed to load avatar texture (keeping embedded fallback):', fetchUrl, err);
+          }
+        );
       }
-      return textureCache[url];
+      if (onReady) {
+        if (entry.loaded && entry.tex) {
+          onReady(entry.tex);
+        } else if (!entry.failed) {
+          entry.callbacks.push(onReady);
+        }
+      }
+      return entry.tex;
     }
 
+    let textureApplyToken = 0;
     function applyDefaultRealisticTextures(presetId = 'realistic', metalness = 0.0, roughness = 1.0) {
+      const token = ++textureApplyToken;
       const folder = `textures/${presetId}/`;
       const skinMat = materialsByName['basemeshmaterial_F'] || materialsByName['basemeshmaterial'];
       const irisMat = materialsByName['Mat_Iris'];
@@ -787,43 +813,57 @@
       const gumsMat = materialsByName['Mat_Gums'];
       const tongueMat = materialsByName['Mat_Tongue'];
 
-      const skinDiff = loadCachedTexture(folder + 'skin_diffuse.png', true);
-      const skinRough = loadCachedTexture(folder + 'skin_roughness.png', false);
-      const irisDiff = loadCachedTexture(folder + 'iris_diffuse.png', true);
-      const scleraDiff = loadCachedTexture(folder + 'sclera_diffuse.png', true);
-      const browDiff = loadCachedTexture(folder + 'eyebrow_diffuse.png', true);
-
       if (skinMat) {
-        skinMat.map = skinDiff;
-        skinMat.roughnessMap = skinRough;
         skinMat.color.setHex(0xffffff);
         skinMat.metalness = metalness;
         skinMat.roughness = roughness;
         skinMat.needsUpdate = true;
+        loadCachedTexture(folder + 'skin_diffuse.png', true, (tex) => {
+          if (token !== textureApplyToken) return;
+          skinMat.map = tex;
+          skinMat.needsUpdate = true;
+        });
+        loadCachedTexture(folder + 'skin_roughness.png', false, (tex) => {
+          if (token !== textureApplyToken) return;
+          skinMat.roughnessMap = tex;
+          skinMat.needsUpdate = true;
+        });
       }
       if (irisMat) {
-        irisMat.map = irisDiff;
         irisMat.color.setHex(0xffffff);
         irisMat.emissive.setHex(0x000000);
         irisMat.emissiveIntensity = 0.0;
         irisMat.roughness = 0.10;
         irisMat.needsUpdate = true;
+        loadCachedTexture(folder + 'iris_diffuse.png', true, (tex) => {
+          if (token !== textureApplyToken) return;
+          irisMat.map = tex;
+          irisMat.needsUpdate = true;
+        });
       }
       if (scleraMat) {
-        scleraMat.map = scleraDiff;
         scleraMat.color.setHex(0xffffff);
         scleraMat.roughness = 0.15;
         scleraMat.needsUpdate = true;
+        loadCachedTexture(folder + 'sclera_diffuse.png', true, (tex) => {
+          if (token !== textureApplyToken) return;
+          scleraMat.map = tex;
+          scleraMat.needsUpdate = true;
+        });
       }
       if (pupilMat) {
         pupilMat.color.setHex(0x030303);
         pupilMat.needsUpdate = true;
       }
       if (browMat) {
-        browMat.map = browDiff;
         browMat.color.setHex(0xffffff);
         browMat.roughness = 0.75;
         browMat.needsUpdate = true;
+        loadCachedTexture(folder + 'eyebrow_diffuse.png', true, (tex) => {
+          if (token !== textureApplyToken) return;
+          browMat.map = tex;
+          browMat.needsUpdate = true;
+        });
       }
       if (mouthMat) { mouthMat.color.setHex(0x3d0b0b); mouthMat.needsUpdate = true; }
       if (mouthDeepMat) { mouthDeepMat.color.setHex(0x150303); mouthDeepMat.needsUpdate = true; }
@@ -1121,10 +1161,19 @@
       btn.classList.toggle('active', obj.visible);
     };
 
-    loader.load('Bust_animated.glb?v=' + Date.now(), onModelLoaded, undefined, (err) => {
-      document.getElementById('info').textContent = 'Помилка завантаження моделі';
-      console.error(err);
-    });
+    // The desktop app opens this page while its bundled API may still be starting,
+    // so the first request can fail with "connection refused". Try again until it answers.
+    const loadFirstModel = (attempt) => {
+      loader.load('Bust_animated.glb?v=' + Date.now(), onModelLoaded, undefined, (err) => {
+        console.error(err);
+        if (currentGender !== 'Male' || attempt >= 60) {
+          document.getElementById('info').textContent = 'Помилка завантаження моделі';
+          return;
+        }
+        setTimeout(() => loadFirstModel(attempt + 1), Math.min(500 * (attempt + 1), 3000));
+      });
+    };
+    loadFirstModel(0);
 
     window.play = (name) => {
       if (!mixer || !actions[name]) return;
@@ -1339,7 +1388,7 @@
     };
 
     let voiceVolume = 0.85;
-    let speechSpeed = 0.95;
+    let speechSpeed = 1.15;
     let speechPitch = 1.0;
     let speechMimicScale = 1.15;
     let soundCadence = 0.19;
@@ -1528,7 +1577,21 @@
       if (btn) btn.classList.add('active');
     };
 
-    async function speakNeuralText(text, targetClip = 'Idle_Realistic') {
+    // Each new phrase gets a number; a TTS reply that arrives for an older phrase is dropped,
+    // so a new message cuts the current one off instead of playing over or after it.
+    let speechGeneration = 0;
+
+    function haltSpeechPlayback() {
+      if (neuralAudioElement) {
+        neuralAudioElement.onended = null;
+        neuralAudioElement.pause();
+        neuralAudioElement.currentTime = 0;
+      }
+      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+      speechActive = false;
+    }
+
+    async function speakNeuralText(text, targetClip = 'Idle_Realistic', generation = speechGeneration) {
       const rateStr = (speechSpeed >= 1.0 ? '+' : '') + Math.round((speechSpeed - 1.0) * 100) + '%';
       const pitchStr = (speechPitch >= 1.0 ? '+' : '') + Math.round((speechPitch - 1.0) * 50) + 'Hz';
 
@@ -1546,6 +1609,7 @@
 
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
+        if (generation !== speechGeneration) return;
         if (data.error) throw new Error(data.error);
 
         if (/\?\s*$/.test(text)) speechTone = 'question';
@@ -1594,6 +1658,7 @@
         neuralAudioElement.volume = isAvatarMuted ? 0 : voiceVolume;
         neuralAudioElement.currentTime = 0;
         await neuralAudioElement.play();
+        if (generation !== speechGeneration) return;
 
         speechActive = true;
         speechStartTime = performance.now() / 1000.0;
@@ -1608,6 +1673,7 @@
           onSpeechFinished();
         };
       } catch (err) {
+        if (generation !== speechGeneration) return;
         console.warn('Neural TTS fallback to silent/sound lip-sync:', err);
         startLipSync(text, targetClip);
       }
@@ -1657,12 +1723,8 @@
     }
 
     window.stopTextSpeech = () => {
-      if (neuralAudioElement) {
-        neuralAudioElement.pause();
-        neuralAudioElement.currentTime = 0;
-      }
-      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
-      speechActive = false;
+      speechGeneration++;
+      haltSpeechPlayback();
       const sub = document.getElementById('live-subtitles');
       if (sub) sub.classList.remove('active');
       document.getElementById('info').innerHTML = `<span>Зупинено</span><span class="badge">Idle</span>`;
@@ -1670,8 +1732,10 @@
 
     window.speakResponse = (text, targetClip = 'Idle_Realistic') => {
       if (!text) return;
+      const generation = ++speechGeneration;
+      haltSpeechPlayback();
       if (outputMode === 'voice') {
-        speakNeuralText(text, targetClip);
+        speakNeuralText(text, targetClip, generation);
       } else {
         startLipSync(text, targetClip);
       }
@@ -2436,7 +2500,7 @@
         const res = await fetch('textures/presets.json');
         if (res.ok) {
           const data = await res.json();
-          texturePresetsCatalog = Array.isArray(data.presets) ? data.presets : [];
+          texturePresetsCatalog = Array.isArray(data) ? data : (Array.isArray(data.presets) ? data.presets : []);
         }
       } catch (e) {
         texturePresetsCatalog = [];

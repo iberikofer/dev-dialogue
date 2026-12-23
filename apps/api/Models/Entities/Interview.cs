@@ -49,6 +49,12 @@ public class Interview
     [Column("question_count")]
     public int QuestionCount { get; set; } = 0;
 
+    // Adaptive mode as it was when the interview started; it decides question
+    // choice and scoring context for the whole session. Optional: older rows
+    // and other writers may leave it empty, which means "off".
+    [Column("adaptive_mode")]
+    public bool? AdaptiveMode { get; set; } = false;
+
     [Column("created_at")]
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 

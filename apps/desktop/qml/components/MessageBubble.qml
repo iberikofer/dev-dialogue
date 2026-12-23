@@ -22,11 +22,29 @@ Item {
     implicitHeight: row.implicitHeight
 
     // Plain text as HTML, so the selectable text keeps the relaxed line height.
+    // A ``` block becomes monospace code that keeps its line breaks and indents.
     function asHtml(text, showCursor) {
-        const escaped = text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-                            .replace(/\n/g, "<br>")
+        const escape = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+        const prose = "<div style=\"line-height:" + Math.round(Typography.leadingRelaxed * 100) + "%\">"
         const cursor = showCursor ? "<span style=\"color:#60a5fa\">▍</span>" : ""
-        return "<div style=\"line-height:" + Math.round(Typography.leadingRelaxed * 100) + "%\">" + escaped + cursor + "</div>"
+        const parts = text.split("```")
+        let html = ""
+        for (let i = 0; i < parts.length; ++i) {
+            if (i % 2 === 1) {
+                // The first line of a block may name the language ("js"). Long lines wrap
+                // instead of being cut off at the bubble's edge.
+                const code = parts[i].replace(/^[\w+#.-]*\n/, "").replace(/\n+$/, "")
+                html += "<pre style=\"white-space:pre-wrap; font-family:'" + Theme.fontMono + "'; background-color:" + Theme.zinc900 + "\">"
+                        + escape(code) + "</pre>"
+            } else {
+                let part = parts[i]
+                if (i > 0) part = part.replace(/^\n+/, "")
+                if (i < parts.length - 1) part = part.replace(/\n+$/, "")
+                if (part.length > 0 || i === parts.length - 1)
+                    html += prose + escape(part).replace(/\n/g, "<br>") + (i === parts.length - 1 ? cursor : "") + "</div>"
+            }
+        }
+        return html
     }
 
     onContentChanged: {

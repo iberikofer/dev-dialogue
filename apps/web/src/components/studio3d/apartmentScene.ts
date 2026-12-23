@@ -48,10 +48,23 @@ export interface StudioAnchorProjection {
 }
 
 export interface StudioSceneCallbacks {
+  initialAllLightsOn?: boolean;
   onIntentChange?: (intentId: StudioIntentId) => void;
   onHoverIntentChange?: (intentId: StudioIntentId | null) => void;
   onHoverPosition?: (x: number, y: number) => void;
   onSwitchHoverChange?: (hovered: boolean, allLightsOn: boolean) => void;
+  onSwitchProject?: (pos: { x: number; y: number; visible: boolean }) => void;
+  onPhoneProject?: (pos: { x: number; y: number; visible: boolean }) => void;
+  onPhoneOpenChange?: (open: boolean, arrived: boolean) => void;
+  onPhoneFlyFrame?: (
+    flyT: number,
+    bodyRect: { left: number; top: number; right: number; bottom: number },
+    screenRect: { left: number; top: number; width: number; height: number }
+  ) => void;
+  onPhoneHoverChange?: (hovered: boolean) => void;
+  onLightsChange?: (allLightsOn: boolean) => void;
+  onAuthorLinkHover?: (link: { label: string; href: string } | null) => void;
+  onAuthorFrameFocus?: (index: number | null) => void;
   onAnchorsProject?: (anchors: StudioAnchorProjection[]) => void;
   onLoadProgress?: (percent: number) => void;
   onReady?: () => void;
@@ -64,6 +77,12 @@ export interface StudioSceneController {
   setInstallVersion: (versionTag: string) => void;
   setFeaturePreview: (featureId: string) => void;
   setLocale: (locale: 'uk' | 'en') => void;
+  setAllLightsOn: (on: boolean) => void;
+  setPhoneOpen: (open: boolean) => void;
+  setPhoneHintActive: (active: boolean) => void;
+  setPhoneScreenBlack: (black: boolean) => void;
+  focusAuthorFrame: (index: number | null) => void;
+  setIntroHoverLocked: (locked: boolean) => void;
   dispose: () => void;
 }
 
@@ -522,7 +541,7 @@ export function mountApartmentStudio(
   RectAreaLightUniformsLib.init();
 
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const isCompactViewport = () => window.innerWidth < 768;
+  const isCompactViewport = () => window.innerWidth <= 900;
   const compactInit = isCompactViewport();
   const renderer = new THREE.WebGLRenderer({
     canvas,
@@ -543,29 +562,15 @@ export function mountApartmentStudio(
   scene.background = new THREE.Color(0x090d14);
   scene.fog = new THREE.FogExp2(0x0a0f18, 0.026);
 
-  // Custom Warm-Twilight Architectural IBL for richer wood, brass, aluminum & ceramic reflections
-  const envTex = createTwilightReflectionEnv(renderer);
-  scene.environment = envTex;
-  scene.environmentIntensity = 0.48;
-
-  // Kick off /models/interviewer.glb download + Meshopt decode immediately IN PARALLEL with room construction!
+  // ---------------------------------------------------------------------------
+  // Startup State (IBL + Avatar preloading start after first yieldToMain)
+  // ---------------------------------------------------------------------------
   let disposed = false;
+  let sceneBuilt = false;
   let avatarLoaded = false;
   let avatarStudio: AvatarStudioHandle | null = null;
   let pendingClip = STUDIO_INTENTS[0].avatarClip;
   let onAvatarReadyCallback: (() => void) | null = null;
-
-  const avatarPromise = createAvatarStudio(
-    envTex,
-    (pct) => {
-      if (!disposed) callbacks.onLoadProgress?.(pct);
-    },
-    () => {
-      avatarLoaded = true;
-      onAvatarReadyCallback?.();
-    },
-    compactInit
-  );
 
   const camera = new THREE.PerspectiveCamera(
     compactInit ? STUDIO_INTENTS[0].mobileFov : STUDIO_INTENTS[0].fov,
@@ -601,15 +606,70 @@ export function mountApartmentStudio(
   composer.addPass(outputPass);
 
   // Track disposable GPU resources
-  const disposableTextures: THREE.Texture[] = [envTex];
+  const disposableTextures: THREE.Texture[] = [];
   const trackTex = <T extends THREE.Texture>(t: T): T => {
     disposableTextures.push(t);
     return t;
   };
 
-  // ---------------------------------------------------------------------------
-  // PBR Materials Library
-  // ---------------------------------------------------------------------------
+  const yieldToMain = () => new Promise<void>((r) => window.requestAnimationFrame(() => r()));
+  const cleanupFns: Array<() => void> = [];
+  let liveController: Omit<StudioSceneController, 'dispose'> | null = null;
+  let queuedIntent: StudioIntentId | null = null;
+  let queuedScroll: number | null = null;
+  let queuedFaq: number | null = null;
+  let queuedInstall: string | null = null;
+  let queuedFeature: string | null = null;
+  let queuedLocale: 'uk' | 'en' | null = null;
+  let queuedLights: boolean | null = null;
+  let queuedPhoneOpen: boolean | null = null;
+  let queuedPhoneHint: boolean | null = null;
+  let phoneOpen = false;
+  let phoneFlyT = 0;
+  let phoneArrived = false;
+  let phoneHintActive = false;
+  let phoneScreenBlack = false;
+  let candleGlowT = 0;
+  let phoneHovered = false;
+  let focusedAuthorIndex: number | null = null;
+  let frameHovered = false;
+  let introHoverLocked = false;
+  const phoneRestWorldPos = new THREE.Vector3();
+  const phoneRestWorldQuat = new THREE.Quaternion();
+  const phoneCamForward = new THREE.Vector3();
+  const phoneTargetWorldPos = new THREE.Vector3();
+  const phoneCornerA = new THREE.Vector3();
+  const phoneCornerB = new THREE.Vector3();
+  let lastFlyReported = 0;
+
+  (async function initScene() {
+    await yieldToMain();
+    if (disposed) return;
+
+    // Custom Warm-Twilight Architectural IBL for richer wood, brass, aluminum & ceramic reflections
+    const envTex = trackTex(createTwilightReflectionEnv(renderer));
+    scene.environment = envTex;
+    scene.environmentIntensity = 0.48;
+
+    // Kick off /models/interviewer.glb download + Meshopt decode immediately IN PARALLEL with room construction!
+    const avatarPromise = createAvatarStudio(
+      envTex,
+      (pct) => {
+        if (!disposed) callbacks.onLoadProgress?.(pct);
+      },
+      () => {
+        avatarLoaded = true;
+        onAvatarReadyCallback?.();
+      },
+      compactInit
+    );
+
+    await yieldToMain();
+    if (disposed) return;
+
+    // ---------------------------------------------------------------------------
+    // PBR Materials Library
+    // ---------------------------------------------------------------------------
   const woodRes = compactInit ? 512 : 1024;
   const floorPbr = createWoodPbrTextures(
     {
@@ -626,6 +686,8 @@ export function mountApartmentStudio(
   trackTex(floorPbr.map);
   trackTex(floorPbr.bumpMap);
   trackTex(floorPbr.roughnessMap);
+  await yieldToMain();
+  if (disposed) return;
 
   const walnutPbr = createWoodPbrTextures(
     {
@@ -642,6 +704,8 @@ export function mountApartmentStudio(
   trackTex(walnutPbr.map);
   trackTex(walnutPbr.bumpMap);
   trackTex(walnutPbr.roughnessMap);
+  await yieldToMain();
+  if (disposed) return;
 
   const oakPbr = createWoodPbrTextures(
     {
@@ -658,6 +722,8 @@ export function mountApartmentStudio(
   trackTex(oakPbr.map);
   trackTex(oakPbr.bumpMap);
   trackTex(oakPbr.roughnessMap);
+  await yieldToMain();
+  if (disposed) return;
 
   const plasterPbr = createPlasterPbrTextures('#242934', maxAniso);
   trackTex(plasterPbr.map);
@@ -675,6 +741,8 @@ export function mountApartmentStudio(
   const chairFabricTex = createFabricTextures('#273040', '#60a5fa', maxAniso, false);
   trackTex(chairFabricTex.map);
   trackTex(chairFabricTex.bumpMap);
+  await yieldToMain();
+  if (disposed) return;
 
   const contactShadowTex = trackTex(createContactShadowTexture());
   const matContactShadow = new THREE.MeshBasicMaterial({
@@ -1007,6 +1075,9 @@ export function mountApartmentStudio(
     return mesh;
   }
 
+  await yieldToMain();
+  if (disposed) return;
+
   // ---------------------------------------------------------------------------
   // 1. ARCHITECTURAL APARTMENT SHELL (Modern Twilight Home Studio)
   // ---------------------------------------------------------------------------
@@ -1038,12 +1109,86 @@ export function mountApartmentStudio(
   // Recessed Ceiling Architectural Soffit + Warm Cove LED Strip + Downlight Cans
   addRoundedBox(room, 7.3, 0.14, 0.56, 0.01, matWall, -0.02, 3.18, -2.38, true);
   addRoundedBox(room, 0.56, 0.14, 5.65, 0.01, matWall, -3.38, 3.18, 0.16, true);
+  const coveLedBackMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.95, 1.42, 0.85) });
   const coveLedBack = new THREE.Mesh(
     new THREE.BoxGeometry(6.6, 0.016, 0.016),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(1.95, 1.42, 0.85) })
+    coveLedBackMat
   );
   coveLedBack.position.set(0.05, 3.105, -2.14);
   room.add(coveLedBack);
+
+  // Volumetric LED halo & downward light curtain (visible only when room lights turn ON)
+  const coveGlowMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uIntensity: { value: 0 },
+      uColor: { value: new THREE.Color(1.0, 0.76, 0.45) },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform float uIntensity;
+      uniform vec3 uColor;
+      varying vec2 vUv;
+      void main() {
+        float xFade = smoothstep(0.0, 0.015, vUv.x) * smoothstep(1.0, 0.985, vUv.x);
+        float yDist = abs(vUv.y - 0.5) * 2.0;
+        float core = exp(-yDist * yDist * 7.5);
+        float alpha = core * xFade * uIntensity * 0.34;
+        if (alpha < 0.002) discard;
+        gl_FragColor = vec4(uColor * alpha, alpha);
+      }
+    `,
+  });
+  const coveHaloStrip = new THREE.Mesh(new THREE.PlaneGeometry(6.7, 0.24), coveGlowMat);
+  coveHaloStrip.position.set(0.05, 3.105, -2.132);
+  coveHaloStrip.visible = false;
+  room.add(coveHaloStrip);
+
+  const coveCurtainMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uIntensity: coveGlowMat.uniforms.uIntensity,
+      uColor: { value: new THREE.Color(1.0, 0.74, 0.42) },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform float uIntensity;
+      uniform vec3 uColor;
+      varying vec2 vUv;
+      void main() {
+        float xFade = smoothstep(0.0, 0.015, vUv.x) * smoothstep(1.0, 0.985, vUv.x);
+        float topEdge = smoothstep(1.0, 0.86, vUv.y);
+        float downFalloff = pow(clamp(vUv.y, 0.0, 1.0), 2.1);
+        float alpha = topEdge * downFalloff * xFade * uIntensity * 0.22;
+        if (alpha < 0.002) discard;
+        gl_FragColor = vec4(uColor * alpha, alpha);
+      }
+    `,
+  });
+  const coveVolumetricCurtain = new THREE.Mesh(new THREE.PlaneGeometry(6.6, 0.58), coveCurtainMat);
+  coveVolumetricCurtain.position.set(0.05, 2.815, -2.145);
+  coveVolumetricCurtain.visible = false;
+  room.add(coveVolumetricCurtain);
+  const coveColorOff = new THREE.Color(1.95, 1.42, 0.85);
+  const coveColorOn = new THREE.Color(4.2, 3.05, 1.85);
 
   [-2.2, -0.4, 1.85].forEach((dx) => {
     const canTrim = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.012, 20), matAnodized);
@@ -1310,6 +1455,9 @@ export function mountApartmentStudio(
   // Woven Wool Floor Rug
   const rug = addRoundedBox(room, 3.7, 0.016, 2.75, 0.006, matRug, -0.82, 0.008, 0.65, false);
   rug.receiveShadow = true;
+
+  await yieldToMain();
+  if (disposed) return;
 
   // ---------------------------------------------------------------------------
   // 2. WORKSPACE DESK (Holds Interview Monitor, Install Laptop+USB, GitHub Screen)
@@ -1966,6 +2114,9 @@ export function mountApartmentStudio(
   makeSpeaker(-0.56, 0.24);
   makeSpeaker(0.52, -0.26);
 
+  await yieldToMain();
+  if (disposed) return;
+
   // --- ZONE 2: INSTALL (Photorealistic Unibody Space-Black Laptop + Backlit Keys + USB-C + Brass Lamp) ---
   const installZone = new THREE.Group();
   desk.add(installZone);
@@ -1998,6 +2149,8 @@ export function mountApartmentStudio(
   addRoundedBox(laptop, 0.442, 0.0052, 0.308, 0.0024, matSaddleLeather, 0, 0.0026, 0.004, false);
 
   // Sculpted Unibody Bead-Blasted Space-Black Aluminum Chassis (zero horizontal stripes!)
+  await yieldToMain();
+  if (disposed) return;
   addRoundedBox(laptop, 0.356, 0.013, 0.246, 0.005, matLaptopUnibody, 0, 0.012, 0, true);
   // Subtle lower tapered chassis lip + 4 tiny rubber feet
   addRoundedBox(laptop, 0.34, 0.004, 0.23, 0.002, matAnodized, 0, 0.006, 0, false);
@@ -2625,6 +2778,9 @@ export function mountApartmentStudio(
   shadeRim.position.y = -0.106;
   dlHead.add(shadeRim);
 
+  await yieldToMain();
+  if (disposed) return;
+
   // --- ZONE 3: GITHUB (Vertical 24" Code Monitor + Studio Headphones on Walnut Stand) ---
   const githubZone = new THREE.Group();
   desk.add(githubZone);
@@ -2748,6 +2904,8 @@ export function mountApartmentStudio(
   // ---------------------------------------------------------------------------
   // 3. ZONE 4: AUTHORS & CONTACTS (Walnut Credenza + Smartphone + Espresso + VNTU Prints)
   // ---------------------------------------------------------------------------
+  await yieldToMain();
+  if (disposed) return;
   const authorsZone = new THREE.Group();
   room.add(authorsZone);
 
@@ -2777,7 +2935,7 @@ export function mountApartmentStudio(
     cFerrule.position.set(lx, 0.018, lz);
     credenza.add(cFerrule);
   });
-  addContactShadow(credenza, 1.95, 0.72, 0, 0.002, 0, 0.58);
+  addContactShadow(credenza, 1.76, 0.56, 0, 0.002, 0, 0.62);
 
   // Smartphone on Angled Walnut MagSafe Stand (HERO OBJECT FOR AUTHORS / CONTACTS)
   const phoneGroup = new THREE.Group();
@@ -2800,10 +2958,33 @@ export function mountApartmentStudio(
   addContactShadow(phoneGroup, 0.15, 0.15, 0, 0.0015, 0, 0.45);
 
   // Modern Titanium Smartphone Chassis with slim side buttons, antenna bands & braided charging cable
+  const phoneRestAnchor = new THREE.Object3D();
+  phoneRestAnchor.position.set(0, 0.118, 0.002);
+  phoneRestAnchor.rotation.x = -0.3;
+  phoneGroup.add(phoneRestAnchor);
+
   const phoneTilt = new THREE.Group();
   phoneTilt.position.set(0, 0.118, 0.002);
   phoneTilt.rotation.x = -0.3;
   phoneGroup.add(phoneTilt);
+
+  const phoneHintEdgeMat = new THREE.LineBasicMaterial({
+    color: 0xfbbf24,
+    transparent: true,
+    opacity: 0,
+  });
+  const phoneHintEdges = new THREE.LineSegments(
+    new THREE.EdgesGeometry(new THREE.BoxGeometry(0.088, 0.174, 0.014)),
+    phoneHintEdgeMat
+  );
+  phoneTilt.add(phoneHintEdges);
+
+  const phoneHitbox = new THREE.Mesh(
+    new THREE.BoxGeometry(0.13, 0.22, 0.08),
+    new THREE.MeshBasicMaterial({ visible: false })
+  );
+  phoneHitbox.position.set(0, 0.118, 0.002);
+  phoneGroup.add(phoneHitbox);
 
   addRoundedBox(phoneTilt, 0.082, 0.168, 0.01, 0.004, matBrushedAlum, 0, 0, 0, true);
   addRoundedBox(phoneTilt, 0.077, 0.163, 0.0105, 0.003, matAnodized, 0, 0, 0.0005, false);
@@ -2852,17 +3033,19 @@ export function mountApartmentStudio(
   );
   phoneGroup.add(phoneCable);
 
-  const phoneTex = trackTex(createPhoneContactsTexture(maxAniso));
+  const phoneTexUk = trackTex(createPhoneContactsTexture(maxAniso, 'uk'));
+  let phoneTexEn: THREE.CanvasTexture | null = null;
+  const phoneScreenMat = new THREE.MeshStandardMaterial({
+    color: 0x000000,
+    emissiveMap: phoneTexUk,
+    emissive: 0xffffff,
+    emissiveIntensity: 0.82,
+    roughness: 0.88,
+    metalness: 0.0,
+  });
   const phoneScreen = new THREE.Mesh(
     new THREE.PlaneGeometry(0.073, 0.154),
-    new THREE.MeshStandardMaterial({
-      color: 0x000000,
-      emissiveMap: phoneTex,
-      emissive: 0xffffff,
-      emissiveIntensity: 0.82,
-      roughness: 0.88,
-      metalness: 0.0,
-    })
+    phoneScreenMat
   );
   phoneScreen.position.z = 0.0062;
   phoneTilt.add(phoneScreen);
@@ -3216,6 +3399,8 @@ export function mountApartmentStudio(
   // ---------------------------------------------------------------------------
   // 4. ZONE 5: FAQ (Cozy Boucle Armchair + Oak Coffee Table + Open Notebook + Floor Lamp)
   // ---------------------------------------------------------------------------
+  await yieldToMain();
+  if (disposed) return;
   const faqZone = new THREE.Group();
   room.add(faqZone);
 
@@ -3400,16 +3585,18 @@ export function mountApartmentStudio(
   const bookBank = createNotebookSpreadBank(maxAniso);
 
   const leftPageMat = new THREE.MeshStandardMaterial({
+    color: 0xd4cfc6,
     map: bookBank.leftTextures[0],
     bumpMap: paperBumpTex,
     bumpScale: 0.0022,
-    roughness: 0.88,
+    roughness: 0.92,
   });
   const rightPageMat = new THREE.MeshStandardMaterial({
+    color: 0xd4cfc6,
     map: bookBank.rightTextures[0],
     bumpMap: paperBumpTex,
     bumpScale: 0.0022,
-    roughness: 0.88,
+    roughness: 0.92,
   });
 
   const leftPageMesh = new THREE.Mesh(
@@ -3480,9 +3667,13 @@ export function mountApartmentStudio(
   const startNextFlip = (targetIdx: number) => {
     const clamped = Math.max(0, Math.min(bookBank.leftTextures.length - 1, targetIdx));
     queuedFaqSpread = clamped;
-    // Highlight the active bookmark tab cleanly
+    // Highlight the active bookmark tab proportionally across all FAQ items
+    const activeTabIdx = Math.min(
+      faqTabMeshes.length - 1,
+      Math.floor((clamped / Math.max(1, bookBank.leftTextures.length)) * faqTabMeshes.length)
+    );
     faqTabMeshes.forEach((tab, idx) => {
-      const active = idx === clamped;
+      const active = idx === activeTabIdx;
       tab.position.x = bookHalfW + (active ? 0.006 : 0.002);
       (tab.material as THREE.MeshStandardMaterial).emissiveIntensity = active ? 0.36 : 0.04;
     });
@@ -3821,6 +4012,9 @@ export function mountApartmentStudio(
     floorLamp.add(spoke);
   }
 
+  await yieldToMain();
+  if (disposed) return;
+
   // ---------------------------------------------------------------------------
   // 5. BOTANICAL PLANTS (Sculpted Leaves — Organic Home Life)
   // ---------------------------------------------------------------------------
@@ -3923,6 +4117,9 @@ export function mountApartmentStudio(
   );
   scene.add(dustMotes);
 
+  await yieldToMain();
+  if (disposed) return;
+
   // ---------------------------------------------------------------------------
   // 6. CINEMATIC STUDIO LIGHTING RIG (Blue-Hour Key + Baked Practical Shadows)
   // ---------------------------------------------------------------------------
@@ -3938,10 +4135,10 @@ export function mountApartmentStudio(
   windowSun.target.position.set(0.25, 0.4, -0.35);
   windowSun.castShadow = true;
   windowSun.shadow.mapSize.set(shadowSunSize, shadowSunSize);
-  windowSun.shadow.camera.left = -4.2;
-  windowSun.shadow.camera.right = 4.2;
-  windowSun.shadow.camera.top = 3.6;
-  windowSun.shadow.camera.bottom = -3.2;
+  windowSun.shadow.camera.left = -5.5;
+  windowSun.shadow.camera.right = 5.5;
+  windowSun.shadow.camera.top = 4.5;
+  windowSun.shadow.camera.bottom = -4.0;
   windowSun.shadow.camera.near = 2.0;
   windowSun.shadow.camera.far = 15.5;
   windowSun.shadow.normalBias = 0.018;
@@ -3959,9 +4156,9 @@ export function mountApartmentStudio(
   scene.add(windowArea);
 
   // Architectural Ceiling Cove Wall-Wash grazing down the 28 fluted walnut slats & framed prints
-  const coveWash = new THREE.RectAreaLight(0xffbe76, compactInit ? 1.2 : 1.85, 5.2, 0.28);
-  coveWash.position.set(0.1, 3.04, -2.26);
-  coveWash.lookAt(0.1, 1.2, -2.54);
+  const coveWash = new THREE.RectAreaLight(0xffbe76, compactInit ? 1.2 : 1.85, 6.6, 0.28);
+  coveWash.position.set(0.05, 3.04, -2.26);
+  coveWash.lookAt(0.05, 1.2, -2.54);
   scene.add(coveWash);
 
   // Warm Monitor Rear Bias Area Light (glows softly onto the fluted walnut wall slats!)
@@ -4017,25 +4214,31 @@ export function mountApartmentStudio(
   credenzaSpot.shadow.mapSize.set(shadowHeroSize, shadowHeroSize);
   credenzaSpot.shadow.camera.near = 0.08;
   credenzaSpot.shadow.focus = 0.76;
-  credenzaSpot.shadow.bias = -0.00025;
-  credenzaSpot.shadow.normalBias = 0.007;
+  credenzaSpot.shadow.bias = -0.00012;
+  credenzaSpot.shadow.normalBias = 0.005;
   credenzaSpot.shadow.radius = 2.6;
-  credenzaSpot.shadow.intensity = 0.8;
+  credenzaSpot.shadow.intensity = 0.96;
   credenzaSpot.shadow.autoUpdate = false;
   credenzaSpot.shadow.needsUpdate = true;
   scene.add(credenzaSpot, credenzaSpot.target);
 
-  // Soft unshadowed 360° smoked-glass dome glow onto VNTU framed prints & credenza right
-  const credenzaFill = new THREE.PointLight(0xffa94d, 0.72, 1.45, 2);
+  // Soft unshadowed 360° smoked-glass dome glow onto VNTU framed prints & credenza right (kept above floor)
+  const credenzaFill = new THREE.PointLight(0xffa94d, 0.72, 1.05, 2);
   credenzaFill.position.set(2.4, 1.12, -2.14);
   scene.add(credenzaFill);
 
   // Warm Arched Floor Lamp: Baked-Shadow SpotLight (FAQ open notebook, pen, glasses & armchair)
-  const loungeLamp = new THREE.SpotLight(0xffb662, 12.0, 6.5, Math.PI / 2.2, 0.88, 1.3);
-  const loungeShadeGlow = new THREE.PointLight(0xffc978, 0, 5.5, 1.25);
+  const loungeLamp = new THREE.SpotLight(0xffb662, 6.8, 3.6, Math.PI / 2.25, 0.9, 1.7);
+  const loungeShadeGlow = new THREE.PointLight(0xffc978, 0, 2.8, 1.8);
   loungeShadeGlow.position.set(-2.52, 1.58, 1.6);
   loungeShadeGlow.castShadow = false;
   scene.add(loungeShadeGlow);
+
+  // Tight left-corner fill behind floor lamp & curtains (zero spill onto right-wall frames)
+  const loungeCornerFill = new THREE.PointLight(0xffbe6b, 0, 2.7, 1.6);
+  loungeCornerFill.position.set(-3.12, 1.65, 1.95);
+  loungeCornerFill.castShadow = false;
+  scene.add(loungeCornerFill);
 
   // Soft room-wide ambient fill when full lights are ON (brightens dark corners)
   const roomFullFill = new THREE.PointLight(0xffe6c8, 0, 10.5, 1.2);
@@ -4043,7 +4246,7 @@ export function mountApartmentStudio(
   roomFullFill.castShadow = false;
   scene.add(roomFullFill);
   loungeLamp.position.set(-2.52, 1.64, 1.6);
-  loungeLamp.target.position.set(-1.6, 0.44, 1.18);
+  loungeLamp.target.position.set(-1.82, 0.44, 1.32);
   loungeLamp.castShadow = true;
   loungeLamp.shadow.mapSize.set(shadowHeroSize, shadowHeroSize);
   loungeLamp.shadow.focus = 0.72;
@@ -4055,8 +4258,8 @@ export function mountApartmentStudio(
   loungeLamp.shadow.needsUpdate = true;
   scene.add(loungeLamp, loungeLamp.target);
 
-  // Soft Flickering Amber Candle Micro-Light (controlled inverse-square falloff — warm kiss without wood blowout)
-  const candleLight = new THREE.PointLight(0xff9c3b, 0.13, 1.18, 1.5);
+  // Soft Flickering Amber Candle Micro-Light (controlled inverse-square falloff — warm kiss without book blowout)
+  const candleLight = new THREE.PointLight(0xff9c3b, 0.13, 0.78, 2.0);
   candleLight.position.set(-1.64, 0.545, 1.01);
   scene.add(candleLight);
 
@@ -4078,11 +4281,12 @@ export function mountApartmentStudio(
     room.add(box);
     interactiveHitboxes.push(box);
   };
-  // Detailed 3D Wall Light Switch on the left wall
-  let allLightsOn = false;
+  // Detailed Physical Lever Wall Light Switch on the left wall (next to curtain/corner)
+  let allLightsOn = callbacks.initialAllLightsOn ?? false;
   let switchHovered = false;
   const wallSwitchGroup = new THREE.Group();
-  wallSwitchGroup.position.set(-3.42, 1.38, -2.31);
+  wallSwitchGroup.position.set(-3.533, 1.16, -2.06);
+  wallSwitchGroup.rotation.y = Math.PI / 2;
   room.add(wallSwitchGroup);
 
   const switchPlateMat = new THREE.MeshStandardMaterial({
@@ -4130,23 +4334,38 @@ export function mountApartmentStudio(
     wallSwitchGroup.add(screw);
   });
 
-  const switchRockerMat = new THREE.MeshStandardMaterial({
-    color: 0x2a3140,
-    roughness: 0.28,
-    metalness: 0.45,
-  });
-  const switchRocker = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.084, 0.02), switchRockerMat);
-  switchRocker.position.set(0, 0, 0.008);
-  switchRocker.rotation.x = 0.16;
+  // Brass mounting collar nut + vertical lever slot
+  const switchCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.018, 0.014, 6), matBrass);
+  switchCollar.rotation.x = Math.PI / 2;
+  switchCollar.position.set(0, 0, 0.011);
+  wallSwitchGroup.add(switchCollar);
+
+  // Physical metal toggle lever (tilts up when ON, down when OFF)
+  const switchRocker = new THREE.Group();
+  switchRocker.position.set(0, 0, 0.016);
+  switchRocker.rotation.x = allLightsOn ? -0.45 : 0.45;
   wallSwitchGroup.add(switchRocker);
 
-  const switchLedMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
-  const switchLedBar = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.005, 0.004), switchLedMat);
-  switchLedBar.position.set(0, -0.028, 0.011);
-  switchRocker.add(switchLedBar);
+  const leverShaft = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.0045, 0.0075, 0.052, 12),
+    matBrushedAlum
+  );
+  leverShaft.rotation.x = Math.PI / 2;
+  leverShaft.position.set(0, 0, 0.024);
+  switchRocker.add(leverShaft);
+
+  const leverTip = new THREE.Mesh(new THREE.SphereGeometry(0.009, 12, 12), matBrass);
+  leverTip.position.set(0, 0, 0.052);
+  switchRocker.add(leverTip);
+
+  // Blue (Eco/OFF) / Amber (ON) indicator LED bar on the plate
+  const switchLedMat = new THREE.MeshBasicMaterial({ color: allLightsOn ? 0xfbbf24 : 0x38bdf8 });
+  const switchLedBar = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.006, 0.005), switchLedMat);
+  switchLedBar.position.set(0, -0.042, 0.01);
+  wallSwitchGroup.add(switchLedBar);
 
   const switchHitbox = new THREE.Mesh(
-    new THREE.BoxGeometry(0.22, 0.26, 0.14),
+    new THREE.BoxGeometry(0.26, 0.30, 0.16),
     new THREE.MeshBasicMaterial({ visible: false })
   );
   switchHitbox.userData.isLightSwitch = true;
@@ -4244,14 +4463,20 @@ export function mountApartmentStudio(
     `,
   });
 
+  await yieldToMain();
+  if (disposed) return;
+
   const authorsData = [
     {
       x: -0.84,
       name: 'YAROSLAV SYCH',
       roleUk: 'ТІМ ЛІД · ДОКУМЕНТАЦІЯ',
-      descUk: 'Візія проєкту, специфікації та координація команди',
+      descUk: 'Візія, документація та практична й теоретична участь у всіх частинах проєкту',
       roleEn: 'TEAM LEAD · DOCUMENTATION',
-      descEn: 'Project Vision, Specs & Team Coordination',
+      descEn: 'Vision, documentation & hands-on involvement across every part of the project',
+      email: 'yaroslav.sych.official@gmail.com',
+      github: 'github.com/iberikofer',
+      githubUrl: 'https://github.com/iberikofer',
       accent: '#4ade80',
       style: 'titanium' as const,
       roleStyle: 'solid' as const,
@@ -4263,6 +4488,9 @@ export function mountApartmentStudio(
       descUk: 'AI-пайплайн, 3D-аватар та інтерактивна сцена',
       roleEn: 'AI · 3D',
       descEn: 'AI Harness, 3D Avatar & Interactive Scene',
+      email: 'oleksandr.kov.dm@gmail.com',
+      github: 'github.com/oleksandkov',
+      githubUrl: 'https://github.com/oleksandkov',
       accent: '#fbbf24',
       style: 'baroque' as const,
       roleStyle: 'solid' as const,
@@ -4274,6 +4502,9 @@ export function mountApartmentStudio(
       descUk: '.NET 9 API, SQLCipher та хмарна синхронізація',
       roleEn: 'BACKEND · ARCHITECTURE',
       descEn: '.NET 9 API, SQLCipher & Cloud Sync',
+      email: 'twnckc@gmail.com',
+      github: 'github.com/DidoraRudenko',
+      githubUrl: 'https://github.com/DidoraRudenko',
       accent: '#c85a44',
       style: 'brick' as const,
       roleStyle: 'brick' as const,
@@ -4285,6 +4516,9 @@ export function mountApartmentStudio(
       descUk: 'Qt 6 Desktop, Next.js Web та дизайн-система',
       roleEn: 'UI/UX · WEB/DESKTOP',
       descEn: 'Qt 6 Desktop, Next.js Web & Design System',
+      email: 'peakmartial0@gmail.com',
+      github: 'github.com/immmn',
+      githubUrl: 'https://github.com/immmn',
       accent: '#38bdf8',
       style: 'rgb' as const,
       roleStyle: 'rgb' as const,
@@ -4297,6 +4531,8 @@ export function mountApartmentStudio(
   const railD = 0.042;
   const authorPicLights: THREE.PointLight[] = [];
   const authorLedMats: THREE.MeshStandardMaterial[] = [];
+  const authorLinkHitboxes: THREE.Mesh[] = [];
+  const authorFrameHitboxes: THREE.Mesh[] = [];
   const authorLocaleBindings: Array<{
     a: (typeof authorsData)[number];
     plaqueMat: THREE.MeshStandardMaterial;
@@ -4307,10 +4543,19 @@ export function mountApartmentStudio(
     maskEn?: THREE.CanvasTexture | null;
   }> = [];
 
-  authorsData.forEach((a) => {
+  authorsData.forEach((a, idx) => {
     const fg = new THREE.Group();
     fg.position.set(a.x, 0, 0);
     authorWallGroup.add(fg);
+
+    const frameHit = new THREE.Mesh(
+      new THREE.BoxGeometry(fw + 0.04, fh + 0.04, 0.06),
+      new THREE.MeshBasicMaterial({ visible: false })
+    );
+    frameHit.position.set(0, 0, railD / 2);
+    frameHit.userData = { authorIndex: idx };
+    fg.add(frameHit);
+    authorFrameHitboxes.push(frameHit);
 
     if (a.style === 'brick') {
       // Full-aspect 1:1.32 backing box so Tetris brick polyominoes render at true proportions
@@ -4420,7 +4665,17 @@ export function mountApartmentStudio(
     }
 
     const texUk = trackTex(
-      createAuthorPlaqueTexture(a.name, a.roleUk, a.descUk, a.accent, false, maxAniso, a.roleStyle)
+      createAuthorPlaqueTexture(
+        a.name,
+        a.roleUk,
+        a.descUk,
+        a.accent,
+        false,
+        maxAniso,
+        a.roleStyle,
+        a.email,
+        a.github
+      )
     );
     const plaqueMat = new THREE.MeshStandardMaterial({
       map: texUk,
@@ -4433,6 +4688,20 @@ export function mountApartmentStudio(
     );
     plaque.position.set(0, 0, 0.032);
     fg.add(plaque);
+
+    const emailHit = new THREE.Mesh(new THREE.BoxGeometry(fw - 0.06, 0.03, 0.024), hitboxMat);
+    emailHit.position.set(0, -0.171, 0.048);
+    emailHit.userData.label = a.email;
+    emailHit.userData.href = `mailto:${a.email}`;
+    fg.add(emailHit);
+    authorLinkHitboxes.push(emailHit);
+
+    const githubHit = new THREE.Mesh(new THREE.BoxGeometry(fw - 0.06, 0.03, 0.024), hitboxMat);
+    githubHit.position.set(0, -0.201, 0.048);
+    githubHit.userData.label = a.github;
+    githubHit.userData.href = a.githubUrl;
+    fg.add(githubHit);
+    authorLinkHitboxes.push(githubHit);
 
     if (a.roleStyle === 'rgb') {
       const maskUk = trackTex(createRgbRoleMaskTexture(a.roleUk, maxAniso));
@@ -4474,7 +4743,7 @@ export function mountApartmentStudio(
         new THREE.PlaneGeometry(fw - railT * 2.1, (fh - railT * 2.1) * 0.125),
         rgbRoleMat
       );
-      roleOverlay.position.set(0, -0.079, 0.044);
+      roleOverlay.position.set(0, -0.0633, 0.044);
       fg.add(roleOverlay);
       authorLocaleBindings.push({ a, plaqueMat, texUk, texEn: null, rgbMat: rgbRoleMat, maskUk, maskEn: null });
     } else {
@@ -4553,27 +4822,33 @@ export function mountApartmentStudio(
   let readyFired = false;
   let bootReadyMs = 0;
 
-  const finalizeReady = () => {
-    if (disposed || readyFired) return;
+  const finalizeReady = async () => {
+    if (disposed || readyFired || !sceneBuilt || !avatarLoaded || !avatarStudio) return;
     readyFired = true;
-    // Compile shaders asynchronously (KHR_parallel_shader_compile) before first render so the tab doesn't freeze
-    renderer
-      .compileAsync(scene, camera)
-      .catch(() => undefined)
-      .finally(() => {
-        if (disposed) return;
-        if (avatarStudio) {
-          avatarStudio.update(0.016, 0, 0, 0);
-          avatarStudio.render(renderer);
-        }
-        if (mobileMode || bypassPostFx) {
-          renderer.render(scene, camera);
-        } else {
-          composer.render();
-        }
-        bootReadyMs = Math.round(performance.now() - bootStartMs);
-        callbacks.onReady?.();
-      });
+    try {
+      // Compile shaders asynchronously (KHR_parallel_shader_compile) before first render
+      await renderer.compileAsync(scene, camera);
+    } catch {
+      // Ignore if parallel shader compile is unavailable
+    }
+    if (disposed) return;
+    await yieldToMain();
+    if (disposed) return;
+    if (avatarStudio) {
+      avatarStudio.update(0.016, 0, 0, 0);
+      avatarStudio.render(renderer);
+      await yieldToMain();
+      if (disposed) return;
+    }
+    if (mobileMode || bypassPostFx) {
+      renderer.render(scene, camera);
+    } else {
+      composer.render();
+    }
+    await yieldToMain();
+    if (disposed) return;
+    bootReadyMs = Math.round(performance.now() - bootStartMs);
+    callbacks.onReady?.();
   };
 
   avatarPromise.then((handle) => {
@@ -4589,9 +4864,11 @@ export function mountApartmentStudio(
     handle.playClip(pendingClip);
 
     if (avatarLoaded) {
-      finalizeReady();
+      void finalizeReady();
     } else {
-      onAvatarReadyCallback = finalizeReady;
+      onAvatarReadyCallback = () => {
+        void finalizeReady();
+      };
     }
   });
 
@@ -4607,10 +4884,49 @@ export function mountApartmentStudio(
 
   const getIntentPose = (intentId: StudioIntentId) => {
     const found = STUDIO_INTENTS.find((it) => it.id === intentId) ?? STUDIO_INTENTS[0];
+    const basePos: [number, number, number] = mobileMode
+      ? [...found.mobileCameraPos]
+      : [...found.cameraPos];
+    const baseTarget: [number, number, number] = mobileMode
+      ? [...found.mobileCameraTarget]
+      : [...found.cameraTarget];
+    let fov = mobileMode ? found.mobileFov : found.fov;
+
+    const vw = window.innerWidth;
+    const vh = Math.max(1, window.innerHeight);
+    const aspect = vw / vh;
+
+    // Dynamically pull back / widen FOV on narrower viewports so the 4 developer frames always fit
+    if (intentId === 'team') {
+      const targetFov = mobileMode ? Math.min(64, fov + Math.max(0, (580 - vw) / 260) * 16) : fov;
+      const halfTan = Math.tan(THREE.MathUtils.degToRad(targetFov * 0.5));
+      const neededDist = 1.22 / Math.max(0.18, halfTan * aspect);
+      const minZ = -2.31 + neededDist;
+      if (minZ > basePos[2]) {
+        basePos[2] = Math.min(3.6, minZ);
+      }
+      if (mobileMode) {
+        fov = targetFov;
+      } else if (minZ > 3.6) {
+        // If even at z=3.6 it's tight, bump FOV slightly
+        fov = Math.min(42, fov + (minZ - 3.6) * 3);
+      }
+    } else if (vw < 580) {
+      // Narrow portrait screens (< 580px): compensate horizontal FOV loss so monitor/laptop/phone stay framed
+      const t = THREE.MathUtils.clamp((580 - vw) / (580 - 320), 0, 1);
+      if (intentId === 'features') {
+        fov = Math.min(68, fov + 18 * t);
+        basePos[2] += 0.52 * t;
+        baseTarget[1] -= 0.05 * t;
+      } else {
+        fov = Math.min(66, fov + 10 * t);
+      }
+    }
+
     return {
-      pos: mobileMode ? found.mobileCameraPos : found.cameraPos,
-      target: mobileMode ? found.mobileCameraTarget : found.cameraTarget,
-      fov: mobileMode ? found.mobileFov : found.fov,
+      pos: basePos,
+      target: baseTarget,
+      fov,
       clip: found.avatarClip,
     };
   };
@@ -4662,6 +4978,16 @@ export function mountApartmentStudio(
     const found = STUDIO_INTENTS.find((it) => it.id === intentId);
     if (!found) return;
     if (activeIntentId !== intentId) {
+      if (intentId !== 'authors' && phoneOpen) {
+        phoneOpen = false;
+        phoneArrived = false;
+        phoneScreenBlack = false;
+        callbacks.onPhoneOpenChange?.(false, false);
+      }
+      if (intentId !== 'team' && focusedAuthorIndex !== null) {
+        focusedAuthorIndex = null;
+        callbacks.onAuthorFrameFocus?.(null);
+      }
       activeIntentId = intentId;
       pendingClip = found.avatarClip;
       avatarStudio?.playClip(found.avatarClip);
@@ -4722,8 +5048,27 @@ export function mountApartmentStudio(
   let pointerOverCanvas = false;
   let pointerDirty = false;
   let hoveredIntent: StudioIntentId | null = null;
+  let hoveredAuthorLink: { label: string; href: string } | null = null;
   let pointerDownX = 0;
   let pointerDownY = 0;
+  let lastInteractionMs = performance.now();
+  let lastRenderMs = 0;
+  const markInteraction = () => {
+    lastInteractionMs = performance.now();
+  };
+
+  const pickAuthorLinkAt = (clientX: number, clientY: number): { label: string; href: string } | null => {
+    if (activeIntentId !== 'team') return null;
+    ndcPointer.x = (clientX / window.innerWidth) * 2 - 1;
+    ndcPointer.y = -(clientY / window.innerHeight) * 2 + 1;
+    raycaster.setFromCamera(ndcPointer, camera);
+    const hits = raycaster.intersectObjects(authorLinkHitboxes, false);
+    if (hits.length > 0) {
+      const { label, href } = hits[0].object.userData as { label?: string; href?: string };
+      if (label && href) return { label, href };
+    }
+    return null;
+  };
 
   const pickIntentAt = (clientX: number, clientY: number): StudioIntentId | null => {
     ndcPointer.x = (clientX / window.innerWidth) * 2 - 1;
@@ -4736,6 +5081,61 @@ export function mountApartmentStudio(
     return null;
   };
 
+  function focusAuthorFrame(index: number | null): void {
+    if (index === null) {
+      if (focusedAuthorIndex === null) return;
+      focusedAuthorIndex = null;
+      callbacks.onAuthorFrameFocus?.(null);
+      focusIntent('team');
+      return;
+    }
+    const clamped = ((index % authorsData.length) + authorsData.length) % authorsData.length;
+    focusedAuthorIndex = clamped;
+    const frameX = -0.12 + authorsData[clamped].x;
+    mode = 'intent';
+    desiredPos.set(frameX, 2.08, mobileMode ? -1.08 : -1.16);
+    desiredTarget.set(frameX, 2.08, -2.31);
+    desiredFov = mobileMode ? 36 : 30;
+
+    const dist = currentPos.distanceTo(desiredPos);
+    arcTransition.active = !reducedMotion && dist > 0.03;
+    arcTransition.t = 0;
+    arcTransition.duration = THREE.MathUtils.clamp(0.45 + dist * 0.25, 0.45, 0.85);
+    arcTransition.startPos.copy(currentPos);
+    arcTransition.endPos.copy(desiredPos);
+    arcTransition.midPos.copy(currentPos).lerp(desiredPos, 0.5);
+    arcTransition.startTarget.copy(currentTarget);
+    arcTransition.endTarget.copy(desiredTarget);
+    arcTransition.startFov = currentFov;
+    arcTransition.endFov = desiredFov;
+
+    if (activeIntentId !== 'team') {
+      setIntentInternal('team', true);
+    }
+    callbacks.onAuthorFrameFocus?.(clamped);
+  }
+
+  const pickPhoneAt = (clientX: number, clientY: number): boolean => {
+    if (mobileMode || activeIntentId !== 'authors' || phoneOpen) return false;
+    ndcPointer.x = (clientX / window.innerWidth) * 2 - 1;
+    ndcPointer.y = -(clientY / window.innerHeight) * 2 + 1;
+    raycaster.setFromCamera(ndcPointer, camera);
+    return raycaster.intersectObject(phoneHitbox, false).length > 0;
+  };
+
+  const pickAuthorFrameAt = (clientX: number, clientY: number): number | null => {
+    if (activeIntentId !== 'team') return null;
+    ndcPointer.x = (clientX / window.innerWidth) * 2 - 1;
+    ndcPointer.y = -(clientY / window.innerHeight) * 2 + 1;
+    raycaster.setFromCamera(ndcPointer, camera);
+    const hits = raycaster.intersectObjects(authorFrameHitboxes, false);
+    if (hits.length > 0) {
+      const idx = hits[0].object.userData?.authorIndex;
+      return typeof idx === 'number' ? idx : null;
+    }
+    return null;
+  };
+
   const pickSwitchAt = (clientX: number, clientY: number): boolean => {
     ndcPointer.x = (clientX / window.innerWidth) * 2 - 1;
     ndcPointer.y = -(clientY / window.innerHeight) * 2 + 1;
@@ -4744,6 +5144,7 @@ export function mountApartmentStudio(
   };
 
   const onPointerMove = (e: PointerEvent) => {
+    markInteraction();
     lastClientX = e.clientX;
     lastClientY = e.clientY;
     pointerX = (e.clientX / window.innerWidth - 0.5) * 2;
@@ -4752,10 +5153,25 @@ export function mountApartmentStudio(
 
     // Immediately dismiss 3D hover cue whenever cursor enters foreground UI controls/text
     if (!pointerOverCanvas) {
+      if (switchHovered) {
+        switchHovered = false;
+        switchHoverEdgeMat.opacity = 0.55;
+        switchHoverEdgeMat.color.setHex(allLightsOn ? 0xf59e0b : 0x94a3b8);
+        switchOuterHoverMat.opacity = 0;
+        callbacks.onSwitchHoverChange?.(false, allLightsOn);
+      }
+      if (phoneHovered) {
+        phoneHovered = false;
+        callbacks.onPhoneHoverChange?.(false);
+      }
       if (hoveredIntent !== null) {
         hoveredIntent = null;
         canvas.style.cursor = 'default';
         callbacks.onHoverIntentChange?.(null);
+      }
+      if (hoveredAuthorLink !== null) {
+        hoveredAuthorLink = null;
+        callbacks.onAuthorLinkHover?.(null);
       }
       return;
     }
@@ -4763,24 +5179,54 @@ export function mountApartmentStudio(
     pointerDirty = true;
 
     // Direct zero-React-render cursor pill position update
-    if (hoveredIntent) {
+    if (hoveredIntent || hoveredAuthorLink || switchHovered || phoneHovered) {
       callbacks.onHoverPosition?.(lastClientX, lastClientY);
     }
   };
 
   const onPointerDown = (e: PointerEvent) => {
+    markInteraction();
     pointerDownX = e.clientX;
     pointerDownY = e.clientY;
   };
 
   const onPointerUp = (e: PointerEvent) => {
+    markInteraction();
     if (Math.hypot(e.clientX - pointerDownX, e.clientY - pointerDownY) > 6) return;
     if (e.target !== canvas) return;
+    const authorLink = pickAuthorLinkAt(e.clientX, e.clientY);
+    if (authorLink) {
+      if (authorLink.href.startsWith('mailto:')) {
+        window.location.href = authorLink.href;
+      } else {
+        window.open(authorLink.href, '_blank', 'noopener,noreferrer');
+      }
+      return;
+    }
+    if (activeIntentId === 'team') {
+      const hitFrame = pickAuthorFrameAt(e.clientX, e.clientY);
+      if (hitFrame !== null) {
+        focusAuthorFrame(hitFrame);
+        return;
+      }
+      if (focusedAuthorIndex !== null) {
+        focusAuthorFrame(null);
+        return;
+      }
+    }
+    if (pickPhoneAt(e.clientX, e.clientY)) {
+      phoneOpen = true;
+      phoneHovered = false;
+      callbacks.onPhoneHoverChange?.(false);
+      callbacks.onPhoneOpenChange?.(true, false);
+      return;
+    }
     if (pickSwitchAt(e.clientX, e.clientY)) {
       allLightsOn = !allLightsOn;
-      switchRocker.rotation.x = allLightsOn ? -0.16 : 0.16;
+      switchRocker.rotation.x = allLightsOn ? -0.45 : 0.45;
       switchLedMat.color.setHex(allLightsOn ? 0xfbbf24 : 0x38bdf8);
       callbacks.onSwitchHoverChange?.(true, allLightsOn);
+      callbacks.onLightsChange?.(allLightsOn);
       return;
     }
     const hitIntent = pickIntentAt(e.clientX, e.clientY);
@@ -4792,27 +5238,43 @@ export function mountApartmentStudio(
   const onResize = () => {
     const w = window.innerWidth;
     const h = Math.max(1, window.innerHeight);
-    const nextMobile = isCompactViewport();
-    if (nextMobile !== mobileMode) {
-      mobileMode = nextMobile;
+    mobileMode = isCompactViewport();
+    if (focusedAuthorIndex === null && !phoneOpen && !arcTransition.active) {
       const pose = getIntentPose(activeIntentId);
       desiredPos.set(...pose.pos);
       desiredTarget.set(...pose.target);
       desiredFov = pose.fov;
     }
     const nextDpr = Math.min(window.devicePixelRatio, mobileMode ? 1.0 : 1.2);
-    renderer.setPixelRatio(nextDpr);
-    composer.setPixelRatio(nextDpr);
+    if (renderer.getPixelRatio() !== nextDpr) {
+      renderer.setPixelRatio(nextDpr);
+      composer.setPixelRatio(nextDpr);
+    }
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     renderer.setSize(w, h);
     composer.setSize(w, h);
     bloomPass.resolution.set(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5)));
+    if (!disposed) {
+      markInteraction();
+      if (mobileMode || bypassPostFx) {
+        renderer.render(scene, camera);
+      } else {
+        composer.render();
+      }
+    }
   };
 
   let tabHidden = document.hidden;
   const onVisibilityChange = () => {
     tabHidden = document.hidden;
+    if (tabHidden) {
+      renderer.setAnimationLoop(null);
+    } else if (!disposed) {
+      lastInteractionMs = performance.now();
+      timer.update();
+      renderer.setAnimationLoop(animate);
+    }
   };
 
   window.addEventListener('pointermove', onPointerMove, { passive: true });
@@ -4858,6 +5320,9 @@ export function mountApartmentStudio(
     rgbShimmerUniforms.uTime.value = elapsed;
 
     const fullMode = allLightsOn;
+    bloomPass.enabled = fullMode;
+    moteGeo.setDrawRange(0, fullMode ? moteCount : 24);
+    beamMat.opacity = fullMode ? 0.045 : 0.015;
     const isFeatures = activeIntentId === 'features' || hoveredIntent === 'features';
     const isInstall = activeIntentId === 'install' || hoveredIntent === 'install';
     const isTeam = activeIntentId === 'team' || hoveredIntent === 'team';
@@ -4871,7 +5336,16 @@ export function mountApartmentStudio(
     roomFullFill.intensity = THREE.MathUtils.lerp(roomFullFill.intensity, fullMode ? 1.85 : 0.45, lightDamp);
     windowSun.intensity = THREE.MathUtils.lerp(windowSun.intensity, fullMode ? 1.75 : 2.35, lightDamp);
     windowArea.intensity = THREE.MathUtils.lerp(windowArea.intensity, fullMode ? 1.85 : 2.55, lightDamp);
-    coveWash.intensity = THREE.MathUtils.lerp(coveWash.intensity, fullMode ? (compactInit ? 1.6 : 2.6) : 0, lightDamp);
+    coveWash.intensity = THREE.MathUtils.lerp(coveWash.intensity, fullMode ? (compactInit ? 2.2 : 3.5) : 0, lightDamp);
+    coveGlowMat.uniforms.uIntensity.value = THREE.MathUtils.lerp(
+      coveGlowMat.uniforms.uIntensity.value,
+      fullMode ? 1 : 0,
+      lightDamp
+    );
+    const coveGlowVisible = coveGlowMat.uniforms.uIntensity.value > 0.004;
+    coveHaloStrip.visible = coveGlowVisible;
+    coveVolumetricCurtain.visible = coveGlowVisible;
+    coveLedBackMat.color.lerp(fullMode ? coveColorOn : coveColorOff, lightDamp);
     biasArea.intensity = THREE.MathUtils.lerp(biasArea.intensity, fullMode ? 3.6 : isFeatures ? 2.0 : isInstall ? 1.6 : 0, lightDamp);
     monitorSpill.intensity = THREE.MathUtils.lerp(monitorSpill.intensity, fullMode || isFeatures ? 0.78 : 0, lightDamp);
     lightBarLight.intensity = THREE.MathUtils.lerp(lightBarLight.intensity, fullMode || isFeatures ? 1.85 : 0, lightDamp);
@@ -4886,8 +5360,9 @@ export function mountApartmentStudio(
     domeFilament.visible = fullMode || isAuthors;
     domeDiffuser.visible = false;
 
-    loungeLamp.intensity = THREE.MathUtils.lerp(loungeLamp.intensity, fullMode || isFaq ? 12.0 : 0, lightDamp);
-    loungeShadeGlow.intensity = THREE.MathUtils.lerp(loungeShadeGlow.intensity, fullMode || isFaq ? 9.5 : 0, lightDamp);
+    loungeLamp.intensity = THREE.MathUtils.lerp(loungeLamp.intensity, fullMode || isFaq ? 6.8 : 0, lightDamp);
+    loungeShadeGlow.intensity = THREE.MathUtils.lerp(loungeShadeGlow.intensity, fullMode || isFaq ? 6.5 : 0, lightDamp);
+    loungeCornerFill.intensity = THREE.MathUtils.lerp(loungeCornerFill.intensity, fullMode || isFaq ? 7.5 : 0, lightDamp);
     flBulbMat.emissiveIntensity = THREE.MathUtils.lerp(flBulbMat.emissiveIntensity, fullMode || isFaq ? 6.5 : 0.05, lightDamp);
     (flInnerHalo.material as THREE.SpriteMaterial).opacity = THREE.MathUtils.lerp(
       (flInnerHalo.material as THREE.SpriteMaterial).opacity,
@@ -4918,8 +5393,8 @@ export function mountApartmentStudio(
       }
     }
 
-    // Throttled zero-lag proxy hitbox raycast (~30Hz max, only when pointer moved)
-    if (!mobileMode && pointerDirty && elapsed - lastRaycastTick > 0.032) {
+    // Throttled zero-lag proxy hitbox raycast (~30Hz max, only when pointer moved and intro hover lock is off)
+    if (!mobileMode && !introHoverLocked && pointerDirty && elapsed - lastRaycastTick > 0.032) {
       pointerDirty = false;
       lastRaycastTick = elapsed;
       const overSwitch = pointerOverCanvas ? pickSwitchAt(lastClientX, lastClientY) : false;
@@ -4930,13 +5405,25 @@ export function mountApartmentStudio(
         switchOuterHoverMat.opacity = overSwitch ? 0.95 : 0;
         callbacks.onSwitchHoverChange?.(overSwitch, allLightsOn);
       }
-      const hit = !overSwitch && pointerOverCanvas ? pickIntentAt(lastClientX, lastClientY) : null;
+      const authorLink = !overSwitch && pointerOverCanvas ? pickAuthorLinkAt(lastClientX, lastClientY) : null;
+      if (authorLink?.href !== hoveredAuthorLink?.href) {
+        hoveredAuthorLink = authorLink;
+        callbacks.onAuthorLinkHover?.(authorLink);
+      }
+      const overPhone = !overSwitch && !authorLink && pointerOverCanvas ? pickPhoneAt(lastClientX, lastClientY) : false;
+      if (overPhone !== phoneHovered) {
+        phoneHovered = overPhone;
+        callbacks.onPhoneHoverChange?.(overPhone);
+      }
+      const overFrame = !overSwitch && !authorLink && !overPhone && pointerOverCanvas ? pickAuthorFrameAt(lastClientX, lastClientY) !== null : false;
+      frameHovered = overFrame;
+      const hit = !overSwitch && !authorLink && !overPhone && !overFrame && pointerOverCanvas ? pickIntentAt(lastClientX, lastClientY) : null;
       if (hit !== hoveredIntent) {
         hoveredIntent = hit;
         callbacks.onHoverIntentChange?.(hit);
       }
-      canvas.style.cursor = overSwitch || (hit && hit !== activeIntentId) ? 'pointer' : 'default';
-      if (hit || overSwitch) {
+      canvas.style.cursor = overSwitch || authorLink || overPhone || frameHovered || (hit && hit !== activeIntentId) ? 'pointer' : 'default';
+      if (hit || overSwitch || authorLink || overPhone) {
         callbacks.onHoverPosition?.(lastClientX, lastClientY);
       }
     }
@@ -5029,7 +5516,7 @@ export function mountApartmentStudio(
     // 3D Animated FAQ Notebook 2D Corner-Peel Page Turning Physics + Gliding Cast Shadow
     if (flipState.active) {
       const chained = queuedFaqSpread !== flipState.to;
-      const turnDur = reducedMotion ? 0.05 : chained ? 0.46 : 0.68;
+      const turnDur = reducedMotion ? 0.04 : chained ? 0.32 : 0.48;
       flipState.progress = Math.min(1, flipState.progress + dt / turnDur);
       const eased = smootherstep(flipState.progress);
       const sheetT = flipState.dir === 1 ? eased : 1 - eased;
@@ -5122,17 +5609,25 @@ export function mountApartmentStudio(
       dustMat.opacity = fullMode ? (activeIntentId === 'overview' ? 0.58 : 0.42) : 0.36;
       dustMat.size = fullMode ? 0.048 : 0.038;
 
-      // 5. Gentle organic candle flicker on the FAQ coffee table
+      // 5. Gentle organic candle flicker on the FAQ coffee table with smooth ignite/fade
       const flicker =
         1 + Math.sin(elapsed * 7.3) * 0.06 + Math.sin(elapsed * 13.7) * 0.04;
       const candleOn = fullMode || isFaq;
-      candleLight.intensity = THREE.MathUtils.lerp(candleLight.intensity, candleOn ? 1.55 * flicker : 0, lightDamp);
-      candleFlame.visible = candleOn || candleLight.intensity > 0.04;
-      candleFlame.scale.set(1, 0.94 + (flicker - 1) * 1.4, 1);
+      const candleDamp = 1 - Math.exp(-2.8 * dt);
+      candleGlowT = THREE.MathUtils.lerp(candleGlowT, candleOn ? 1 : 0, candleDamp);
+      if (candleGlowT < 0.002 && !candleOn) candleGlowT = 0;
+
+      candleLight.intensity = candleGlowT * 0.24 * flicker;
+      candleFlame.visible = candleGlowT > 0.01;
+      candleFlame.scale.set(
+        candleGlowT,
+        candleGlowT * (0.94 + (flicker - 1) * 1.4),
+        candleGlowT
+      );
       candleFlame.rotation.z = Math.sin(elapsed * 5.2) * 0.05;
-      candleWaxMat.emissiveIntensity = THREE.MathUtils.lerp(candleWaxMat.emissiveIntensity, candleOn ? 0.55 * flicker : 0.02, lightDamp);
-      candleHaloMat.opacity = THREE.MathUtils.lerp(candleHaloMat.opacity, candleOn ? 0.78 * flicker : 0, lightDamp);
-      candleHalo.scale.setScalar(candleOn ? 0.14 * flicker : 0.001);
+      candleWaxMat.emissiveIntensity = 0.02 + candleGlowT * (0.53 * flicker);
+      candleHaloMat.opacity = candleGlowT * 0.78 * flicker;
+      candleHalo.scale.setScalar(Math.max(0.001, candleGlowT * 0.14 * flicker));
     }
 
     // Project 4 interactive anchor positions to screen space for the SVG ring + cursor guide lines
@@ -5151,6 +5646,125 @@ export function mountApartmentStudio(
           inFront && sx >= -40 && sx <= vw + 40 && sy >= -40 && sy <= vh + 40;
       }
       callbacks.onAnchorsProject(projectedAnchors);
+    }
+
+    if (callbacks.onSwitchProject) {
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      tmpProj.set(-3.533, 1.26, -2.06).project(camera);
+      const inFront = tmpProj.z >= -1 && tmpProj.z <= 1;
+      const sx = (tmpProj.x * 0.5 + 0.5) * vw;
+      const sy = (-tmpProj.y * 0.5 + 0.5) * vh;
+      const visible = inFront && sx >= 20 && sx <= vw - 20 && sy >= 20 && sy <= vh - 20;
+      callbacks.onSwitchProject({ x: sx, y: sy, visible });
+    }
+
+    // 3D Phone Contact Fly-To-Camera Animation + Hint Border + Screen Anchor
+    const targetFly = phoneOpen ? 1 : 0;
+    if (Math.abs(phoneFlyT - targetFly) > 0.001) {
+      const step = dt / 0.68;
+      phoneFlyT = targetFly > phoneFlyT ? Math.min(1, phoneFlyT + step) : Math.max(0, phoneFlyT - step);
+    } else {
+      phoneFlyT = targetFly;
+    }
+
+    const nextArrived = phoneOpen && phoneFlyT >= 0.72;
+    if (nextArrived !== phoneArrived) {
+      phoneArrived = nextArrived;
+      callbacks.onPhoneOpenChange?.(phoneOpen, phoneArrived);
+    }
+
+    if (phoneFlyT > 0.001) {
+      if (phoneTilt.parent !== scene) {
+        scene.add(phoneTilt);
+      }
+      phoneRestAnchor.getWorldPosition(phoneRestWorldPos);
+      phoneRestAnchor.getWorldQuaternion(phoneRestWorldQuat);
+      camera.getWorldDirection(phoneCamForward);
+      phoneTargetWorldPos.copy(camera.position).addScaledVector(phoneCamForward, 0.36);
+
+      const e = smootherstep(phoneFlyT);
+      phoneTilt.position.lerpVectors(phoneRestWorldPos, phoneTargetWorldPos, e);
+      phoneTilt.quaternion.slerpQuaternions(phoneRestWorldQuat, camera.quaternion, e);
+    } else if (phoneTilt.parent !== phoneGroup) {
+      phoneGroup.add(phoneTilt);
+      phoneTilt.position.set(0, 0.118, 0.002);
+      phoneTilt.rotation.set(-0.3, 0, 0);
+    }
+
+    phoneHintEdgeMat.opacity =
+      phoneHintActive && !phoneOpen && activeIntentId === 'authors'
+        ? 0.55 + Math.sin(elapsed * 4.2) * 0.3
+        : phoneHovered && !phoneOpen
+          ? 0.75
+          : 0;
+    phoneScreenMat.emissiveIntensity = phoneScreenBlack
+      ? 0
+      : phoneOpen
+        ? phoneArrived
+          ? 0.12
+          : 0.82
+        : 0.82 * (1 - phoneFlyT);
+
+    if (callbacks.onPhoneFlyFrame && (phoneFlyT > 0.001 || lastFlyReported > 0.001)) {
+      const clampedFlyT = phoneFlyT <= 0.001 ? 0 : smootherstep(phoneFlyT);
+      lastFlyReported = phoneFlyT <= 0.001 ? 0 : phoneFlyT;
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      phoneTilt.updateMatrixWorld();
+
+      // Project all 8 corners of phone chassis so tilted fly-up frames enclose the full 3D body
+      let bLeft = Infinity;
+      let bRight = -Infinity;
+      let bTop = Infinity;
+      let bBottom = -Infinity;
+      for (const sx of [-0.0412, 0.0412]) {
+        for (const sy of [-0.0842, 0.0842]) {
+          for (const sz of [-0.0055, 0.0055]) {
+            phoneCornerA.set(sx, sy, sz).applyMatrix4(phoneTilt.matrixWorld).project(camera);
+            const px = (phoneCornerA.x * 0.5 + 0.5) * vw;
+            const py = (-phoneCornerA.y * 0.5 + 0.5) * vh;
+            if (px < bLeft) bLeft = px;
+            if (px > bRight) bRight = px;
+            if (py < bTop) bTop = py;
+            if (py > bBottom) bBottom = py;
+          }
+        }
+      }
+
+      // Project inner screen area for the HTML form
+      phoneCornerA.set(-0.0365, 0.077, 0.0062).applyMatrix4(phoneTilt.matrixWorld).project(camera);
+      phoneCornerB.set(0.0365, -0.077, 0.0062).applyMatrix4(phoneTilt.matrixWorld).project(camera);
+      const sLeft = Math.min((phoneCornerA.x * 0.5 + 0.5) * vw, (phoneCornerB.x * 0.5 + 0.5) * vw);
+      const sRight = Math.max((phoneCornerA.x * 0.5 + 0.5) * vw, (phoneCornerB.x * 0.5 + 0.5) * vw);
+      const sTop = Math.min((-phoneCornerA.y * 0.5 + 0.5) * vh, (-phoneCornerB.y * 0.5 + 0.5) * vh);
+      const sBottom = Math.max((-phoneCornerA.y * 0.5 + 0.5) * vh, (-phoneCornerB.y * 0.5 + 0.5) * vh);
+
+      callbacks.onPhoneFlyFrame(
+        clampedFlyT,
+        { left: bLeft, top: bTop, right: bRight, bottom: bBottom },
+        { left: sLeft, top: sTop, width: Math.max(1, sRight - sLeft), height: Math.max(1, sBottom - sTop) }
+      );
+    }
+
+    if (callbacks.onPhoneProject) {
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      phoneRestAnchor.getWorldPosition(tmpProj);
+      tmpProj.y += 0.11;
+      tmpProj.project(camera);
+      const inFront = tmpProj.z >= -1 && tmpProj.z <= 1;
+      const sx = (tmpProj.x * 0.5 + 0.5) * vw;
+      const sy = (-tmpProj.y * 0.5 + 0.5) * vh;
+      const visible =
+        !phoneOpen &&
+        activeIntentId === 'authors' &&
+        inFront &&
+        sx >= 20 &&
+        sx <= vw - 20 &&
+        sy >= 20 &&
+        sy <= vh - 20;
+      callbacks.onPhoneProject({ x: sx, y: sy, visible });
     }
 
     // Pause dynamic 2D canvas GPU uploads during camera sweeps so transitions stay silky smooth!
@@ -5183,6 +5797,20 @@ export function mountApartmentStudio(
       }
     }
 
+    // Adaptive idle frame pacing: full 60fps during transitions/interaction/avatar/phone fly, 30fps when idle
+    const nowMs = performance.now();
+    const phoneAnimating = Math.abs(phoneFlyT - (phoneOpen ? 1 : 0)) > 0.001;
+    const isIdle =
+      !cameraInFlight &&
+      !arcTransition.active &&
+      !avatarActive &&
+      !phoneAnimating &&
+      nowMs - lastInteractionMs > 1600;
+    if (isIdle && nowMs - lastRenderMs < 32) {
+      return;
+    }
+    lastRenderMs = nowMs;
+
     if (mobileMode || bypassPostFx) {
       renderer.render(scene, camera);
     } else {
@@ -5206,26 +5834,53 @@ export function mountApartmentStudio(
     }
   };
 
-  const syncInitMs = Math.round(performance.now() - bootStartMs);
-  renderer.setAnimationLoop(animate);
+  sceneBuilt = true;
+  if (avatarLoaded) {
+    void finalizeReady();
+  }
 
-  return {
-    focusIntent,
-    setScrollProgress,
+  const syncInitMs = Math.round(performance.now() - bootStartMs);
+  if (!tabHidden && !disposed) {
+    renderer.setAnimationLoop(animate);
+  }
+
+  liveController = {
+    focusIntent(intentId: StudioIntentId) {
+      markInteraction();
+      focusIntent(intentId);
+    },
+    setScrollProgress(progress: number) {
+      markInteraction();
+      setScrollProgress(progress);
+    },
     setFaqPage(pageIndex: number) {
+      markInteraction();
       startNextFlip(pageIndex);
     },
     setInstallVersion(versionTag: string) {
+      markInteraction();
       activeInstallVersion = versionTag;
       laptopInstaller.update(timer.getElapsed(), activeInstallVersion);
     },
     setFeaturePreview(featureId: string) {
+      markInteraction();
       activeFeaturePreview = featureId || 'interview';
       const effective = activeIntentId === 'features' ? activeFeaturePreview : 'interview';
       avatarScreenMesh.visible = effective === 'interview';
       monitorHud.update(timer.getElapsed(), hudLines[activeIntentId], effective);
     },
     setLocale(nextLocale: 'uk' | 'en') {
+      markInteraction();
+      bookBank.setLocale(nextLocale, currentFaqSpread);
+      leftPageMat.map = bookBank.leftTextures[currentFaqSpread];
+      leftPageMat.needsUpdate = true;
+      rightPageMat.map = bookBank.rightTextures[currentFaqSpread];
+      rightPageMat.needsUpdate = true;
+      if (nextLocale === 'en' && !phoneTexEn) {
+        phoneTexEn = trackTex(createPhoneContactsTexture(maxAniso, 'en'));
+      }
+      phoneScreenMat.emissiveMap = nextLocale === 'en' ? (phoneTexEn ?? phoneTexUk) : phoneTexUk;
+      phoneScreenMat.needsUpdate = true;
       for (let i = 0; i < authorLocaleBindings.length; i++) {
         const b = authorLocaleBindings[i];
         if (nextLocale === 'en' && !b.texEn) {
@@ -5237,7 +5892,9 @@ export function mountApartmentStudio(
               b.a.accent,
               false,
               maxAniso,
-              b.a.roleStyle
+              b.a.roleStyle,
+              b.a.email,
+              b.a.github
             )
           );
         }
@@ -5251,18 +5908,130 @@ export function mountApartmentStudio(
         }
       }
     },
+    setAllLightsOn(on: boolean) {
+      markInteraction();
+      allLightsOn = on;
+      switchRocker.rotation.x = allLightsOn ? -0.45 : 0.45;
+      switchLedMat.color.setHex(allLightsOn ? 0xfbbf24 : 0x38bdf8);
+      callbacks.onLightsChange?.(allLightsOn);
+    },
+    setPhoneOpen(open: boolean) {
+      markInteraction();
+      phoneOpen = open;
+      if (!open) {
+        phoneArrived = false;
+        phoneScreenBlack = false;
+        pointerDirty = true;
+      }
+      callbacks.onPhoneOpenChange?.(phoneOpen, phoneArrived);
+    },
+    setPhoneHintActive(active: boolean) {
+      phoneHintActive = active;
+    },
+    setPhoneScreenBlack(black: boolean) {
+      phoneScreenBlack = black;
+    },
+    focusAuthorFrame(index: number | null) {
+      focusAuthorFrame(index);
+    },
+    setIntroHoverLocked(locked: boolean) {
+      introHoverLocked = locked;
+      if (locked) {
+        if (hoveredIntent !== null) {
+          hoveredIntent = null;
+          callbacks.onHoverIntentChange?.(null);
+        }
+        if (phoneHovered) {
+          phoneHovered = false;
+          callbacks.onPhoneHoverChange?.(false);
+        }
+        if (switchHovered) {
+          switchHovered = false;
+          callbacks.onSwitchHoverChange?.(false, allLightsOn);
+        }
+        if (hoveredAuthorLink !== null) {
+          hoveredAuthorLink = null;
+          callbacks.onAuthorLinkHover?.(null);
+        }
+        canvas.style.cursor = 'default';
+      } else {
+        pointerDirty = true;
+      }
+    },
+  };
+
+  if (queuedLights !== null) liveController.setAllLightsOn(queuedLights);
+  if (queuedLocale !== null) liveController.setLocale(queuedLocale);
+  if (queuedInstall !== null) liveController.setInstallVersion(queuedInstall);
+  if (queuedFeature !== null) liveController.setFeaturePreview(queuedFeature);
+  if (queuedFaq !== null) liveController.setFaqPage(queuedFaq);
+  if (queuedIntent !== null) liveController.focusIntent(queuedIntent);
+  if (queuedScroll !== null) liveController.setScrollProgress(queuedScroll);
+  if (queuedPhoneHint !== null) liveController.setPhoneHintActive(queuedPhoneHint);
+  if (queuedPhoneOpen !== null) liveController.setPhoneOpen(queuedPhoneOpen);
+
+  cleanupFns.push(() => {
+    renderer.setAnimationLoop(null);
+    timer.dispose();
+    window.removeEventListener('pointermove', onPointerMove);
+    window.removeEventListener('pointerdown', onPointerDown);
+    window.removeEventListener('pointerup', onPointerUp);
+    window.removeEventListener('resize', onResize);
+    document.removeEventListener('visibilitychange', onVisibilityChange);
+    bookBank.dispose();
+  });
+  })();
+
+  return {
+    focusIntent(intentId) {
+      if (liveController) liveController.focusIntent(intentId);
+      else queuedIntent = intentId;
+    },
+    setScrollProgress(progress) {
+      if (liveController) liveController.setScrollProgress(progress);
+      else queuedScroll = progress;
+    },
+    setFaqPage(pageIndex) {
+      if (liveController) liveController.setFaqPage(pageIndex);
+      else queuedFaq = pageIndex;
+    },
+    setInstallVersion(versionTag) {
+      if (liveController) liveController.setInstallVersion(versionTag);
+      else queuedInstall = versionTag;
+    },
+    setFeaturePreview(featureId) {
+      if (liveController) liveController.setFeaturePreview(featureId);
+      else queuedFeature = featureId;
+    },
+    setLocale(nextLocale) {
+      if (liveController) liveController.setLocale(nextLocale);
+      else queuedLocale = nextLocale;
+    },
+    setAllLightsOn(on) {
+      if (liveController) liveController.setAllLightsOn(on);
+      else queuedLights = on;
+    },
+    setPhoneOpen(open) {
+      if (liveController) liveController.setPhoneOpen(open);
+      else queuedPhoneOpen = open;
+    },
+    setPhoneHintActive(active) {
+      if (liveController) liveController.setPhoneHintActive(active);
+      else queuedPhoneHint = active;
+    },
+    setPhoneScreenBlack(black) {
+      if (liveController) liveController.setPhoneScreenBlack(black);
+    },
+    focusAuthorFrame(index) {
+      if (liveController) liveController.focusAuthorFrame(index);
+    },
+    setIntroHoverLocked(locked) {
+      if (liveController) liveController.setIntroHoverLocked(locked);
+    },
     dispose() {
       disposed = true;
-      renderer.setAnimationLoop(null);
-      timer.dispose();
-      window.removeEventListener('pointermove', onPointerMove);
-      window.removeEventListener('pointerdown', onPointerDown);
-      window.removeEventListener('pointerup', onPointerUp);
-      window.removeEventListener('resize', onResize);
-      document.removeEventListener('visibilitychange', onVisibilityChange);
-
+      cleanupFns.forEach((fn) => fn());
       avatarStudio?.dispose();
-      bookBank.dispose();
       gradePass.dispose();
       composer.dispose();
       composerTarget.dispose();
