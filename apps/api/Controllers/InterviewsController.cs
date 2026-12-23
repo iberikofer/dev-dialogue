@@ -1,3 +1,6 @@
+using System.Collections.Concurrent;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using DevDialogue.Api.Data;
 using DevDialogue.Api.Helpers;
@@ -460,6 +463,298 @@ public class InterviewsController : ControllerBase
             Weaknesses = weaknesses,
             VisualAssessment = visual
         };
+    }
+
+    [HttpPost("sync")]
+    [RequestSizeLimit(MaxSyncPayloadBytes)]
+    public async Task<ActionResult<SyncInterviewResponseDto>> SyncInterview(
+        [FromBody] SyncInterviewDto? dto,
+        [FromServices] LeaderboardCacheState leaderboardCache,
+        CancellationToken cancellationToken)
+    {
+        if (Request.ContentLength is > MaxSyncPayloadBytes)
+        {
+            return StatusCode(StatusCodes.Status413PayloadTooLarge, new
+            {
+                error = "Payload exceeds the 256 KB limit.",
+                code = "PAYLOAD_TOO_LARGE"
+            });
+        }
+
+        if (dto is null)
+        {
+            return BadRequest(new { error = "Request body is required.", code = "VALIDATION_ERROR" });
+        }
+
+        var userId = User.GetUserId();
+        if (!SyncRateLimiter.TryAcquire(userId))
+        {
+            return StatusCode(StatusCodes.Status429TooManyRequests, new
+            {
+                error = "Sync rate limit exceeded (max 10/min and 100/day).",
+                code = "RATE_LIMIT_EXCEEDED"
+            });
+        }
+
+        var validationError = ValidateSyncRequest(dto);
+        if (validationError is not null)
+        {
+            return BadRequest(new { error = validationError, code = "VALIDATION_ERROR" });
+        }
+
+        var clientId = dto.ClientInterviewId.Trim();
+        var deterministicId = ComputeDeterministicSyncId(userId, clientId);
+
+        var alreadyExists = await _context.Interviews
+            .AsNoTracking()
+            .AnyAsync(i => i.Id == deterministicId, cancellationToken);
+        if (alreadyExists)
+        {
+            return Ok(new SyncInterviewResponseDto(deterministicId, AlreadySynced: true));
+        }
+
+        var userExists = await _context.Users
+            .AsNoTracking()
+            .AnyAsync(u => u.Id == userId, cancellationToken);
+        if (!userExists)
+        {
+            var email = User.GetUserEmail();
+            _context.Users.Add(new User
+            {
+                Id = userId,
+                Email = string.IsNullOrEmpty(email) ? "user@example.com" : email,
+                FullName = User.FindFirst("name")?.Value,
+                Nickname = null,
+                LeaderboardOptIn = false,
+                Role = "user",
+                DailyInterviewsCount = 0,
+                CreatedAt = DateTime.UtcNow,
+                UpdatedAt = DateTime.UtcNow
+            });
+        }
+
+        var startedUtc = dto.StartedAt.UtcDateTime;
+        var completedUtc = dto.CompletedAt.UtcDateTime;
+        var normalizedFeedback = dto.Feedback with { Score = dto.Score };
+
+        var interview = new Interview
+        {
+            Id = deterministicId,
+            UserId = userId,
+            Direction = dto.Direction.Trim().ToLowerInvariant(),
+            Level = dto.Level.Trim().ToLowerInvariant(),
+            Language = dto.Language.Trim().ToLowerInvariant(),
+            Stage = dto.Stage.Trim().ToLowerInvariant(),
+            Status = "completed",
+            Score = dto.Score,
+            QuestionCount = dto.QuestionCount,
+            Transcript = JsonSerializer.Serialize(dto.Transcript),
+            Feedback = JsonSerializer.Serialize(normalizedFeedback),
+            CreatedAt = startedUtc,
+            UpdatedAt = completedUtc
+        };
+
+        _context.Interviews.Add(interview);
+        try
+        {
+            await _context.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            // Concurrent duplicate sync with the same deterministic ID must remain idempotent.
+            var createdConcurrently = await _context.Interviews
+                .AsNoTracking()
+                .AnyAsync(i => i.Id == deterministicId, cancellationToken);
+            if (createdConcurrently)
+            {
+                return Ok(new SyncInterviewResponseDto(deterministicId, AlreadySynced: true));
+            }
+            throw;
+        }
+
+        leaderboardCache.Invalidate();
+        return Ok(new SyncInterviewResponseDto(deterministicId, AlreadySynced: false));
+    }
+
+    private const int MaxSyncPayloadBytes = 256 * 1024;
+
+    private static Guid ComputeDeterministicSyncId(Guid userId, string clientInterviewId)
+    {
+        var raw = $"{userId:D}:{clientInterviewId}";
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(raw));
+        return new Guid(hash.AsSpan(0, 16));
+    }
+
+    private static string? ValidateSyncRequest(SyncInterviewDto dto)
+    {
+        var clientId = dto.ClientInterviewId?.Trim() ?? string.Empty;
+        if (clientId.Length is < 1 or > 64)
+        {
+            return "clientInterviewId must be between 1 and 64 characters.";
+        }
+
+        var direction = dto.Direction?.Trim() ?? string.Empty;
+        if (!SupportedOptions.Directions.Contains(direction, StringComparer.OrdinalIgnoreCase))
+        {
+            return $"Invalid direction '{dto.Direction}'.";
+        }
+
+        var level = dto.Level?.Trim() ?? string.Empty;
+        if (!SupportedOptions.Levels.Contains(level, StringComparer.OrdinalIgnoreCase))
+        {
+            return $"Invalid level '{dto.Level}'.";
+        }
+
+        var language = dto.Language?.Trim() ?? string.Empty;
+        if (!SupportedOptions.Languages.Contains(language, StringComparer.OrdinalIgnoreCase))
+        {
+            return $"Invalid language '{dto.Language}'.";
+        }
+
+        var stage = dto.Stage?.Trim() ?? string.Empty;
+        if (!SupportedOptions.Stages.Contains(stage, StringComparer.OrdinalIgnoreCase))
+        {
+            return $"Invalid stage '{dto.Stage}'.";
+        }
+
+        if (dto.Score is < 0 or > 100)
+        {
+            return "score must be between 0 and 100.";
+        }
+
+        if (dto.QuestionCount is < 1 or > 50)
+        {
+            return "questionCount must be between 1 and 50.";
+        }
+
+        var nowUtc = DateTimeOffset.UtcNow;
+        if (dto.StartedAt > dto.CompletedAt)
+        {
+            return "startedAt must be less than or equal to completedAt.";
+        }
+        if (dto.CompletedAt > nowUtc.AddMinutes(5) || dto.CompletedAt < nowUtc.AddDays(-90))
+        {
+            return "completedAt must be within the last 90 days and not more than 5 minutes in the future.";
+        }
+
+        if (dto.Transcript is null || dto.Transcript.Count > 100)
+        {
+            return "transcript is required and must contain at most 100 messages.";
+        }
+
+        foreach (var msg in dto.Transcript)
+        {
+            if (msg is null || string.IsNullOrWhiteSpace(msg.Role) || msg.Role.Length > 32)
+            {
+                return "Each transcript message must have a valid role (1..32 chars).";
+            }
+            if (msg.Content is null || msg.Content.Length > 8000)
+            {
+                return "Each transcript message content must be at most 8000 characters.";
+            }
+        }
+
+        if (dto.Feedback is null)
+        {
+            return "feedback is required.";
+        }
+
+        if (dto.Feedback.Summary is null || dto.Feedback.Summary.Length > 4000)
+        {
+            return "feedback.summary must be at most 4000 characters.";
+        }
+
+        if (dto.Feedback.TimingAnalysis is { Length: > 1000 })
+        {
+            return "feedback.timing_analysis must be at most 1000 characters.";
+        }
+
+        if (dto.Feedback.Strengths is { Count: > 20 } || (dto.Feedback.Strengths?.Any(s => s is null || s.Length > 500) ?? false))
+        {
+            return "feedback.strengths allows at most 20 items of up to 500 characters.";
+        }
+
+        if (dto.Feedback.Weaknesses is { Count: > 20 } || (dto.Feedback.Weaknesses?.Any(w => w is null || w.Length > 500) ?? false))
+        {
+            return "feedback.weaknesses allows at most 20 items of up to 500 characters.";
+        }
+
+        if (dto.Feedback.Recommendations is { Count: > 20 }
+            || (dto.Feedback.Recommendations?.Any(r => r is null || r.Topic is null || r.Topic.Length > 200 || r.Resource is null || r.Resource.Length > 500) ?? false))
+        {
+            return "feedback.recommendations allows at most 20 valid items.";
+        }
+
+        if (dto.Feedback.QuestionScores is { Count: > 50 })
+        {
+            return "feedback.question_scores allows at most 50 items.";
+        }
+
+        if (dto.Feedback.QuestionScores is { Count: > 0 } qScores)
+        {
+            foreach (var q in qScores)
+            {
+                if (q is null || q.Score is < 0 or > 100
+                    || q.Question is null || q.Question.Length > 1000
+                    || q.Comment is null || q.Comment.Length > 2000
+                    || q.UserAnswer is null || q.UserAnswer.Length > 8000)
+                {
+                    return "Each item in feedback.question_scores must have valid lengths and score 0..100.";
+                }
+            }
+
+            var roundedAvg = (int)Math.Round(qScores.Average(q => q.Score), MidpointRounding.AwayFromZero);
+            if (Math.Abs(dto.Score - roundedAvg) > 2)
+            {
+                return $"score ({dto.Score}) differs by more than 2 from rounded question_scores average ({roundedAvg}).";
+            }
+        }
+
+        return null;
+    }
+
+    // Simple per-instance in-memory rate limiter for /api/interviews/sync.
+    // Limitation: counters live in process memory per container instance and reset on restart.
+    private static class SyncRateLimiter
+    {
+        private sealed class UserWindow
+        {
+            public readonly Queue<DateTime> MinuteHits = new();
+            public DateOnly Day = DateOnly.FromDateTime(DateTime.UtcNow);
+            public int DayCount;
+        }
+
+        private static readonly ConcurrentDictionary<Guid, UserWindow> Windows = new();
+
+        public static bool TryAcquire(Guid userId)
+        {
+            var now = DateTime.UtcNow;
+            var today = DateOnly.FromDateTime(now);
+            var state = Windows.GetOrAdd(userId, _ => new UserWindow());
+
+            lock (state)
+            {
+                if (state.Day != today)
+                {
+                    state.Day = today;
+                    state.DayCount = 0;
+                }
+
+                while (state.MinuteHits.Count > 0 && (now - state.MinuteHits.Peek()).TotalSeconds >= 60)
+                {
+                    state.MinuteHits.Dequeue();
+                }
+
+                if (state.MinuteHits.Count >= 10 || state.DayCount >= 100)
+                {
+                    return false;
+                }
+
+                state.MinuteHits.Enqueue(now);
+                state.DayCount++;
+                return true;
+            }
+        }
     }
 
     [HttpGet("stats")]

@@ -164,3 +164,22 @@ public record DashboardStatsDto(
     int DailyLimit,
     int RemainingToday
 );
+
+public record SyncInterviewDto(
+    string ClientInterviewId,
+    string Direction,
+    string Level,
+    string Language,
+    string Stage,
+    int Score,
+    int QuestionCount,
+    DateTimeOffset StartedAt,
+    DateTimeOffset CompletedAt,
+    List<InterviewMessageDto> Transcript,
+    InterviewFeedbackDto Feedback
+);
+
+public record SyncInterviewResponseDto(
+    Guid InterviewId,
+    bool AlreadySynced
+);
