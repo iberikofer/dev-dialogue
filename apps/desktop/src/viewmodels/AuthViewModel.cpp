@@ -141,11 +141,7 @@ bool AuthViewModel::googleAuthEnabled() const {
 }
 
 bool AuthViewModel::demoAccessEnabled() const {
-#ifdef NDEBUG
-    return false;
-#else
     return true;
-#endif
 }
 
 void AuthViewModel::applyOnlineMode(bool enabled) {

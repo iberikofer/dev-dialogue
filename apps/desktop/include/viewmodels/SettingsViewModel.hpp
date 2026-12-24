@@ -27,6 +27,8 @@ class SettingsViewModel : public QObject {
     Q_PROPERTY(bool recordingShortcut READ isRecordingShortcut WRITE setRecordingShortcut NOTIFY recordingShortcutChanged)
     Q_PROPERTY(QString uiLanguage READ uiLanguage WRITE setUiLanguage NOTIFY languageSettingsChanged)
     Q_PROPERTY(QString modelLanguage READ modelLanguage WRITE setModelLanguage NOTIFY languageSettingsChanged)
+    Q_PROPERTY(QString uiScaleMode READ uiScaleMode WRITE setUiScaleMode NOTIFY uiScaleChanged)
+    Q_PROPERTY(bool uiScaleRestartRequired READ uiScaleRestartRequired NOTIFY uiScaleChanged)
 
 public:
     explicit SettingsViewModel(std::shared_ptr<services::AuthService> authService, QObject* parent = nullptr);
@@ -59,6 +61,10 @@ public:
     QString modelLanguage() const { return m_modelLanguage; }
     void setModelLanguage(const QString& language);
 
+    QString uiScaleMode() const { return m_uiScaleMode; }
+    void setUiScaleMode(const QString& mode);
+    bool uiScaleRestartRequired() const { return m_uiScaleRestartRequired; }
+
     Q_INVOKABLE QString formatKeyEvent(int key, int modifiers) const;
     Q_INVOKABLE void resetShortcutsToDefaults();
 
@@ -70,6 +76,7 @@ signals:
     void shortcutsChanged();
     void recordingShortcutChanged();
     void languageSettingsChanged();
+    void uiScaleChanged();
 
     void micTalkPressed();
     void micTalkReleased();
@@ -91,6 +98,9 @@ private:
     bool m_recordingShortcut{false};
     QString m_uiLanguage{QStringLiteral("uk")};
     QString m_modelLanguage{QStringLiteral("uk")};
+    QString m_uiScaleMode{QStringLiteral("auto")};
+    QString m_initialUiScaleMode{QStringLiteral("auto")};
+    bool m_uiScaleRestartRequired{false};
     bool m_micHoldActive{false};
     int m_micHoldKey{0};
     Qt::KeyboardModifiers m_micHoldMods{Qt::NoModifier};

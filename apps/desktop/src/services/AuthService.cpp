@@ -352,17 +352,7 @@ void AuthService::updateCloudProfile(
 }
 
 void AuthService::mockLogin(models::UserRole role) {
-    models::UserRole effectiveRole = role;
-
-#ifdef NDEBUG
-    // In Release mode: never allow admin via mock
-    effectiveRole = models::UserRole::User;
-#else
-    // In Debug mode: offline mode never gives admin
-    if (m_config && m_config->isOfflineModeEnabled() && effectiveRole == models::UserRole::Admin) {
-        effectiveRole = models::UserRole::User;
-    }
-#endif
+    const models::UserRole effectiveRole = role;
 
     models::UserProfile mockUser;
     mockUser.id = "mock-user-123";

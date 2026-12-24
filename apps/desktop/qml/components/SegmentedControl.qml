@@ -14,13 +14,15 @@ Rectangle {
     property string currentValue
     // Compact trays hug their content; regular ones stretch segments evenly.
     property bool compact: false
+    // Glass blue style matching active SidebarItem pill (gradient + hairline border + subtle glow).
+    property bool glassActive: false
     signal activated(string value)
 
     implicitWidth: row.implicitWidth + padding * 2
     implicitHeight: row.implicitHeight + padding * 2
-    readonly property int padding: compact ? 2 : 4
+    readonly property int padding: compact ? 3 : 4
 
-    radius: compact ? Theme.radiusSm : Theme.radiusMd
+    radius: glassActive ? height / 2 : (compact ? Theme.radiusSm : Theme.radiusMd)
     color: Theme.surfaceControl
     border.width: 1
     border.color: Theme.borderGlass
@@ -29,7 +31,7 @@ Rectangle {
         id: row
         anchors.fill: parent
         anchors.margins: control.padding
-        spacing: control.compact ? 4 : 0
+        spacing: control.compact ? 4 : 2
 
         Repeater {
             model: control.model
@@ -40,13 +42,37 @@ Rectangle {
                 readonly property bool active: modelData.value === control.currentValue
 
                 Layout.fillWidth: !control.compact
+                Layout.fillHeight: true
                 Layout.preferredWidth: control.compact ? implicitWidth : 100
                 implicitWidth: label.implicitWidth + (control.compact ? 24 : 16)
                 implicitHeight: control.compact ? 24 : 32
-                radius: control.compact ? Theme.radiusXs : Theme.radiusSm
-                color: active ? Theme.primary : "transparent"
+                radius: control.glassActive ? height / 2 : (control.compact ? Theme.radiusXs : Theme.radiusSm)
+                color: (active && !control.glassActive)
+                    ? Theme.primary
+                    : (!active && hover.hovered ? Qt.rgba(1, 1, 1, 0.07) : "transparent")
+                gradient: (active && control.glassActive) ? glassFill : null
+                border.width: (active && control.glassActive) ? 1 : (!active && hover.hovered && control.glassActive ? 1 : 0)
+                border.color: active ? Theme.alpha(Theme.blue400, 0.45) : Theme.alpha(Theme.zinc400, 0.22)
                 scale: tap.pressed ? 0.97 : 1.0
                 activeFocusOnTab: true
+
+                Gradient {
+                    id: glassFill
+                    orientation: Gradient.Horizontal
+                    GradientStop { position: 0.0; color: Theme.alpha(Theme.blue600, 0.55) }
+                    GradientStop { position: 0.55; color: Theme.alpha(Theme.blue600, 0.20) }
+                    GradientStop { position: 1.0; color: Qt.rgba(1, 1, 1, 0.04) }
+                }
+
+                SoftGlow {
+                    anchors.fill: parent
+                    visible: segment.active && control.glassActive
+                    color: Theme.blue500
+                    radius: segment.radius
+                    blur: 14
+                    offsetY: 0
+                    strength: 0.30
+                }
 
                 Behavior on color { ColorAnimation { duration: Theme.durationFast } }
                 Behavior on scale {
@@ -88,6 +114,12 @@ Rectangle {
                 }
 
                 HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
+                MouseArea {
+                    anchors.fill: parent
+                    acceptedButtons: Qt.NoButton
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                }
                 TapHandler {
                     id: tap
                     onTapped: control.activated(segment.modelData.value)

@@ -116,6 +116,7 @@ AppPage {
         property string heading
         Layout.fillWidth: true
         Layout.maximumWidth: 760
+        Layout.alignment: Qt.AlignHCenter
         padding: 24
 
         ColumnLayout {
@@ -136,6 +137,7 @@ AppPage {
     Rectangle {
         Layout.fillWidth: true
         Layout.maximumWidth: 760
+        Layout.alignment: Qt.AlignHCenter
         implicitHeight: tabRow.implicitHeight + 10
         radius: Theme.radiusMd
         color: Theme.backgroundCard
@@ -202,30 +204,7 @@ AppPage {
                 implicitHeight: 34
                 onClicked: page.activeTab = 3
             }
-
-            TactileButton {
-                Layout.fillWidth: true
-                variant: page.activeTab === 4 ? "primary" : "ghost"
-                iconLeft: "trophy"
-                iconSize: 14
-                text: I18n.t("Таблиця лідерів", "Leaderboard")
-                fontSize: Typography.xs
-                implicitHeight: 34
-                onClicked: {
-                    page.stopShortcutCapture()
-                    page.activeTab = 4
-                }
-            }
         }
-    }
-
-    // =========================================================================
-    // TAB 4: LEADERBOARD & BLITZ MINI-GAME
-    // =========================================================================
-    LeaderboardSection {
-        visible: page.activeTab === 4
-        activeSection: page.active && page.activeTab === 4
-        onOpenSignInRequested: authVM.isLoginModalOpen = true
     }
 
     // =========================================================================
@@ -1701,7 +1680,7 @@ AppPage {
                             "Профіль сформовано! Ви можете переглянути його у вкладці «Профіль → Інформація про тебе» та увімкнути Адаптивний режим вище.",
                             "Profile ready! View it under Profile → About you and toggle Adaptive mode above."
                         )
-                        color: Theme.emerald200
+                        color: Theme.emerald300
                         font.pixelSize: Typography.xs
                         wrapMode: Text.WordWrap
                     }
@@ -1741,8 +1720,56 @@ AppPage {
     }
 
     // =========================================================================
-    // TAB 3: SETTINGS (MIC MODE + CUSTOM SHORTCUTS)
+    // TAB 3: SETTINGS (UI SCALE, MIC MODE + CUSTOM SHORTCUTS)
     // =========================================================================
+    Section {
+        visible: page.activeTab === 3
+        heading: I18n.t("Масштаб інтерфейсу (роздільність екрана)", "Interface Scale (Resolution)")
+
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 16
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 2
+                AppText {
+                    text: I18n.t("Розмір кнопок, тексту та панелей", "Size of buttons, text, and panels")
+                    font.weight: Typography.medium
+                }
+                AppText {
+                    text: I18n.t("Застосовується після перезапуску програми (для точної геометрії 3D-аватара).", "Takes effect after restarting the app (keeps 3D avatar geometry exact).")
+                    color: Theme.zinc400
+                    font.pixelSize: Typography.xs
+                    wrapMode: Text.WordWrap
+                }
+            }
+
+            SelectBox {
+                Layout.preferredWidth: 190
+                model: [
+                    { value: "auto", label: I18n.t("Авто (системний)", "Auto (system)") },
+                    { value: "85", label: "85% (1280p)" },
+                    { value: "100", label: "100% (1080p)" },
+                    { value: "125", label: "125% (1920p+)" },
+                    { value: "150", label: "150% (4K)" }
+                ]
+                currentValue: settingsVM.uiScaleMode
+                onActivated: (val) => settingsVM.uiScaleMode = val
+            }
+        }
+
+        AlertBox {
+            visible: settingsVM.uiScaleRestartRequired
+            Layout.fillWidth: true
+            tone: "info"
+            text: I18n.t(
+                "Перезапустіть Dev Dialogue, щоб застосувати новий масштаб інтерфейсу.",
+                "Restart Dev Dialogue to apply the new interface scale."
+            )
+        }
+    }
+
     Section {
         visible: page.activeTab === 3
         heading: I18n.t("Мікрофон", "Microphone")
@@ -2063,26 +2090,29 @@ AppPage {
     }
 
     // ------------------------------------------------------------ Footer / Sign out
-    RowLayout {
+    ColumnLayout {
         visible: page.activeTab === 0
         Layout.fillWidth: true
         Layout.maximumWidth: 760
-        spacing: 12
+        Layout.alignment: Qt.AlignHCenter
+        spacing: 10
 
-        MonoText {
-            Layout.fillWidth: true
-            text: "Dev Dialogue v" + Qt.application.version
-            color: Theme.textMuted
-        }
         TactileButton {
             visible: !settingsVM.isGuest
+            Layout.fillWidth: true
             variant: "danger"
-            text: qsTr("Вийти")
+            text: I18n.t("Вийти", "Sign out")
             iconLeft: "log-out"
-            iconSize: 14
-            fontSize: Typography.xs
-            implicitHeight: 36
+            iconSize: 15
+            fontSize: Typography.sm
+            implicitHeight: 42
             onClicked: authVM.logout()
+        }
+
+        MonoText {
+            Layout.alignment: Qt.AlignHCenter
+            text: "Dev Dialogue v" + Qt.application.version
+            color: Theme.textMuted
         }
     }
 

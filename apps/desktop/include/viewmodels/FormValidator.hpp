@@ -19,6 +19,9 @@ public:
     // 8 to 72 characters with at least one letter and one digit.
     Q_INVOKABLE static bool isValidPassword(const QString& text);
 
+    // Returns a human-readable reason why the password failed validation (empty if valid).
+    Q_INVOKABLE static QString passwordError(const QString& text, bool isUk = true);
+
     // Loose shape check (something@domain.tld); the server has the final say.
     Q_INVOKABLE static bool isValidEmail(const QString& text);
 };
