@@ -19,23 +19,16 @@ AbstractButton {
     Keys.onReturnPressed: clicked()
     Keys.onEnterPressed: clicked()
 
-    transform: [
-        Translate {
-            y: card.hovered && !card.down ? -2 : 0
-            Behavior on y {
-                NumberAnimation { duration: Theme.durationCard; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeSpring }
-            }
-        },
-        Scale {
-            origin.x: card.width / 2
-            origin.y: card.height / 2
-            xScale: card.down ? 0.99 : 1.0
-            yScale: xScale
-            Behavior on xScale {
-                NumberAnimation { duration: Theme.durationCard; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeSpring }
-            }
+    // Keep hitbox stationary on hover (only press scales) so bottom edges never jitter.
+    transform: Scale {
+        origin.x: card.width / 2
+        origin.y: card.height / 2
+        xScale: card.down ? 0.99 : 1.0
+        yScale: xScale
+        Behavior on xScale {
+            NumberAnimation { duration: Theme.durationCard; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeSpring }
         }
-    ]
+    }
 
     background: Item {
         SoftGlow {
