@@ -140,16 +140,41 @@ void CloudSyncService::enqueueCompletedInterview(const QString& interviewId) {
 
             models::SyncInterviewRequest payload;
             payload.clientInterviewId = interviewId.left(64).toStdString();
-            payload.direction = detail->direction;
-            payload.level = detail->level;
-            payload.language = detail->language;
-            payload.stage = detail->stage;
+            payload.direction = detail->direction == models::InterviewDirection::Unknown
+                ? models::InterviewDirection::Frontend
+                : detail->direction;
+            payload.level = detail->level == models::InterviewLevel::Unknown
+                ? models::InterviewLevel::Junior
+                : detail->level;
+            payload.language = detail->language == models::InterviewLanguage::Unknown
+                ? models::InterviewLanguage::Uk
+                : detail->language;
+            payload.stage = detail->stage == models::InterviewStage::Unknown
+                ? models::InterviewStage::HardSkills
+                : detail->stage;
             payload.score = std::clamp(detail->score.value_or(detail->feedback->score), 0, 100);
             payload.questionCount = std::clamp(std::max(1, detail->questionCount), 1, 50);
-            payload.startedAt = detail->createdAt;
-            payload.completedAt = detail->updatedAt.empty()
-                ? QDateTime::currentDateTimeUtc().toString(Qt::ISODate).toStdString()
-                : detail->updatedAt;
+
+            const QDateTime nowUtc = QDateTime::currentDateTimeUtc();
+            QDateTime completedDt = QDateTime::fromString(
+                QString::fromStdString(detail->updatedAt), Qt::ISODateWithMs);
+            if (!completedDt.isValid()) {
+                completedDt = QDateTime::fromString(QString::fromStdString(detail->updatedAt), Qt::ISODate);
+            }
+            if (!completedDt.isValid()) {
+                completedDt = nowUtc;
+            }
+            QDateTime startedDt = QDateTime::fromString(
+                QString::fromStdString(detail->createdAt), Qt::ISODateWithMs);
+            if (!startedDt.isValid()) {
+                startedDt = QDateTime::fromString(QString::fromStdString(detail->createdAt), Qt::ISODate);
+            }
+            if (!startedDt.isValid() || startedDt > completedDt) {
+                startedDt = completedDt;
+            }
+
+            payload.startedAt = startedDt.toUTC().toString(Qt::ISODate).toStdString();
+            payload.completedAt = completedDt.toUTC().toString(Qt::ISODate).toStdString();
             payload.transcript = detail->transcript;
             payload.feedback = *detail->feedback;
 
@@ -200,6 +225,7 @@ void CloudSyncService::syncNow(bool includeFailed) {
     }
 
     m_retryTimer.stop();
+    m_attemptedInRun.clear();
     m_isSyncing = true;
     m_lastError.clear();
     emit syncStateChanged();
@@ -216,7 +242,7 @@ std::optional<models::CloudSyncQueueItem> CloudSyncService::nextEligibleItem(
 
     const QDateTime now = QDateTime::currentDateTimeUtc();
     for (const auto& item : m_store->cloudSyncItems()) {
-        if (item.userId != userId) {
+        if (item.userId != userId || m_attemptedInRun.contains(item.clientInterviewId)) {
             continue;
         }
         if (item.status == models::CloudSyncStatus::Pending) {
@@ -247,6 +273,7 @@ void CloudSyncService::processNext(const QString& userId, bool includeFailed) {
     }
 
     models::CloudSyncQueueItem item = *maybeItem;
+    m_attemptedInRun.insert(item.clientInterviewId);
     const nlohmann::json serialized = item.payload;
     if (serialized.dump().size() > MaxSyncPayloadBytes) {
         item.status = models::CloudSyncStatus::Failed;
@@ -326,8 +353,8 @@ void CloudSyncService::processNext(const QString& userId, bool includeFailed) {
             item.updatedAtIso = nowIso;
             self->m_store->upsertCloudSyncItem(item);
 
-            if (err.isNetworkDown || err.statusCode == 0 || err.statusCode == 429 || err.statusCode >= 500) {
-                // Stop batch on transient outage so remaining items wait for backoff/recovery.
+            if (err.isNetworkDown || err.statusCode == 0 || err.statusCode == 404 || err.statusCode == 429 || err.statusCode >= 500) {
+                // Stop batch on transient outage or missing endpoint so remaining items wait for backoff/recovery.
                 self->finishSyncRun();
                 return;
             }
@@ -338,6 +365,7 @@ void CloudSyncService::processNext(const QString& userId, bool includeFailed) {
 
 void CloudSyncService::finishSyncRun() {
     m_isSyncing = false;
+    m_attemptedInRun.clear();
     emit syncStateChanged();
 
     const QString userId = currentAuthenticatedUserId();
