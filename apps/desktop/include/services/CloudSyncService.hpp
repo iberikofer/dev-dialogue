@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QSet>
 #include <QTimer>
 #include <memory>
 
@@ -55,6 +56,7 @@ private:
     std::shared_ptr<LocalStore> m_store;
 
     QTimer m_retryTimer;
+    QSet<QString> m_attemptedInRun;
     bool m_isSyncing{false};
     bool m_pausedForAuth{false};
     bool m_resyncRequested{false};

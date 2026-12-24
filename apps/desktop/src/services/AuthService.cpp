@@ -391,7 +391,10 @@ void AuthService::logout() {
 }
 
 void AuthService::handleUnauthorizedDetected() {
-    if (!m_apiClient->refreshToken().empty() && !m_isRefreshing) {
+    if (m_isRefreshing) {
+        return;
+    }
+    if (!m_apiClient->refreshToken().empty()) {
         refreshToken([this](bool ok, const QString&) {
             if (!ok) {
                 logout();
