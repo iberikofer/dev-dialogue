@@ -4,7 +4,7 @@ import DevDialogue.App
 
 // Tooltip in the app's own dark style; the stock Basic tooltip is a white
 // box that belongs to no theme. Declare it inside the item it describes.
-// side: "top" (default) or "right" for the collapsed sidebar rail.
+// side: "top" (default), "right", or "left" (e.g. away from the 3D avatar WebView2 surface).
 ToolTip {
     id: tip
 
@@ -17,8 +17,10 @@ ToolTip {
     bottomPadding: 6
     margins: 8
 
-    x: side === "right" && parent ? parent.width + 10 : (parent ? (parent.width - width) / 2 : 0)
-    y: side === "right" && parent ? (parent.height - height) / 2 : -height - 8
+    x: side === "right" && parent ? parent.width + 10
+       : (side === "left" && parent ? -width - 10
+       : (parent ? (parent.width - width) / 2 : 0))
+    y: (side === "right" || side === "left") && parent ? (parent.height - height) / 2 : -height - 8
 
     contentItem: AppText {
         text: tip.text

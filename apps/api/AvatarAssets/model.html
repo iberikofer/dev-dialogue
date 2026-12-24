@@ -685,9 +685,9 @@
       box.getSize(size);
       box.getCenter(center);
 
-      // Frame closely above shoulder seam with clean headroom so model fills viewport naturally
+      // Frame closely above shoulder seam with generous headroom so accessories (Halo/Hat) never clip
       const visibleBottom = box.min.y + size.y * 0.30;
-      const visibleTop = box.max.y + size.y * 0.08;
+      const visibleTop = box.max.y + size.y * 0.22;
       const visibleHeight = visibleTop - visibleBottom;
       const targetY = (visibleBottom + visibleTop) * 0.5;
       const aspect = window.innerWidth / Math.max(1, window.innerHeight);

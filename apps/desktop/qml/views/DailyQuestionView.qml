@@ -84,7 +84,7 @@ AppPage {
                         }
                         AppText {
                             text: dailyVM.bestStreak + " " + I18n.t("дн.", "days")
-                            font.pixelSize: Typography.xxl
+                            font.pixelSize: Typography.xl2
                             font.weight: Typography.bold
                             color: Theme.amber400
                         }
