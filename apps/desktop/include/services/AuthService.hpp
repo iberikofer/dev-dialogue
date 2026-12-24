@@ -28,6 +28,15 @@ public:
 
     std::optional<models::UserProfile> currentUser() const { return m_currentUser; }
     bool isAuthenticated() const { return m_currentUser.has_value(); }
+    bool isMockUser() const {
+        return m_currentUser.has_value() && m_currentUser->id == "mock-user-123";
+    }
+    bool hasCloudSession() const {
+        return m_currentUser.has_value()
+            && !isMockUser()
+            && m_apiClient
+            && !m_apiClient->accessToken().empty();
+    }
     bool isAdmin() const {
         return m_currentUser.has_value() && m_currentUser->role == models::UserRole::Admin;
     }

@@ -29,6 +29,8 @@ inline const QString HealthServicesRestart = "/api/health/services/restart";
 inline const QString AuthMe = "/api/auth/me";
 inline const QString AuthProfile = "/api/auth/profile";
 inline const QString Leaderboard = "/api/leaderboard";
+inline const QString AchievementsStats = "/api/achievements/stats";
+inline const QString AchievementsSync = "/api/achievements/sync";
 inline const QString Options = "/api/options";
 
 inline const QString Interviews = "/api/interviews";

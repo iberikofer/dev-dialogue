@@ -362,6 +362,9 @@ void AuthService::mockLogin(models::UserRole role) {
     mockUser.dailyInterviewsCount = 0;
     mockUser.createdAt = "2026-01-01T00:00:00Z";
 
+    if (m_apiClient) {
+        m_apiClient->clearTokens();
+    }
     m_currentUser = mockUser;
     emit userChanged();
 }
@@ -383,6 +386,10 @@ void AuthService::handleUnauthorizedDetected() {
             }
         });
     } else {
+        models::ApiError err;
+        err.statusCode = 401;
+        err.message = "AUTH_REQUIRED";
+        m_apiClient->clearRefreshQueue(err);
         logout();
         emit sessionExpired();
     }

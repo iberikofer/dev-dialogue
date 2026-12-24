@@ -11,6 +11,7 @@ LeaderboardService::LeaderboardService(std::shared_ptr<network::ApiClient> apiCl
     : QObject(parent), m_apiClient(std::move(apiClient)) {}
 
 void LeaderboardService::fetchLeaderboard(
+    const QString& mode,
     const QString& direction,
     const QString& level,
     const QString& period,
@@ -24,6 +25,13 @@ void LeaderboardService::fetchLeaderboard(
     }
 
     QUrlQuery query;
+    const QString cleanMode = mode.trimmed().toLower();
+    if (cleanMode == QLatin1String("interviews") || cleanMode == QLatin1String("streaks")
+        || cleanMode == QLatin1String("achievements")) {
+        query.addQueryItem(QStringLiteral("mode"), cleanMode);
+    } else {
+        query.addQueryItem(QStringLiteral("mode"), QStringLiteral("overall"));
+    }
     const QString cleanDir = direction.trimmed().toLower();
     const QString cleanLevel = level.trimmed().toLower();
     const QString cleanPeriod = period.trimmed().toLower();

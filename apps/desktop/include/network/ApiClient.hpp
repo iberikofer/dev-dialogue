@@ -88,6 +88,15 @@ public:
         std::function<void(bool ok, int statusCode)> callback = nullptr
     );
 
+    // Silent cloud request returning raw response bytes (never emits errorOccurred or triggers 401 logout)
+    void sendCloudSilentWithBody(
+        const QString& endpoint,
+        const QByteArray& verb,
+        const QByteArray& jsonPayload,
+        bool requireAuth,
+        std::function<void(bool ok, int statusCode, const QByteArray& responseData)> callback
+    );
+
 signals:
     void onlineStatusChanged(bool isOnline);
     void wakingUpChanged(bool isWakingUp);
@@ -98,6 +107,7 @@ private:
     // Refresh Queue Management (Called by AuthService or friend test)
     void onRefreshSucceeded(const std::string& newAccessToken, const std::string& newRefreshToken);
     void onRefreshFailed(const models::ApiError& error);
+    void clearRefreshQueue(const models::ApiError& error);
     struct PendingRequest {
         QNetworkRequest request;
         QByteArray verb;

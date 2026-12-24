@@ -45,6 +45,14 @@ bool AuthViewModel::isAuthenticated() const {
     return m_authService && m_authService->isAuthenticated();
 }
 
+bool AuthViewModel::isMockUser() const {
+    return m_authService && m_authService->isMockUser();
+}
+
+bool AuthViewModel::hasCloudSession() const {
+    return m_authService && m_authService->hasCloudSession();
+}
+
 bool AuthViewModel::requiresAuth() const {
     return authEnabled() && !isAuthenticated() && !m_isOfflineGuest;
 }
