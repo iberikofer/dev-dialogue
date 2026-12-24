@@ -400,7 +400,9 @@ AppPage {
                     id: cloudNicknameField
                     Layout.fillWidth: true
                     leadingIcon: "user"
-                    text: authVM.userNickname
+                    text: authVM.userNickname !== ""
+                        ? authVM.userNickname
+                        : (validators.isValidNickname(authVM.userFullName) ? authVM.userFullName : "")
                     placeholderText: I18n.t("3–20 символів: латиниця, цифри, _ або - (без пробілів)", "3–20 chars: English letters, digits, _ or - (no spaces)")
                 }
                 TactileButton {
@@ -420,7 +422,8 @@ AppPage {
                             toast.show(I18n.t("Вкажіть нікнейм, щоб брати участь у рейтингу.", "Set a nickname before joining the leaderboard."), "error")
                             return
                         }
-                        authVM.saveCloudProfile(nick, leaderboardOptInToggle.checked && nick !== "")
+                        const autoOptIn = authVM.userNickname === "" && !authVM.leaderboardOptIn
+                        authVM.saveCloudProfile(nick, (leaderboardOptInToggle.checked || autoOptIn) && nick !== "")
                     }
                 }
             }
@@ -807,12 +810,9 @@ AppPage {
             AppText {
                 Layout.fillWidth: true
                 text: achievementsVM.unlockedCount > 0
-                    ? I18n.t("Отримано нагород: %1 з %2", "Collected badges: %1 of %2")
+                    ? I18n.t("Отримано нагород: %1 з %2", "Collected achievements: %1 of %2")
                         .arg(achievementsVM.unlockedCount)
                         .arg(achievementsVM.totalCount)
-                        + (achievementsVM.totalActiveUsers > 0
-                            ? I18n.t(" · %1 очк рейтингу", " · %1 ranking pts").arg(achievementsVM.totalAchievementPoints)
-                            : "")
                     : I18n.t("Тут з'являться ваші отримані нагороди.", "Your unlocked achievements will appear here.")
                 color: Theme.zinc400
                 font.pixelSize: Typography.xs
@@ -824,7 +824,7 @@ AppPage {
                 iconSize: 13
                 fontSize: Typography.xs
                 implicitHeight: 28
-                onClicked: rootWindow.go("achievements")
+                onClicked: rootWindow.openLeaderboardTab("achievements")
             }
         }
 
@@ -880,15 +880,55 @@ AppPage {
                         anchors.margins: 14
                         spacing: 12
 
-                        AchievementBadge3D {
-                            id: vaultBadge
+                        Item {
+                            id: vaultBadgeSlot
                             Layout.alignment: Qt.AlignVCenter
-                            size: vaultMouse.containsMouse ? 56 : 52
-                            shape: vaultItem.modelData.shape || "trophy"
-                            primaryColor: vaultItem.modelData.accentPrimary || "#fbbf24"
-                            secondaryColor: vaultItem.modelData.accentSecondary || "#38bdf8"
-                            unlocked: true
-                            Behavior on size { NumberAnimation { duration: 120 } }
+                            width: 56
+                            height: 56
+                            readonly property bool isPopped: rootWindow.poppedBadgeId === (vaultItem.modelData.id || "")
+
+                            // Empty recessed dark socket left behind while the badge flies into the inspect modal
+                            Rectangle {
+                                anchors.centerIn: parent
+                                width: 48
+                                height: 48
+                                radius: 24
+                                visible: vaultBadgeSlot.isPopped
+                                color: "#0b0b0e"
+                                border.width: 1.5
+                                border.color: Theme.alpha(accent1, 0.30)
+
+                                Rectangle {
+                                    anchors.centerIn: parent
+                                    width: 34
+                                    height: 34
+                                    radius: 17
+                                    color: "transparent"
+                                    border.width: 1
+                                    border.color: Qt.rgba(1, 1, 1, 0.06)
+                                }
+                            }
+
+                            AchievementBadge3D {
+                                id: vaultBadge
+                                anchors.centerIn: parent
+                                visible: !vaultBadgeSlot.isPopped
+                                size: vaultMouse.containsMouse ? 56 : 52
+                                shape: vaultItem.modelData.shape || "trophy"
+                                primaryColor: vaultItem.modelData.accentPrimary || "#fbbf24"
+                                secondaryColor: vaultItem.modelData.accentSecondary || "#38bdf8"
+                                unlocked: true
+                                Behavior on size { NumberAnimation { duration: 120 } }
+                            }
+
+                            Connections {
+                                target: rootWindow
+                                function onBadgeSheenTickChanged() {
+                                    if (rootWindow.badgeSheenId === (vaultItem.modelData.id || "")) {
+                                        vaultBadge.triggerReturnSheen()
+                                    }
+                                }
+                            }
                         }
 
                         ColumnLayout {
@@ -976,13 +1016,21 @@ AppPage {
 
                                 AppToolTip {
                                     visible: vaultRarityHover.hovered
-                                    text: vaultItem.modelData.hasRarityData === true
-                                        ? I18n.t("Це досягнення є у %1% активних користувачів. Дає +%2 очок у таблиці лідерів.",
-                                                 "%1% of active users have this badge. Worth +%2 leaderboard pts.")
-                                            .arg(Number(vaultItem.modelData.rarityPercent || 0).toFixed(1))
-                                            .arg(vaultItem.modelData.rarityPoints || 10)
-                                        : I18n.t("Відсоток користувачів з'явиться після синхронізації з оновленим сервером (очки впливають на рейтинг у «Таблиці лідерів»).",
-                                                 "User rarity % will appear once the updated server is synced (points count toward the Leaderboard).")
+                                    text: {
+                                        const model = vaultItem.modelData
+                                        if (model.hasRarityData !== true)
+                                            return I18n.t("Відсоток користувачів з'явиться після синхронізації з сервером.",
+                                                          "User rarity % will appear once synced with the server.")
+                                        const pct = Number(model.rarityPercent || 0).toFixed(1)
+                                        const holders = model.holders || []
+                                        if (holders.length === 0)
+                                            return I18n.t("Є у %1% активних користувачів.\nПоки немає відкритих профілів з цим досягненням.",
+                                                          "%1% of active users have this achievement.\nNo public profiles unlocked it yet.").arg(pct)
+                                        const lines = holders.slice(0, 12).map(h => "• " + h.nickname + " — " + h.dateText)
+                                        const extra = holders.length > 12 ? ("\n" + I18n.t("…та ще %1", "…and %1 more").arg(holders.length - 12)) : ""
+                                        return I18n.t("Є у %1% активних користувачів:\n", "%1% of active users have this achievement:\n").arg(pct)
+                                            + lines.join("\n") + extra
+                                    }
                                 }
                             }
                         }
@@ -1011,20 +1059,28 @@ AppPage {
 
             ColumnLayout {
                 Layout.fillWidth: true
+                Layout.preferredWidth: 1
                 spacing: 2
                 AppText {
+                    Layout.fillWidth: true
                     text: I18n.t("Мова програми", "App language")
                     font.weight: Typography.medium
                 }
                 AppText {
+                    Layout.fillWidth: true
                     text: I18n.t("Інтерфейс, меню та назви розділів", "Interface, navigation and labels")
                     color: Theme.zinc400
                     font.pixelSize: Typography.xs
+                    wrapMode: Text.WordWrap
                 }
             }
 
             SegmentedControl {
-                Layout.preferredWidth: 210
+                Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
+                Layout.fillWidth: false
+                Layout.preferredWidth: 220
+                Layout.minimumWidth: 220
+                brightenAllOnTrayHover: true
                 model: [
                     { value: "uk", label: "Українська" },
                     { value: "en", label: "English" }
@@ -1046,20 +1102,28 @@ AppPage {
 
             ColumnLayout {
                 Layout.fillWidth: true
+                Layout.preferredWidth: 1
                 spacing: 2
                 AppText {
+                    Layout.fillWidth: true
                     text: I18n.t("Мова моделі", "Model language")
                     font.weight: Typography.medium
                 }
                 AppText {
+                    Layout.fillWidth: true
                     text: I18n.t("Мова запитань, спілкування та коментарів AI", "Language of AI questions, dialogue and feedback")
                     color: Theme.zinc400
                     font.pixelSize: Typography.xs
+                    wrapMode: Text.WordWrap
                 }
             }
 
             SegmentedControl {
-                Layout.preferredWidth: 210
+                Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
+                Layout.fillWidth: false
+                Layout.preferredWidth: 220
+                Layout.minimumWidth: 220
+                brightenAllOnTrayHover: true
                 model: [
                     { value: "uk", label: "Українська" },
                     { value: "en", label: "English" }
@@ -1381,7 +1445,7 @@ AppPage {
                     }
 
                     MonoText {
-                        text: I18n.t("Інтерв'ю: %1", "Runs: %1").arg(roleRow.modelData.count)
+                        text: I18n.t("Інтерв'ю: %1", "Interviews: %1").arg(roleRow.modelData.count)
                         color: Theme.zinc400
                         font.pixelSize: Typography.xs
                     }
@@ -1424,8 +1488,107 @@ AppPage {
     }
 
     Section {
+        id: localModelSection
         visible: page.activeTab === 2
         heading: I18n.t("Локальна модель", "Local Model")
+
+        readonly property bool hasAnyLocalCatalogInstalled: {
+            const cat = backendVM.modelCatalog || []
+            const list = backendVM.installedModels || []
+            for (let i = 0; i < cat.length; ++i) {
+                const lowerTag = String(cat[i].model || "").toLowerCase()
+                if (!lowerTag) continue
+                for (let j = 0; j < list.length; ++j) {
+                    const m = String(list[j]).toLowerCase()
+                    if (m === lowerTag || m === lowerTag + ":latest")
+                        return true
+                }
+            }
+            return false
+        }
+
+        // Clear notice when Cloud / Mock provider is active instead of local Ollama
+        Rectangle {
+            visible: backendVM.aiProvider === "Cloud" || backendVM.aiProvider === "Mock"
+            Layout.fillWidth: true
+            implicitHeight: providerBannerRow.implicitHeight + 20
+            radius: Theme.radiusMd
+            color: backendVM.aiProvider === "Cloud"
+                ? Theme.alpha(Theme.blue500, 0.10)
+                : Theme.alpha(Theme.amber500, 0.10)
+            border.width: 1
+            border.color: backendVM.aiProvider === "Cloud"
+                ? Theme.alpha(Theme.blue400, 0.45)
+                : Theme.alpha(Theme.amber400, 0.45)
+
+            RowLayout {
+                id: providerBannerRow
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.margins: 12
+                spacing: 12
+
+                Icon {
+                    name: backendVM.aiProvider === "Cloud" ? "cloud-cog" : "info"
+                    size: 18
+                    color: backendVM.aiProvider === "Cloud" ? Theme.blue300 : Theme.amber300
+                }
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 3
+
+                    AppText {
+                        Layout.fillWidth: true
+                        text: backendVM.aiProvider === "Cloud"
+                            ? I18n.t("Зараз активна хмарна модель: %1", "Active cloud model: %1").arg(backendVM.localModelName)
+                            : I18n.t("Зараз активний тестовий режим (Mock)", "Active mode: Mock (demo AI)")
+                        font.pixelSize: Typography.xs
+                        font.weight: Typography.semibold
+                        color: backendVM.aiProvider === "Cloud" ? Theme.blue200 : Theme.amber200
+                        wrapMode: Text.WordWrap
+                    }
+
+                    AppText {
+                        Layout.fillWidth: true
+                        text: {
+                            if (backendVM.aiProvider === "Cloud") {
+                                return localModelSection.hasAnyLocalCatalogInstalled
+                                    ? I18n.t(
+                                        "Локальна модель уже завантажена, але в налаштуваннях обрано хмарний режим — тому локальні картки не підсвічені як активні.",
+                                        "A local model is already downloaded, but Cloud mode is selected in settings — so local cards are not highlighted as active."
+                                    )
+                                    : I18n.t(
+                                        "У налаштуваннях обрано хмарний режим (Cloud API). Перемкнутись на локальну Ollama можна в панелі вибору типу моделі.",
+                                        "Cloud API mode is currently selected in settings. You can switch to local Ollama in the AI mode settings panel."
+                                    )
+                            }
+                            return I18n.t(
+                                "Локальні моделі не використовуються, поки в налаштуваннях обрано тестовий режим (Mock).",
+                                "Local models are unused while Mock mode is selected in settings."
+                            )
+                        }
+                        color: Theme.zinc300
+                        font.pixelSize: Typography.micro
+                        wrapMode: Text.WordWrap
+                    }
+                }
+
+                TactileButton {
+                    variant: "secondary"
+                    iconLeft: "sliders-horizontal"
+                    iconSize: 12
+                    text: I18n.t("Тип моделі", "AI mode")
+                    fontSize: Typography.xs
+                    implicitHeight: 30
+                    onClicked: {
+                        if (typeof rootWindow !== "undefined")
+                            rootWindow.debugOpen = true
+                    }
+                }
+            }
+        }
 
         // Compact hardware auto-detect bar
         RowLayout {
@@ -1500,8 +1663,22 @@ AppPage {
                 id: modelCard
                 required property var modelData
                 readonly property string tag: modelData.model || ""
-                readonly property bool isInstalled: backendVM.installedModels.indexOf(tag) >= 0
-                readonly property bool isActive: backendVM.localModelName.toLowerCase() === tag.toLowerCase() && isInstalled
+                readonly property bool isInstalled: {
+                    const lowerTag = tag.toLowerCase()
+                    const list = backendVM.installedModels || []
+                    for (let i = 0; i < list.length; ++i) {
+                        const m = String(list[i]).toLowerCase()
+                        if (m === lowerTag || m === lowerTag + ":latest")
+                            return true
+                    }
+                    return false
+                }
+                readonly property bool matchesLocalName: {
+                    const cur = backendVM.localModelName.toLowerCase()
+                    const lowerTag = tag.toLowerCase()
+                    return cur === lowerTag || cur === lowerTag + ":latest"
+                }
+                readonly property bool isActive: backendVM.aiProvider === "Ollama" && isInstalled && (matchesLocalName || (backendVM.installedModels && backendVM.installedModels.length === 1))
                 readonly property bool isTrulyReady: isActive && backendVM.modelState === "ready" && !backendVM.isOffline
                 readonly property bool isRecommended: backendVM.recommendedModelTag === tag
                 readonly property bool isDownloadingThis: backendVM.isDownloadingModel
@@ -1511,143 +1688,180 @@ AppPage {
                 property bool confirmReinstall: false
 
                 Layout.fillWidth: true
-                implicitHeight: modelCardCol.implicitHeight + 22
+                implicitHeight: modelCardCol.implicitHeight + 28
                 radius: Theme.radiusMd
-                color: isTrulyReady
-                    ? Theme.alpha(Theme.emerald500, 0.10)
-                    : (isActive
-                        ? Theme.alpha(Theme.amber500, 0.08)
-                        : (isRecommended ? Theme.alpha(Theme.blue500, 0.08) : Theme.backgroundCard))
-                border.width: 1
-                border.color: isTrulyReady
-                    ? Theme.alpha(Theme.emerald400, 0.65)
-                    : (isActive
-                        ? Theme.alpha(Theme.amber400, 0.55)
-                        : (isRecommended ? Theme.alpha(Theme.blue400, 0.55) : Theme.borderGlass))
+                color: isActive
+                    ? Theme.alpha(Theme.blue500, 0.11)
+                    : (isRecommended ? Theme.alpha(Theme.blue500, 0.05) : Theme.backgroundCard)
+                border.width: isActive ? 1.5 : 1
+                border.color: isActive
+                    ? Theme.blue400
+                    : (isRecommended ? Theme.alpha(Theme.blue400, 0.45) : Theme.borderGlass)
 
                 ColumnLayout {
                     id: modelCardCol
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
-                    anchors.leftMargin: 14
+                    anchors.leftMargin: 16
                     anchors.rightMargin: 16
-                    anchors.topMargin: 11
-                    anchors.bottomMargin: 11
-                    spacing: 8
+                    spacing: 10
 
                     RowLayout {
                         Layout.fillWidth: true
-                        spacing: 6
+                        spacing: 12
 
-                        AppText {
-                            text: I18n.t(modelCard.modelData.titleUk, modelCard.modelData.titleEn)
-                            font.pixelSize: Typography.sm
-                            font.weight: Typography.semibold
-                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            Layout.alignment: Qt.AlignVCenter
+                            spacing: 5
 
-                        MonoText {
-                            text: modelCard.tag + " · " + modelCard.modelData.sizeText
-                            color: Theme.zinc400
-                            font.pixelSize: Typography.xs
-                            elide: Text.ElideRight
-                            Layout.maximumWidth: 165
-                        }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 6
 
-                        HelpTip {
-                            tipText: I18n.t(modelCard.modelData.descUk, modelCard.modelData.descEn)
-                                + "\n" + I18n.t("Рекомендовано: ", "Recommended: ")
-                                + I18n.t(modelCard.modelData.reqUk, modelCard.modelData.reqEn)
-                        }
+                                AppText {
+                                    text: I18n.t(modelCard.modelData.titleUk, modelCard.modelData.titleEn)
+                                    font.pixelSize: Typography.sm
+                                    font.weight: Typography.semibold
+                                }
 
-                        Badge {
-                            visible: modelCard.isRecommended
-                            tone: "blue"
-                            text: I18n.t("Рекомендовано", "Recommended")
-                            fontSize: Typography.tiny
-                        }
+                                HelpTip {
+                                    tipText: I18n.t(modelCard.modelData.descUk, modelCard.modelData.descEn)
+                                        + "\n" + I18n.t("Рекомендовано: ", "Recommended: ")
+                                        + I18n.t(modelCard.modelData.reqUk, modelCard.modelData.reqEn)
+                                }
 
-                        Item { Layout.fillWidth: true }
+                                Badge {
+                                    visible: modelCard.isRecommended
+                                    tone: "blue"
+                                    text: I18n.t("Рекомендовано", "Recommended")
+                                    fontSize: Typography.tiny
+                                }
 
-                        Badge {
-                            visible: modelCard.isActive && !modelCard.isDeletingThis
-                            tone: modelCard.isTrulyReady
-                                ? "emerald"
-                                : (backendVM.isOffline ? "amber" : "blue")
-                            dot: true
-                            text: modelCard.isTrulyReady
-                                ? I18n.t("Активна", "Active")
-                                : (backendVM.isOffline
-                                    ? I18n.t("Підключення…", "Connecting…")
-                                    : ((backendVM.modelState === "loading" || backendVM.modelState === "checking")
-                                        ? I18n.t("Підготовка…", "Preparing…")
-                                        : I18n.t("Обрана", "Selected")))
-                            fontSize: Typography.tiny
-                        }
-
-                        TactileButton {
-                            visible: !modelCard.isActive && !modelCard.isDownloadingThis && !modelCard.isDeletingThis
-                            variant: modelCard.isInstalled ? "secondary" : "primary"
-                            iconLeft: modelCard.isInstalled ? "circle-check" : "arrow-right"
-                            iconSize: 12
-                            text: modelCard.isInstalled
-                                ? I18n.t("Використовувати", "Use")
-                                : I18n.t("Завантажити", "Download")
-                            fontSize: Typography.xs
-                            implicitHeight: 30
-                            enabled: !backendVM.isDownloadingModel && !backendVM.isDeletingModel && !backendVM.isOffline
-                            onClicked: {
-                                modelCard.confirmDelete = false
-                                modelCard.confirmReinstall = false
-                                if (modelCard.isInstalled)
-                                    backendVM.selectLocalModel(modelCard.tag)
-                                else
-                                    backendVM.downloadLocalModel(modelCard.tag)
+                                Item { Layout.fillWidth: true }
                             }
-                        }
 
-                        TactileButton {
-                            visible: modelCard.isInstalled && !modelCard.isDownloadingThis && !modelCard.isDeletingThis
-                            variant: "secondary"
-                            iconLeft: "refresh-cw"
-                            iconSize: 12
-                            text: I18n.t("Перевстановити", "Reinstall")
-                            fontSize: Typography.xs
-                            implicitHeight: 30
-                            leftPadding: 10
-                            rightPadding: 10
-                            enabled: !backendVM.isDownloadingModel && !backendVM.isDeletingModel && !backendVM.isOffline
-                            onClicked: {
-                                modelCard.confirmDelete = false
-                                modelCard.confirmReinstall = !modelCard.confirmReinstall
-                            }
-                        }
-
-                        TactileButton {
-                            visible: modelCard.isInstalled && !modelCard.isDownloadingThis && !modelCard.isDeletingThis
-                            variant: "ghost"
-                            iconLeft: "trash-2"
-                            iconSize: 13
-                            text: I18n.t("Видалити", "Delete")
-                            fontSize: Typography.xs
-                            implicitHeight: 30
-                            leftPadding: 10
-                            rightPadding: 10
-                            enabled: !backendVM.isDownloadingModel && !backendVM.isDeletingModel && !backendVM.isOffline
-                            onClicked: {
-                                modelCard.confirmReinstall = false
-                                modelCard.confirmDelete = !modelCard.confirmDelete
-                            }
-                        }
-
-                        RowLayout {
-                            visible: modelCard.isDeletingThis
-                            spacing: 6
-                            Spinner { size: 13; color: Theme.rose400 }
-                            AppText {
-                                text: I18n.t("Видалення…", "Deleting…")
-                                color: Theme.rose300
+                            MonoText {
+                                Layout.fillWidth: true
+                                text: modelCard.tag
+                                color: Theme.zinc300
                                 font.pixelSize: Typography.xs
+                                elide: Text.ElideRight
+                            }
+
+                            MonoText {
+                                Layout.fillWidth: true
+                                text: modelCard.modelData.sizeText
+                                color: Theme.zinc500
+                                font.pixelSize: Typography.micro
+                            }
+                        }
+
+                        // Action controls vertically centered on the right of the 3-line description
+                        RowLayout {
+                            Layout.alignment: Qt.AlignVCenter
+                            spacing: 8
+
+                            Badge {
+                                visible: modelCard.isActive && !modelCard.isDeletingThis
+                                Layout.alignment: Qt.AlignVCenter
+                                tone: modelCard.isTrulyReady
+                                    ? "emerald"
+                                    : (backendVM.isOffline ? "amber" : "blue")
+                                dot: true
+                                text: modelCard.isTrulyReady
+                                    ? I18n.t("Активна", "Active")
+                                    : (backendVM.isOffline
+                                        ? I18n.t("Підключення…", "Connecting…")
+                                        : ((backendVM.modelState === "loading" || backendVM.modelState === "checking")
+                                            ? I18n.t("Підготовка…", "Preparing…")
+                                            : I18n.t("Обрана", "Selected")))
+                                fontSize: Typography.tiny
+                            }
+
+                            TactileButton {
+                                visible: !modelCard.isInstalled && !modelCard.isActive && !modelCard.isDownloadingThis && !modelCard.isDeletingThis
+                                Layout.alignment: Qt.AlignVCenter
+                                variant: "primary"
+                                iconLeft: "arrow-right"
+                                iconSize: 12
+                                text: I18n.t("Завантажити", "Download")
+                                fontSize: Typography.xs
+                                implicitHeight: 32
+                                enabled: !backendVM.isDownloadingModel && !backendVM.isDeletingModel && !backendVM.isOffline
+                                onClicked: {
+                                    modelCard.confirmDelete = false
+                                    modelCard.confirmReinstall = false
+                                    backendVM.downloadLocalModel(modelCard.tag)
+                                }
+                            }
+
+                            TactileButton {
+                                visible: modelCard.isInstalled && !modelCard.isActive && !modelCard.isDownloadingThis && !modelCard.isDeletingThis
+                                Layout.alignment: Qt.AlignVCenter
+                                variant: "secondary"
+                                iconLeft: "circle-check"
+                                iconSize: 12
+                                text: I18n.t("Використовувати", "Use")
+                                fontSize: Typography.xs
+                                implicitHeight: 30
+                                leftPadding: 11
+                                rightPadding: 11
+                                enabled: !backendVM.isDownloadingModel && !backendVM.isDeletingModel && !backendVM.isOffline
+                                onClicked: {
+                                    modelCard.confirmDelete = false
+                                    modelCard.confirmReinstall = false
+                                    backendVM.selectLocalModel(modelCard.tag)
+                                }
+                            }
+
+                            TactileButton {
+                                visible: modelCard.isInstalled && !modelCard.isDownloadingThis && !modelCard.isDeletingThis
+                                Layout.alignment: Qt.AlignVCenter
+                                variant: "secondary"
+                                iconLeft: "refresh-cw"
+                                iconSize: 12
+                                text: I18n.t("Перевстановити", "Reinstall")
+                                fontSize: Typography.xs
+                                implicitHeight: 30
+                                leftPadding: 11
+                                rightPadding: 11
+                                enabled: !backendVM.isDownloadingModel && !backendVM.isDeletingModel && !backendVM.isOffline
+                                onClicked: {
+                                    modelCard.confirmDelete = false
+                                    modelCard.confirmReinstall = !modelCard.confirmReinstall
+                                }
+                            }
+
+                            TactileButton {
+                                visible: modelCard.isInstalled && !modelCard.isDownloadingThis && !modelCard.isDeletingThis
+                                Layout.alignment: Qt.AlignVCenter
+                                variant: "danger"
+                                iconLeft: "trash-2"
+                                iconSize: 13
+                                text: I18n.t("Видалити", "Delete")
+                                fontSize: Typography.xs
+                                implicitHeight: 30
+                                leftPadding: 11
+                                rightPadding: 11
+                                enabled: !backendVM.isDownloadingModel && !backendVM.isDeletingModel && !backendVM.isOffline
+                                onClicked: {
+                                    modelCard.confirmReinstall = false
+                                    modelCard.confirmDelete = !modelCard.confirmDelete
+                                }
+                            }
+
+                            RowLayout {
+                                visible: modelCard.isDeletingThis
+                                Layout.alignment: Qt.AlignVCenter
+                                spacing: 6
+                                Spinner { size: 13; color: Theme.rose400 }
+                                AppText {
+                                    text: I18n.t("Видалення…", "Deleting…")
+                                    color: Theme.rose300
+                                    font.pixelSize: Typography.xs
+                                }
                             }
                         }
                     }

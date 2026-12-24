@@ -12,6 +12,8 @@ Rectangle {
 
     property bool expanded: true
     property int expandedWidth: Theme.sidebarExpanded
+    property int collapsedWidth: Theme.sidebarCollapsed
+    property int dragWidth: Theme.sidebarExpanded
     readonly property int minExpandedWidth: 216
     readonly property int maxExpandedWidth: 340
     property bool resizing: false
@@ -23,7 +25,9 @@ Rectangle {
 
     readonly property bool showAdmin: authVM.isAdmin && authVM.isAdminViewActive
 
-    implicitWidth: expanded ? Math.max(minExpandedWidth, Math.min(maxExpandedWidth, expandedWidth)) : Theme.sidebarCollapsed
+    implicitWidth: resizing
+        ? Math.max(Theme.sidebarCollapsed, Math.min(maxExpandedWidth, dragWidth))
+        : (expanded ? Math.max(minExpandedWidth, Math.min(maxExpandedWidth, expandedWidth)) : Math.max(Theme.sidebarCollapsed, Math.min(151, collapsedWidth)))
     width: implicitWidth
     Behavior on width {
         enabled: !sidebar.resizing
@@ -69,13 +73,13 @@ Rectangle {
         case "training": return trainingItem
         case "study_plan": return studyPlanItem
         case "daily": return dailyItem
-        case "leaderboard": return leaderboardItem
+        case "leaderboard":
+        case "achievements": return leaderboardItem
         case "settings": return settingsItem
         case "library": return libraryItem
         case "session": return sessionItem.visible ? sessionItem : null
         case "admin": return adminItem.visible ? adminItem : null
-        case "account":
-        case "achievements": return profileRow
+        case "account": return profileRow
         default: return null
         }
     }
@@ -115,7 +119,8 @@ Rectangle {
             clip: true
 
             Image {
-                x: 9
+                x: sidebar.expanded ? 9 : Math.round((parent.width - width) / 2)
+                Behavior on x { enabled: !sidebar.resizing; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
                 anchors.verticalCenter: parent.verticalCenter
                 width: 30
                 height: 30
@@ -146,6 +151,7 @@ Rectangle {
             id: homeItem
             Layout.fillWidth: true
             expanded: sidebar.expanded
+            resizing: sidebar.resizing
             text: I18n.t("Головна", "Home")
             iconName: "layout-dashboard"
             shortcutHint: "Ctrl+1"
@@ -156,6 +162,7 @@ Rectangle {
             id: setupItem
             Layout.fillWidth: true
             expanded: sidebar.expanded
+            resizing: sidebar.resizing
             text: I18n.t("Нова співбесіда", "New interview")
             iconName: "circle-plus"
             shortcutHint: "Ctrl+2"
@@ -166,6 +173,7 @@ Rectangle {
             id: trainingItem
             Layout.fillWidth: true
             expanded: sidebar.expanded
+            resizing: sidebar.resizing
             text: I18n.t("Тренування", "Practice")
             iconName: "refresh-cw"
             shortcutHint: "Ctrl+3"
@@ -176,6 +184,7 @@ Rectangle {
             id: studyPlanItem
             Layout.fillWidth: true
             expanded: sidebar.expanded
+            resizing: sidebar.resizing
             text: I18n.t("План навчання", "Study plan")
             iconName: "circle-check-big"
             shortcutHint: "Ctrl+4"
@@ -189,6 +198,7 @@ Rectangle {
             id: dailyItem
             Layout.fillWidth: true
             expanded: sidebar.expanded
+            resizing: sidebar.resizing
             text: I18n.t("Щоденний квіз", "Daily quiz")
             iconName: "trending-up"
             shortcutHint: "Ctrl+5"
@@ -200,6 +210,7 @@ Rectangle {
             id: libraryItem
             Layout.fillWidth: true
             expanded: sidebar.expanded
+            resizing: sidebar.resizing
             text: I18n.t("Бібліотека", "Library")
             iconName: "library"
             shortcutHint: "Ctrl+6"
@@ -210,16 +221,18 @@ Rectangle {
             id: leaderboardItem
             Layout.fillWidth: true
             expanded: sidebar.expanded
+            resizing: sidebar.resizing
             text: I18n.t("Таблиця лідерів", "Leaderboard")
             iconName: "trophy"
             shortcutHint: "Ctrl+7"
-            active: sidebar.current === "leaderboard"
+            active: sidebar.current === "leaderboard" || sidebar.current === "achievements"
             onClicked: sidebar.navigate("leaderboard")
         }
         SidebarItem {
             id: settingsItem
             Layout.fillWidth: true
             expanded: sidebar.expanded
+            resizing: sidebar.resizing
             text: I18n.t("Налаштування", "Settings")
             iconName: "sliders-horizontal"
             shortcutHint: "Ctrl+8"
@@ -231,6 +244,7 @@ Rectangle {
             Layout.fillWidth: true
             visible: chatVM.hasActiveSession
             expanded: sidebar.expanded
+            resizing: sidebar.resizing
             text: I18n.t("Поточне інтерв'ю", "Current interview")
             iconName: "bot"
             shortcutHint: "Ctrl+9"
@@ -248,6 +262,7 @@ Rectangle {
             Layout.fillWidth: true
             visible: sidebar.showAdmin
             expanded: sidebar.expanded
+            resizing: sidebar.resizing
             text: I18n.t("Банк питань", "Question bank")
             iconName: "shield-check"
             active: sidebar.current === "admin"
@@ -269,7 +284,9 @@ Rectangle {
                 anchors.fill: parent
                 glassActive: true
                 quietInactiveHover: true
+                brightenAllOnTrayHover: true
                 opacity: sidebar.expanded ? 1 : 0
+                visible: sidebar.expanded
                 enabled: sidebar.expanded
                 Behavior on opacity { NumberAnimation { duration: sidebar.expanded ? 180 : 100; easing.type: Easing.OutCubic } }
                 model: [
@@ -283,6 +300,7 @@ Rectangle {
             AbstractButton {
                 id: langCollapsedBtn
                 anchors.fill: parent
+                visible: !sidebar.expanded
                 opacity: sidebar.expanded ? 0 : 1
                 enabled: !sidebar.expanded
                 Behavior on opacity { NumberAnimation { duration: sidebar.expanded ? 90 : 180; easing.type: Easing.OutCubic } }
@@ -355,7 +373,8 @@ Rectangle {
                 clip: true
                 PulseDot {
                     id: modelDot
-                    x: 20.5
+                    x: sidebar.expanded ? 20.5 : Math.round((parent.width - width) / 2)
+                    Behavior on x { enabled: !sidebar.resizing; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
                     y: backendVM.systemFullyReady ? (parent.height - height) / 2 : 9
                     size: 7
                     color: backendVM.systemFullyReady
@@ -444,11 +463,12 @@ Rectangle {
                 id: accountItem
                 anchors.fill: parent
                 expanded: sidebar.expanded
+                resizing: sidebar.resizing
                 text: settingsVM.isGuest ? I18n.t("Гість", "Guest") : settingsVM.displayName
                 iconName: "user"
                 shortcutHint: "Ctrl+,"
                 trailingReserve: (sidebar.expanded && !settingsVM.isGuest) ? 44 : 0
-                active: sidebar.current === "account" || sidebar.current === "achievements"
+                active: sidebar.current === "account"
                 onClicked: sidebar.navigate("account")
             }
 
@@ -489,6 +509,39 @@ Rectangle {
             }
         }
 
+        // Sign-out icon row shown directly below the user icon when sidebar is collapsed (icon-only mode)
+        AbstractButton {
+            id: signOutCollapsedBtn
+            Layout.fillWidth: true
+            visible: !sidebar.expanded && !settingsVM.isGuest
+            implicitHeight: 34
+            hoverEnabled: true
+            Accessible.name: I18n.t("Вийти з акаунту", "Sign out")
+            onClicked: authVM.logout()
+            HoverHandler { cursorShape: Qt.PointingHandCursor }
+            AppToolTip {
+                side: "right"
+                delay: 250
+                visible: signOutCollapsedBtn.hovered
+                text: I18n.t("Вийти з акаунту", "Sign out")
+            }
+            background: Rectangle {
+                radius: height / 2
+                color: signOutCollapsedBtn.hovered ? Theme.alpha(Theme.amber400, 0.14) : "transparent"
+                Behavior on color { ColorAnimation { duration: Theme.durationFast } }
+            }
+            contentItem: Item {
+                clip: true
+                Icon {
+                    x: Math.round((parent.width - width) / 2)
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: "log-out"
+                    size: 16
+                    color: signOutCollapsedBtn.hovered ? Theme.amber300 : Theme.textMuted
+                }
+            }
+        }
+
         // Quit application (distinct power icon + subtle rose hover, clearly separated from account sign-out)
         AbstractButton {
             id: quitAppBtn
@@ -512,9 +565,10 @@ Rectangle {
             }
             contentItem: Item {
                 clip: true
-                // Permanently pinned at center of 48px collapsed rail (16 + 16/2 = 24)
+                // Centered when collapsed (at any icon-only width); left-pinned when expanded.
                 Icon {
-                    x: 16
+                    x: sidebar.expanded ? 16 : Math.round((parent.width - width) / 2)
+                    Behavior on x { enabled: !sidebar.resizing; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
                     anchors.verticalCenter: parent.verticalCenter
                     name: "power"
                     size: 16
@@ -540,7 +594,15 @@ Rectangle {
             Layout.fillWidth: true
             implicitHeight: 34
             hoverEnabled: true
-            onClicked: sidebar.expanded = !sidebar.expanded
+            onClicked: {
+                if (sidebar.expanded) {
+                    sidebar.collapsedWidth = Theme.sidebarCollapsed
+                    sidebar.expanded = false
+                } else {
+                    sidebar.expandedWidth = Theme.sidebarExpanded
+                    sidebar.expanded = true
+                }
+            }
             Accessible.name: sidebar.expanded
                 ? I18n.t("Згорнути меню", "Collapse sidebar")
                 : I18n.t("Розгорнути меню", "Expand sidebar")
@@ -560,9 +622,10 @@ Rectangle {
             }
             contentItem: Item {
                 clip: true
-                // Permanently pinned at center of 48px collapsed rail (16 + 16/2 = 24)
+                // Centered when collapsed (at any icon-only width); left-pinned when expanded.
                 Icon {
-                    x: 16
+                    x: sidebar.expanded ? 16 : Math.round((parent.width - width) / 2)
+                    Behavior on x { enabled: !sidebar.resizing; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
                     anchors.verticalCenter: parent.verticalCenter
                     name: "chevron-right"
                     size: 16

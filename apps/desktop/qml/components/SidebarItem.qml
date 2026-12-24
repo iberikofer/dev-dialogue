@@ -15,6 +15,7 @@ AbstractButton {
     property bool live: false
     property string shortcutHint
     property real trailingReserve: 0
+    property bool resizing: false
 
     implicitHeight: 44
     hoverEnabled: true
@@ -65,10 +66,11 @@ AbstractButton {
     contentItem: Item {
         clip: true
 
-        // Permanently centered in the 48px inner collapsed rail (14 + 20/2 = 24)
+        // Centered when collapsed (at any icon-only width); left-pinned when expanded.
         Icon {
             id: glyph
-            x: 14
+            x: item.expanded ? 14 : Math.round((parent.width - width) / 2)
+            Behavior on x { enabled: !item.resizing; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
             anchors.verticalCenter: parent.verticalCenter
             name: item.iconName
             size: 20

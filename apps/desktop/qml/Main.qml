@@ -94,6 +94,15 @@ ApplicationWindow {
     property bool profilePromptToastShown: false
     property var inspectedAchievement: null
     property var inspectedAchievementTarget: null
+    readonly property string poppedBadgeId: inspectedAchievement ? (inspectedAchievement.id || "") : ""
+    property string badgeSheenId: ""
+    property int badgeSheenTick: 0
+
+    function triggerBadgeReturnSheen(achId) {
+        if (!achId || achId === "") return
+        badgeSheenId = achId
+        badgeSheenTick += 1
+    }
 
     readonly property bool canShowModelToasts: (authVM.isAuthenticated || authVM.isOfflineGuest) && !authVM.isLoginModalOpen
 
@@ -251,6 +260,12 @@ ApplicationWindow {
         }
     }
 
+    function openLeaderboardTab(mode) {
+        if (mode && mode !== "")
+            leaderboardVM.mode = mode
+        go("leaderboard")
+    }
+
     function go(target) {
         if (target === "account") {
             accountView.settingsMode = false
@@ -280,7 +295,10 @@ ApplicationWindow {
         case "training": navVM.navigateToTraining(); break
         case "study_plan": navVM.navigateToStudyPlan(); break
         case "daily": navVM.navigateToDailyQuestion(); break
-        case "achievements": navVM.navigateToAchievements(); break
+        case "achievements":
+            leaderboardVM.mode = "achievements"
+            navVM.navigateToAnalytics()
+            break
         case "leaderboard": navVM.navigateToAnalytics(); break
         case "library": navVM.navigateToLibrary(); break
         case "session":
@@ -317,6 +335,7 @@ ApplicationWindow {
                 navVM.navigateToDashboard()
         }
         function onAuthStateChanged() {
+            backendVM.refreshLocalModelStatus()
             if (!authVM.isAdmin && navVM.currentViewIndex === 5)
                 navVM.navigateToDashboard()
             if (authVM.isAuthenticated || authVM.isOfflineGuest) {
@@ -442,13 +461,13 @@ ApplicationWindow {
 
     SequentialAnimation {
         id: langFadeAnim
-        // Gentle dip (skipped on WebView2 interview screen so native video surface never flashes)
+        // Smooth fade-out (skipped on WebView2 interview screen so native video surface never flashes)
         NumberAnimation {
             target: rootWindow
             property: "langContentOpacity"
-            to: (rootWindow.pageIndex === 3 && !rootWindow.accountOpen && !rootWindow.settingsOpen) ? 1.0 : 0.22
-            duration: 95
-            easing.type: Easing.InQuad
+            to: (rootWindow.pageIndex === 3 && !rootWindow.accountOpen && !rootWindow.settingsOpen) ? 1.0 : 0.08
+            duration: 240
+            easing.type: Easing.InOutSine
         }
         ScriptAction {
             script: {
@@ -483,8 +502,8 @@ ApplicationWindow {
             target: rootWindow
             property: "langContentOpacity"
             to: 1.0
-            duration: 190
-            easing.type: Easing.OutCubic
+            duration: 380
+            easing.type: Easing.InOutSine
         }
     }
 
@@ -807,10 +826,12 @@ ApplicationWindow {
                 onQuitRequested: rootWindow.close()
             }
 
-            // Centered resize handle sitting right inside the gap between Sidebar and contentPanel
+            // Centered resize handle sitting right inside the gap between Sidebar and contentPanel.
+            // Tracks cursor 1:1 continuously across [collapsed..max] with zero jump; labels fade
+            // smoothly at 152px, and releasing gently settles into the nearest clean resting width.
             MouseArea {
                 id: sidebarResizeHandle
-                visible: !rootWindow.hideSidebarForChat && sidebar.expanded
+                visible: !rootWindow.hideSidebarForChat
                 anchors.left: sidebar.right
                 anchors.right: contentPanel.left
                 anchors.top: shell.top
@@ -821,19 +842,33 @@ ApplicationWindow {
                 property real startX: 0
                 property int startW: Theme.sidebarExpanded
 
+                function finishDrag() {
+                    if (sidebar.dragWidth < 152) {
+                        sidebar.collapsedWidth = Math.max(Theme.sidebarCollapsed, Math.min(151, sidebar.dragWidth))
+                        sidebar.expanded = false
+                    } else {
+                        sidebar.expandedWidth = Math.max(sidebar.minExpandedWidth, Math.min(sidebar.maxExpandedWidth, sidebar.dragWidth))
+                        sidebar.expanded = true
+                    }
+                    sidebar.resizing = false
+                }
+
                 onPressed: (mouse) => {
                     sidebar.resizing = true
                     startX = mapToGlobal(mouse.x, 0).x
-                    startW = sidebar.expandedWidth
+                    startW = Math.round(sidebar.width)
+                    sidebar.dragWidth = startW
                 }
                 onPositionChanged: (mouse) => {
                     if (pressed) {
                         const dx = mapToGlobal(mouse.x, 0).x - startX
-                        sidebar.expandedWidth = Math.max(sidebar.minExpandedWidth, Math.min(sidebar.maxExpandedWidth, Math.round(startW + dx)))
+                        const rawW = Math.max(Theme.sidebarCollapsed, Math.min(sidebar.maxExpandedWidth, Math.round(startW + dx)))
+                        sidebar.dragWidth = rawW
+                        sidebar.expanded = (rawW >= 152)
                     }
                 }
-                onReleased: sidebar.resizing = false
-                onCanceled: sidebar.resizing = false
+                onReleased: finishDrag()
+                onCanceled: finishDrag()
 
                 Rectangle {
                     id: resizePill
@@ -1049,8 +1084,11 @@ ApplicationWindow {
         achievement: rootWindow.inspectedAchievement
         returnTarget: rootWindow.inspectedAchievementTarget
         onCloseRequested: {
+            const returnedId = rootWindow.inspectedAchievement ? (rootWindow.inspectedAchievement.id || "") : ""
             rootWindow.inspectedAchievement = null
             rootWindow.inspectedAchievementTarget = null
+            if (returnedId !== "")
+                rootWindow.triggerBadgeReturnSheen(returnedId)
         }
     }
 

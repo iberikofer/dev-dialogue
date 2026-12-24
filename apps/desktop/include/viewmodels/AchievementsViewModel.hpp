@@ -87,6 +87,7 @@ private:
     QHash<QString, double> m_rarityPercentages;
     QHash<QString, int> m_rarityPoints;
     QHash<QString, QString> m_rarityTiers;
+    QHash<QString, QVariantList> m_rarityHolders;
     bool m_syncInFlight{false};
     bool m_soundPlaying{false};
 };

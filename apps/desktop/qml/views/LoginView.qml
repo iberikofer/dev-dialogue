@@ -248,6 +248,7 @@ Item {
         height: 40
         glassActive: true
         quietInactiveHover: true
+        brightenAllOnTrayHover: true
         model: [
             { value: "uk", label: "UA" },
             { value: "en", label: "EN" }
@@ -558,7 +559,7 @@ Item {
                                     font.weight: Typography.medium
                                 }
 
-                                FieldLabel { visible: view.signUp; text: I18n.t("Ім'я", "Display name") }
+                                FieldLabel { visible: view.signUp; text: I18n.t("Нікнейм (профіль і рейтинг)", "Nickname (profile & leaderboard)") }
                                 DarkTextField {
                                     id: nicknameField
                                     visible: view.signUp
