@@ -7,7 +7,8 @@ import DevDialogue.App
 AppPage {
     id: page
 
-    property int activeTab: 0 // 0 = Profile, 1 = Progress, 2 = Model, 3 = Settings & Shortcuts
+    property int activeTab: 0 // Profile mode: 0 = Profile, 1 = Progress, 4 = Achievements | Settings mode: 3 = General & Shortcuts, 2 = Model
+    property bool settingsMode: false
     property string listeningAction: ""
     property bool pathCopied: false
     property bool editingManualProfile: false
@@ -15,6 +16,31 @@ AppPage {
     property bool profileAnalysisSuccessBanner: false
     property bool adaptiveConfirmOpen: false
     property bool pendingAdaptiveMode: false
+    property bool adaptiveHighlightActive: false
+    property bool suppressTabColorAnim: false
+
+    function resetToTabInstant(tabIdx) {
+        suppressTabColorAnim = true
+        activeTab = tabIdx
+        tabAnimRestoreTimer.restart()
+    }
+
+    Timer {
+        id: tabAnimRestoreTimer
+        interval: 80
+        onTriggered: page.suppressTabColorAnim = false
+    }
+
+    function pulseAdaptiveSection() {
+        adaptiveHighlightActive = true
+        adaptivePulseTimer.restart()
+    }
+
+    Timer {
+        id: adaptivePulseTimer
+        interval: 5000
+        onTriggered: page.adaptiveHighlightActive = false
+    }
 
     component HelpTip: Rectangle {
         id: helpTip
@@ -84,8 +110,12 @@ AppPage {
     }
     Component.onCompleted: backendVM.refreshLocalModelStatus()
 
-    title: I18n.t("Профіль", "Profile")
-    subtitle: I18n.t("Обліковий запис, досягнення, прогрес, мова та налаштування.", "Profile, achievements vault, progress, language, and shortcuts.")
+    title: page.settingsMode
+        ? I18n.t("Налаштування", "Settings")
+        : I18n.t("Профіль", "Profile")
+    subtitle: page.settingsMode
+        ? I18n.t("Масштаб, мікрофон, гарячі клавіші та локальна AI-модель.", "Interface scale, microphone, shortcuts, and local AI model.")
+        : I18n.t("Обліковий запис, досягнення та прогрес.", "Account, achievements vault, and progress.")
     scrollable: true
 
     // Hidden focus target while user presses a key to rebind a shortcut.
@@ -114,7 +144,7 @@ AppPage {
         id: section
         default property alias rows: sectionColumn.data
         property string heading
-        Layout.fillWidth: true
+        Layout.preferredWidth: Math.min(page.bodyWidth, 760)
         Layout.maximumWidth: 760
         Layout.alignment: Qt.AlignHCenter
         padding: 24
@@ -133,9 +163,9 @@ AppPage {
         }
     }
 
-    // ------------------------------------------------------------ Profile Tabs
+    // ------------------------------------------------------------ Mode-specific Tabs (2 tabs each)
     Rectangle {
-        Layout.fillWidth: true
+        Layout.preferredWidth: Math.min(page.bodyWidth, 760)
         Layout.maximumWidth: 760
         Layout.alignment: Qt.AlignHCenter
         implicitHeight: tabRow.implicitHeight + 10
@@ -150,8 +180,12 @@ AppPage {
             anchors.margins: 5
             spacing: 6
 
+            // Profile tabs: Профіль | Прогрес | Досягнення
             TactileButton {
+                visible: !page.settingsMode
                 Layout.fillWidth: true
+                Layout.preferredWidth: 1
+                animateColors: !page.suppressTabColorAnim
                 variant: page.activeTab === 0 ? "primary" : "ghost"
                 iconLeft: "user"
                 iconSize: 14
@@ -165,7 +199,10 @@ AppPage {
             }
 
             TactileButton {
+                visible: !page.settingsMode
                 Layout.fillWidth: true
+                Layout.preferredWidth: 1
+                animateColors: !page.suppressTabColorAnim
                 variant: page.activeTab === 1 ? "primary" : "ghost"
                 iconLeft: "chart-line"
                 iconSize: 14
@@ -180,7 +217,41 @@ AppPage {
             }
 
             TactileButton {
+                visible: !page.settingsMode
                 Layout.fillWidth: true
+                Layout.preferredWidth: 1
+                animateColors: !page.suppressTabColorAnim
+                variant: page.activeTab === 4 ? "primary" : "ghost"
+                iconLeft: "medal"
+                iconSize: 14
+                text: I18n.t("Досягнення", "Achievements")
+                fontSize: Typography.xs
+                implicitHeight: 34
+                onClicked: {
+                    page.stopShortcutCapture()
+                    page.activeTab = 4
+                    achievementsVM.syncAndRefreshStats()
+                }
+            }
+
+            // Settings tabs: Загальні та клавіші | Модель
+            TactileButton {
+                visible: page.settingsMode
+                Layout.fillWidth: true
+                Layout.preferredWidth: 1
+                variant: page.activeTab === 3 ? "primary" : "ghost"
+                iconLeft: "sliders-horizontal"
+                iconSize: 14
+                text: I18n.t("Загальні та клавіші", "General & Shortcuts")
+                fontSize: Typography.xs
+                implicitHeight: 34
+                onClicked: page.activeTab = 3
+            }
+
+            TactileButton {
+                visible: page.settingsMode
+                Layout.fillWidth: true
+                Layout.preferredWidth: 1
                 variant: page.activeTab === 2 ? "primary" : "ghost"
                 iconLeft: "bot"
                 iconSize: 14
@@ -192,17 +263,6 @@ AppPage {
                     page.activeTab = 2
                     backendVM.refreshLocalModelStatus()
                 }
-            }
-
-            TactileButton {
-                Layout.fillWidth: true
-                variant: page.activeTab === 3 ? "primary" : "ghost"
-                iconLeft: "sliders-horizontal"
-                iconSize: 14
-                text: I18n.t("Налаштування і гарячі клавіші", "Settings & Shortcuts")
-                fontSize: Typography.xs
-                implicitHeight: 34
-                onClicked: page.activeTab = 3
             }
         }
     }
@@ -341,7 +401,7 @@ AppPage {
                     Layout.fillWidth: true
                     leadingIcon: "user"
                     text: authVM.userNickname
-                    placeholderText: I18n.t("3–20 символів: латиниця, цифри, _ або -", "3–20 characters: English letters, digits, _ or -")
+                    placeholderText: I18n.t("3–20 символів: латиниця, цифри, _ або - (без пробілів)", "3–20 chars: English letters, digits, _ or - (no spaces)")
                 }
                 TactileButton {
                     variant: "primary"
@@ -353,7 +413,7 @@ AppPage {
                     onClicked: {
                         const nick = cloudNicknameField.text.trim()
                         if (nick !== "" && !validators.isValidNickname(nick)) {
-                            toast.show(I18n.t("Нікнейм: 3–20 символів (латиниця, цифри, _ або -).", "Nickname must be 3–20 chars: English letters, digits, _ or -."), "error")
+                            toast.show(I18n.t("Нікнейм: 3–20 символів — латиниця, цифри, _ або - (без пробілів).", "Nickname must be 3–20 chars: English letters, digits, _ or - (no spaces allowed)."), "error")
                             return
                         }
                         if (leaderboardOptInToggle.checked && nick === "") {
@@ -393,7 +453,7 @@ AppPage {
                     onToggled: {
                         const nick = cloudNicknameField.text.trim()
                         if (nick === "" || !validators.isValidNickname(nick)) {
-                            toast.show(I18n.t("Спочатку введіть коректний нікнейм (3–20 символів).", "Enter a valid nickname (3–20 chars) first."), "error")
+                            toast.show(I18n.t("Спочатку введіть коректний нікнейм (3–20 символів, без пробілів).", "Enter a valid nickname (3–20 chars, no spaces) first."), "error")
                             return
                         }
                         authVM.saveCloudProfile(nick, !authVM.leaderboardOptIn)
@@ -565,7 +625,7 @@ AppPage {
                 text: I18n.t("Оновити через модель", "Update via model")
                 fontSize: Typography.xs
                 implicitHeight: 32
-                onClicked: page.activeTab = 2
+                onClicked: rootWindow.openProfileTab(2)
             }
         }
 
@@ -732,14 +792,14 @@ AppPage {
                 text: I18n.t("Налаштувати", "Configure")
                 fontSize: Typography.xs
                 implicitHeight: 32
-                onClicked: page.activeTab = 2
+                onClicked: rootWindow.openProfileTab(2)
             }
         }
     }
 
-    // Achievements Vault directly in Profile
+    // TAB 4: Achievements Vault (moved into its own Profile sub-tab right of Progress)
     Section {
-        visible: page.activeTab === 0
+        visible: page.activeTab === 4
         heading: I18n.t("Сховище досягнень", "Achievements vault")
 
         RowLayout {
@@ -748,7 +808,11 @@ AppPage {
                 Layout.fillWidth: true
                 text: achievementsVM.unlockedCount > 0
                     ? I18n.t("Отримано нагород: %1 з %2", "Collected badges: %1 of %2")
-                        .arg(achievementsVM.unlockedCount).arg(achievementsVM.totalCount)
+                        .arg(achievementsVM.unlockedCount)
+                        .arg(achievementsVM.totalCount)
+                        + (achievementsVM.totalActiveUsers > 0
+                            ? I18n.t(" · %1 очк рейтингу", " · %1 ranking pts").arg(achievementsVM.totalAchievementPoints)
+                            : "")
                     : I18n.t("Тут з'являться ваші отримані нагороди.", "Your unlocked achievements will appear here.")
                 color: Theme.zinc400
                 font.pixelSize: Typography.xs
@@ -764,28 +828,164 @@ AppPage {
             }
         }
 
-        Flow {
+        // Compact completion progress bar
+        Rectangle {
+            Layout.fillWidth: true
+            implicitHeight: 6
+            radius: 3
+            color: Theme.zinc800
+
+            Rectangle {
+                width: parent.width * (achievementsVM.completionPercent / 100.0)
+                height: parent.height
+                radius: 3
+                color: Theme.amber400
+                Behavior on width { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
+            }
+        }
+
+        GridLayout {
             visible: achievementsVM.unlockedCount > 0
             Layout.fillWidth: true
-            spacing: 12
+            columns: page.bodyWidth >= 620 ? 2 : 1
+            columnSpacing: 12
+            rowSpacing: 12
 
             Repeater {
                 model: achievementsVM.unlockedAchievements
 
-                Item {
+                Rectangle {
                     id: vaultItem
                     required property var modelData
-                    width: 60
-                    height: 60
+                    readonly property color accent1: modelData.accentPrimary ? modelData.accentPrimary : Theme.amber400
 
-                    AchievementBadge3D {
-                        anchors.centerIn: parent
-                        size: vaultMouse.containsMouse ? 56 : 52
-                        shape: vaultItem.modelData.shape || "trophy"
-                        primaryColor: vaultItem.modelData.accentPrimary || "#fbbf24"
-                        secondaryColor: vaultItem.modelData.accentSecondary || "#38bdf8"
-                        unlocked: true
-                        Behavior on size { NumberAnimation { duration: 120 } }
+                    Layout.fillWidth: true
+                    implicitHeight: Math.max(92, vaultRow.implicitHeight + 28)
+                    radius: Theme.radiusMd
+                    color: vaultMouse.containsMouse
+                        ? Theme.alpha(Theme.zinc800, 0.85)
+                        : Qt.tint(Theme.backgroundCard, Theme.alpha(accent1, 0.08))
+                    border.width: 1
+                    border.color: vaultMouse.containsMouse
+                        ? Theme.alpha(accent1, 0.68)
+                        : Theme.alpha(accent1, 0.36)
+                    Behavior on color { ColorAnimation { duration: 140 } }
+                    Behavior on border.color { ColorAnimation { duration: 140 } }
+
+                    RowLayout {
+                        id: vaultRow
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.margins: 14
+                        spacing: 12
+
+                        AchievementBadge3D {
+                            id: vaultBadge
+                            Layout.alignment: Qt.AlignVCenter
+                            size: vaultMouse.containsMouse ? 56 : 52
+                            shape: vaultItem.modelData.shape || "trophy"
+                            primaryColor: vaultItem.modelData.accentPrimary || "#fbbf24"
+                            secondaryColor: vaultItem.modelData.accentSecondary || "#38bdf8"
+                            unlocked: true
+                            Behavior on size { NumberAnimation { duration: 120 } }
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            Layout.alignment: Qt.AlignVCenter
+                            spacing: 4
+
+                            AppText {
+                                Layout.fillWidth: true
+                                text: vaultItem.modelData.title || ""
+                                font.pixelSize: Typography.sm
+                                font.weight: Typography.semibold
+                                elide: Text.ElideRight
+                            }
+
+                            AppText {
+                                Layout.fillWidth: true
+                                text: vaultItem.modelData.description || ""
+                                color: Theme.zinc400
+                                font.pixelSize: Typography.xs
+                                wrapMode: Text.WordWrap
+                            }
+                        }
+
+                        ColumnLayout {
+                            Layout.alignment: Qt.AlignVCenter
+                            spacing: 4
+
+                            Rectangle {
+                                Layout.alignment: Qt.AlignHCenter
+                                implicitWidth: vaultDateRow.implicitWidth + 20
+                                implicitHeight: Math.max(26, vaultDateRow.implicitHeight + 10)
+                                radius: height / 2
+                                color: Theme.alpha(Theme.emerald500, 0.16)
+                                border.width: 1
+                                border.color: Theme.alpha(Theme.emerald400, 0.45)
+
+                                RowLayout {
+                                    id: vaultDateRow
+                                    anchors.centerIn: parent
+                                    spacing: 5
+                                    Icon {
+                                        Layout.alignment: Qt.AlignVCenter
+                                        name: "check"
+                                        size: 11
+                                        color: Theme.emerald300
+                                    }
+                                    MonoText {
+                                        Layout.alignment: Qt.AlignVCenter
+                                        verticalAlignment: Text.AlignVCenter
+                                        text: vaultItem.modelData.unlockedDateText !== ""
+                                            ? vaultItem.modelData.unlockedDateText
+                                            : I18n.t("Отримано", "Unlocked")
+                                        color: Theme.emerald300
+                                        font.pixelSize: Typography.tiny
+                                        font.weight: Typography.semibold
+                                    }
+                                }
+                            }
+
+                            Item {
+                                id: vaultRarityItem
+                                Layout.alignment: Qt.AlignHCenter
+                                implicitWidth: vaultRarityLabel.implicitWidth
+                                implicitHeight: vaultRarityLabel.implicitHeight
+
+                                HoverHandler { id: vaultRarityHover }
+
+                                MonoText {
+                                    id: vaultRarityLabel
+                                    text: vaultItem.modelData.hasRarityData === true
+                                        ? I18n.t("%1% користувачів мають", "%1% of users have")
+                                            .arg(Number(vaultItem.modelData.rarityPercent || 0).toFixed(1))
+                                        : I18n.t("—% користувачів мають", "—% of users have")
+                                    font.pixelSize: Typography.micro
+                                    color: {
+                                        if (vaultItem.modelData.hasRarityData !== true) return Theme.zinc500
+                                        const tier = vaultItem.modelData.rarityTier || "common"
+                                        if (tier === "epic") return Theme.amber300
+                                        if (tier === "rare") return "#c084fc"
+                                        if (tier === "uncommon") return Theme.blue300
+                                        return Theme.zinc400
+                                    }
+                                }
+
+                                AppToolTip {
+                                    visible: vaultRarityHover.hovered
+                                    text: vaultItem.modelData.hasRarityData === true
+                                        ? I18n.t("Це досягнення є у %1% активних користувачів. Дає +%2 очок у таблиці лідерів.",
+                                                 "%1% of active users have this badge. Worth +%2 leaderboard pts.")
+                                            .arg(Number(vaultItem.modelData.rarityPercent || 0).toFixed(1))
+                                            .arg(vaultItem.modelData.rarityPoints || 10)
+                                        : I18n.t("Відсоток користувачів з'явиться після синхронізації з оновленим сервером (очки впливають на рейтинг у «Таблиці лідерів»).",
+                                                 "User rarity % will appear once the updated server is synced (points count toward the Leaderboard).")
+                                }
+                            }
+                        }
                     }
 
                     MouseArea {
@@ -793,12 +993,7 @@ AppPage {
                         anchors.fill: parent
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: rootWindow.inspectAchievement(vaultItem.modelData)
-                    }
-
-                    AppToolTip {
-                        visible: vaultMouse.containsMouse
-                        text: vaultItem.modelData.title || ""
+                        onClicked: rootWindow.inspectAchievement(vaultItem.modelData, vaultBadge)
                     }
                 }
             }
@@ -950,7 +1145,7 @@ AppPage {
                 leftPadding: 10
                 rightPadding: 10
                 busy: backendVM.isDownloadingModel || backendVM.modelState === "loading"
-                onClicked: page.activeTab = 2
+                onClicked: rootWindow.openProfileTab(2)
             }
         }
 
@@ -1100,8 +1295,9 @@ AppPage {
     // =========================================================================
     RowLayout {
         visible: page.activeTab === 1
-        Layout.fillWidth: true
+        Layout.preferredWidth: Math.min(page.bodyWidth, 760)
         Layout.maximumWidth: 760
+        Layout.alignment: Qt.AlignHCenter
         spacing: 14
 
         KpiTile {
@@ -1312,6 +1508,7 @@ AppPage {
                     && (backendVM.downloadingModel === tag || (backendVM.downloadingModel === "" && isActive))
                 readonly property bool isDeletingThis: backendVM.isDeletingModel && backendVM.deletingModel === tag
                 property bool confirmDelete: false
+                property bool confirmReinstall: false
 
                 Layout.fillWidth: true
                 implicitHeight: modelCardCol.implicitHeight + 22
@@ -1401,10 +1598,28 @@ AppPage {
                             enabled: !backendVM.isDownloadingModel && !backendVM.isDeletingModel && !backendVM.isOffline
                             onClicked: {
                                 modelCard.confirmDelete = false
+                                modelCard.confirmReinstall = false
                                 if (modelCard.isInstalled)
                                     backendVM.selectLocalModel(modelCard.tag)
                                 else
                                     backendVM.downloadLocalModel(modelCard.tag)
+                            }
+                        }
+
+                        TactileButton {
+                            visible: modelCard.isInstalled && !modelCard.isDownloadingThis && !modelCard.isDeletingThis
+                            variant: "secondary"
+                            iconLeft: "refresh-cw"
+                            iconSize: 12
+                            text: I18n.t("Перевстановити", "Reinstall")
+                            fontSize: Typography.xs
+                            implicitHeight: 30
+                            leftPadding: 10
+                            rightPadding: 10
+                            enabled: !backendVM.isDownloadingModel && !backendVM.isDeletingModel && !backendVM.isOffline
+                            onClicked: {
+                                modelCard.confirmDelete = false
+                                modelCard.confirmReinstall = !modelCard.confirmReinstall
                             }
                         }
 
@@ -1419,7 +1634,10 @@ AppPage {
                             leftPadding: 10
                             rightPadding: 10
                             enabled: !backendVM.isDownloadingModel && !backendVM.isDeletingModel && !backendVM.isOffline
-                            onClicked: modelCard.confirmDelete = !modelCard.confirmDelete
+                            onClicked: {
+                                modelCard.confirmReinstall = false
+                                modelCard.confirmDelete = !modelCard.confirmDelete
+                            }
                         }
 
                         RowLayout {
@@ -1430,6 +1648,58 @@ AppPage {
                                 text: I18n.t("Видалення…", "Deleting…")
                                 color: Theme.rose300
                                 font.pixelSize: Typography.xs
+                            }
+                        }
+                    }
+
+                    // Inline confirmation bar for reinstalling an already downloaded model
+                    Rectangle {
+                        visible: modelCard.confirmReinstall && modelCard.isInstalled && !modelCard.isDeletingThis && !modelCard.isDownloadingThis
+                        Layout.fillWidth: true
+                        implicitHeight: confirmReinstallRow.implicitHeight + 14
+                        radius: Theme.radiusSm
+                        color: Theme.alpha(Theme.amber500, 0.10)
+                        border.width: 1
+                        border.color: Theme.alpha(Theme.amber400, 0.45)
+
+                        RowLayout {
+                            id: confirmReinstallRow
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.margins: 8
+                            spacing: 8
+
+                            AppText {
+                                Layout.fillWidth: true
+                                text: I18n.t(
+                                    "Модель %1 (%2) уже встановлена. Перезавантажити файли заново?",
+                                    "Model %1 (%2) is already installed. Redownload files?"
+                                ).arg(modelCard.tag).arg(modelCard.modelData.sizeText)
+                                color: Theme.amber200
+                                font.pixelSize: Typography.xs
+                                wrapMode: Text.WordWrap
+                            }
+
+                            TactileButton {
+                                variant: "ghost"
+                                text: I18n.t("Скасувати", "Cancel")
+                                fontSize: Typography.xs
+                                implicitHeight: 28
+                                onClicked: modelCard.confirmReinstall = false
+                            }
+
+                            TactileButton {
+                                variant: "primary"
+                                iconLeft: "refresh-cw"
+                                iconSize: 12
+                                text: I18n.t("Підтвердити", "Confirm")
+                                fontSize: Typography.xs
+                                implicitHeight: 28
+                                onClicked: {
+                                    modelCard.confirmReinstall = false
+                                    backendVM.downloadLocalModel(modelCard.tag)
+                                }
                             }
                         }
                     }
@@ -1497,7 +1767,7 @@ AppPage {
                             Spinner { size: 14; color: Theme.blue400 }
                             AppText {
                                 Layout.fillWidth: true
-                                text: I18n.t("Завантажую модель… зачекайте, %1%", "Downloading model… please wait, %1%")
+                                text: I18n.t("Завантажується модель… зачекайте, %1%", "Downloading model… please wait, %1%")
                                     .arg(backendVM.modelDownloadProgress)
                                 color: Theme.blue300
                                 font.pixelSize: Typography.xs
@@ -1525,8 +1795,24 @@ AppPage {
     }
 
     Section {
+        id: adaptiveSection
         visible: page.activeTab === 2
         heading: I18n.t("Адаптивний режим", "Adaptive Mode")
+
+        property real pulsePhase: 0.0
+        SequentialAnimation on pulsePhase {
+            running: page.adaptiveHighlightActive
+            loops: Animation.Infinite
+            NumberAnimation { from: 0.0; to: 1.0; duration: 480; easing.type: Easing.InOutSine }
+            NumberAnimation { from: 1.0; to: 0.0; duration: 480; easing.type: Easing.InOutSine }
+        }
+        strokeColor: page.adaptiveHighlightActive
+            ? Theme.alpha(Theme.blue400, 0.35 + 0.65 * adaptiveSection.pulsePhase)
+            : Theme.borderGlass
+        fillColor: page.adaptiveHighlightActive
+            ? Qt.tint(Theme.surfaceCard, Theme.alpha(Theme.blue500, 0.05 + 0.10 * adaptiveSection.pulsePhase))
+            : Theme.surfaceCard
+        Behavior on strokeColor { ColorAnimation { duration: 180 } }
 
         // Compact mode toggle row with ? help tip
         RowLayout {
@@ -1542,8 +1828,8 @@ AppPage {
                 }
                 HelpTip {
                     tipText: I18n.t(
-                        "Адаптивний режим підлаштовує програму під ваш AI-профіль:\n• Щоденний квіз: ~80% питань під вашу вакансію і стек\n• Підготовка: автоматично використовує файл профілю\n• Співбесіда: враховує ваш досвід і незнайомі технології при оцінці\n\nУ Звичайному режимі файл профілю лише зберігається для перегляду.",
-                        "Adaptive mode tailors the app to your AI profile:\n• Daily Quiz: ~80% questions match your track & stack\n• Preparation: auto-uses your saved profile file\n• Interview: considers your background & unfamiliar tools when scoring\n\nIn Standard mode, your profile file is stored for viewing only."
+                        "• Звичайний: програма працює однаково для всіх. Файл профілю (якщо він є) лише зберігається для перегляду.\n• Адаптивний: підлаштовує Щоденний квіз (~80% питань під вашу роль і стек), План навчання / Підготовку (автопідстановка профілю) та Співбесіду (враховує ваш досвід і незнайомі технології при оцінюванні).\n• Перемикання перезапускає програму.\n\nЧому «Адаптивний» може бути недоступний: спочатку опишіть себе в полі нижче й дайте локальній моделі сформувати валідний профіль — одразу після цього перемикач розблокується.",
+                        "• Standard: the app works identically for everyone. If a profile file exists, it is only stored for viewing.\n• Adaptive: tailors Daily Quiz (~80% questions match your role & stack), Study Plan / Preparation (auto-fills your saved profile), and Interview (factors your experience & unfamiliar tools into scoring).\n• Switching restarts the app.\n\nWhy Adaptive may be disabled: describe yourself below first and let the local model build a valid profile — the switch unlocks right after."
                     )
                 }
                 Badge {
@@ -1689,7 +1975,7 @@ AppPage {
                         text: I18n.t("Переглянути", "View")
                         fontSize: Typography.xs
                         implicitHeight: 28
-                        onClicked: page.activeTab = 0
+                        onClicked: rootWindow.openProfileTab(0)
                     }
                 }
             }
@@ -1746,13 +2032,13 @@ AppPage {
             }
 
             SelectBox {
-                Layout.preferredWidth: 190
+                Layout.preferredWidth: 210
                 model: [
                     { value: "auto", label: I18n.t("Авто (системний)", "Auto (system)") },
-                    { value: "85", label: "85% (1280p)" },
-                    { value: "100", label: "100% (1080p)" },
-                    { value: "125", label: "125% (1920p+)" },
-                    { value: "150", label: "150% (4K)" }
+                    { value: "85", label: "85% (1280×720)" },
+                    { value: "100", label: "100% (1920×1080)" },
+                    { value: "125", label: "125% (2560×1440)" },
+                    { value: "150", label: "150% (3840×2160)" }
                 ]
                 currentValue: settingsVM.uiScaleMode
                 onActivated: (val) => settingsVM.uiScaleMode = val
@@ -2051,13 +2337,19 @@ AppPage {
 
             Repeater {
                 model: [
-                    { keys: "Ctrl+1", action: qsTr("Home") },
-                    { keys: "Ctrl+N, Ctrl+2", action: qsTr("New interview") },
-                    { keys: "Ctrl+3", action: qsTr("Current interview") },
-                    { keys: "Ctrl+,", action: qsTr("Профіль") },
-                    { keys: "Ctrl+B", action: qsTr("Collapse or expand the sidebar") },
-                    { keys: "Enter", action: qsTr("Send an answer") },
-                    { keys: "Shift+Enter", action: qsTr("New line in an answer") }
+                    { keys: "Ctrl+1", action: I18n.t("Головна", "Home") },
+                    { keys: "Ctrl+2", action: I18n.t("Нова співбесіда", "New interview") },
+                    { keys: "Ctrl+3", action: I18n.t("Тренування", "Practice") },
+                    { keys: "Ctrl+4", action: I18n.t("План навчання", "Study plan") },
+                    { keys: "Ctrl+5", action: I18n.t("Щоденний квіз", "Daily quiz") },
+                    { keys: "Ctrl+6", action: I18n.t("Бібліотека", "Library") },
+                    { keys: "Ctrl+7", action: I18n.t("Таблиця лідерів", "Leaderboard") },
+                    { keys: "Ctrl+8", action: I18n.t("Налаштування", "Settings") },
+                    { keys: "Ctrl+9", action: I18n.t("Поточне інтерв'ю", "Current interview") },
+                    { keys: "Ctrl+,", action: I18n.t("Профіль", "Profile") },
+                    { keys: "Ctrl+B", action: I18n.t("Згорнути або розгорнути меню", "Collapse or expand the sidebar") },
+                    { keys: "Enter", action: I18n.t("Надіслати відповідь", "Send an answer") },
+                    { keys: "Shift+Enter", action: I18n.t("Новий рядок у відповіді", "New line in an answer") }
                 ]
                 RowLayout {
                     id: shortcutRow
@@ -2091,8 +2383,8 @@ AppPage {
 
     // ------------------------------------------------------------ Footer / Sign out
     ColumnLayout {
-        visible: page.activeTab === 0
-        Layout.fillWidth: true
+        visible: !page.settingsMode && page.activeTab === 0
+        Layout.preferredWidth: Math.min(page.bodyWidth, 760)
         Layout.maximumWidth: 760
         Layout.alignment: Qt.AlignHCenter
         spacing: 10

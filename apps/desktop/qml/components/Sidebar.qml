@@ -68,12 +68,13 @@ Rectangle {
         case "training": return trainingItem
         case "study_plan": return studyPlanItem
         case "daily": return dailyItem
-        case "achievements": return achievementsItem
         case "leaderboard": return leaderboardItem
+        case "settings": return settingsItem
         case "library": return libraryItem
         case "session": return sessionItem.visible ? sessionItem : null
         case "admin": return adminItem.visible ? adminItem : null
-        case "account": return accountItem
+        case "account":
+        case "achievements": return accountItem
         default: return null
         }
     }
@@ -156,7 +157,7 @@ Rectangle {
             expanded: sidebar.expanded
             text: I18n.t("Нова співбесіда", "New interview")
             iconName: "circle-plus"
-            shortcutHint: "Ctrl+N"
+            shortcutHint: "Ctrl+2"
             active: sidebar.current === "setup"
             onClicked: sidebar.navigate("setup")
         }
@@ -166,7 +167,7 @@ Rectangle {
             expanded: sidebar.expanded
             text: I18n.t("Тренування", "Practice")
             iconName: "refresh-cw"
-            shortcutHint: "Ctrl+4"
+            shortcutHint: "Ctrl+3"
             active: sidebar.current === "training"
             onClicked: sidebar.navigate("training")
         }
@@ -176,7 +177,7 @@ Rectangle {
             expanded: sidebar.expanded
             text: I18n.t("План навчання", "Study plan")
             iconName: "circle-check-big"
-            shortcutHint: "Ctrl+5"
+            shortcutHint: "Ctrl+4"
             badgeCount: studyPlanVM.studyPlansCount > 0
                 ? studyPlanVM.studyPlansCount
                 : (studyPlanVM.totalCount - studyPlanVM.completedCount)
@@ -189,20 +190,10 @@ Rectangle {
             expanded: sidebar.expanded
             text: I18n.t("Щоденний квіз", "Daily quiz")
             iconName: "trending-up"
-            shortcutHint: "Ctrl+6"
+            shortcutHint: "Ctrl+5"
             live: !dailyVM.hasAnsweredToday
             active: sidebar.current === "daily"
             onClicked: sidebar.navigate("daily")
-        }
-        SidebarItem {
-            id: achievementsItem
-            Layout.fillWidth: true
-            expanded: sidebar.expanded
-            text: I18n.t("Досягнення", "Achievements")
-            iconName: "medal"
-            shortcutHint: "Ctrl+7"
-            active: sidebar.current === "achievements"
-            onClicked: sidebar.navigate("achievements")
         }
         SidebarItem {
             id: libraryItem
@@ -210,7 +201,7 @@ Rectangle {
             expanded: sidebar.expanded
             text: I18n.t("Бібліотека", "Library")
             iconName: "library"
-            shortcutHint: "Ctrl+9"
+            shortcutHint: "Ctrl+6"
             active: sidebar.current === "library"
             onClicked: sidebar.navigate("library")
         }
@@ -220,9 +211,19 @@ Rectangle {
             expanded: sidebar.expanded
             text: I18n.t("Таблиця лідерів", "Leaderboard")
             iconName: "trophy"
-            shortcutHint: "Ctrl+8"
+            shortcutHint: "Ctrl+7"
             active: sidebar.current === "leaderboard"
             onClicked: sidebar.navigate("leaderboard")
+        }
+        SidebarItem {
+            id: settingsItem
+            Layout.fillWidth: true
+            expanded: sidebar.expanded
+            text: I18n.t("Налаштування", "Settings")
+            iconName: "sliders-horizontal"
+            shortcutHint: "Ctrl+8"
+            active: sidebar.current === "settings"
+            onClicked: sidebar.navigate("settings")
         }
         SidebarItem {
             id: sessionItem
@@ -231,7 +232,7 @@ Rectangle {
             expanded: sidebar.expanded
             text: I18n.t("Поточне інтерв'ю", "Current interview")
             iconName: "bot"
-            shortcutHint: "Ctrl+3"
+            shortcutHint: "Ctrl+9"
             live: true
             badgeCount: chatVM.candidateAnswersCount
             active: sidebar.current === "session"
@@ -266,6 +267,7 @@ Rectangle {
             SegmentedControl {
                 anchors.fill: parent
                 glassActive: true
+                quietInactiveHover: true
                 opacity: sidebar.expanded ? 1 : 0
                 enabled: sidebar.expanded
                 Behavior on opacity { NumberAnimation { duration: sidebar.expanded ? 180 : 100; easing.type: Easing.OutCubic } }
@@ -318,17 +320,29 @@ Rectangle {
             onClicked: sidebar.openModelSettings()
             HoverHandler { cursorShape: Qt.PointingHandCursor }
             AppToolTip {
-                side: sidebar.expanded ? "top" : "right"
+                side: "right"
                 delay: 200
                 visible: modelIndicator.hovered
                 text: {
                     if (backendVM.systemFullyReady)
-                        return I18n.t("Готово до роботи", "Ready to work")
+                        return I18n.t(
+                            "Готово до роботи\nІндикатор готовності локального AI-стека:\n• Бекенд (API)\n• Локальна LLM-модель (Ollama)\n• Розпізнавання мовлення (STT Parakeet)\n\nУсе піднято — можна запускати співбесіду.\nКлік відкриває налаштування Моделі.",
+                            "Ready to work\nLive local AI-stack status:\n• Backend API\n• Local LLM model (Ollama)\n• Speech-to-text (STT Parakeet)\n\nEverything is up and ready for an interview.\nClick to open Model settings."
+                        )
                     if (backendVM.readinessStage === "llm_missing")
-                        return I18n.t("Оберіть модель у налаштуваннях профілю", "Select a model in Profile settings")
+                        return I18n.t(
+                            "Локальна модель ще не обрана.\nВідстежує: API · LLM (Ollama) · Голос (STT Parakeet).\nКлік відкриває налаштування Моделі.",
+                            "Local model not selected yet.\nTracks: API · LLM (Ollama) · Voice (STT Parakeet).\nClick to open Model settings."
+                        )
                     if (backendVM.readinessStage === "error")
-                        return I18n.t("Помилка підготовки моделі", "Model preparation error")
-                    return I18n.t("Підготовка системи · %1%", "Preparing system · %1%").arg(backendVM.readinessPercent)
+                        return I18n.t(
+                            "Помилка підготовки локальної моделі.\nВідстежує: API · LLM (Ollama) · Голос (STT Parakeet).\nКлік відкриває налаштування Моделі.",
+                            "Local model preparation error.\nTracks: API · LLM (Ollama) · Voice (STT Parakeet).\nClick to open Model settings."
+                        )
+                    return I18n.t(
+                        "Підготовка системи · %1%\nВідстежує: API · LLM (Ollama) · Голос (STT Parakeet).\nКлік відкриває налаштування Моделі.",
+                        "Preparing system · %1%\nTracks: API · LLM (Ollama) · Voice (STT Parakeet).\nClick to open Model settings."
+                    ).arg(backendVM.readinessPercent)
                 }
             }
 
@@ -428,7 +442,7 @@ Rectangle {
             text: settingsVM.isGuest ? I18n.t("Гість", "Guest") : settingsVM.displayName
             iconName: "user"
             shortcutHint: "Ctrl+,"
-            active: sidebar.current === "account"
+            active: sidebar.current === "account" || sidebar.current === "achievements"
             onClicked: sidebar.navigate("account")
         }
 

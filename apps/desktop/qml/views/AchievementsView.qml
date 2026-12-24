@@ -9,12 +9,28 @@ AppPage {
     id: page
 
     active: StackLayout.isCurrentItem
+    onActiveChanged: {
+        if (active)
+            achievementsVM.syncAndRefreshStats()
+    }
     scrollable: true
     title: I18n.t("Досягнення", "Achievements")
     subtitle: I18n.t("Нагороди за співбесіди, практику, план навчання та щоденний квіз.", "Milestones unlocked through interviews, practice, study plan, and daily quizzes.")
     badgeText: I18n.t("%1 / %2 відкрито", "%1 / %2 unlocked")
         .arg(achievementsVM.unlockedCount)
         .arg(achievementsVM.totalCount)
+
+    actions: [
+        TactileButton {
+            variant: "secondary"
+            iconLeft: "chevron-left"
+            iconSize: 14
+            text: I18n.t("До моїх досягнень", "Back to my achievements")
+            fontSize: Typography.xs
+            implicitHeight: 34
+            onClicked: rootWindow.openProfileTab(4)
+        }
+    ]
 
     // Summary progress strip
     Rectangle {
@@ -53,7 +69,12 @@ AppPage {
                         font.weight: Typography.semibold
                     }
                     MonoText {
-                        text: achievementsVM.completionPercent + "%"
+                        text: achievementsVM.totalActiveUsers > 0
+                            ? I18n.t("%1 / %2 очк · %3%", "%1 / %2 pts · %3%")
+                                .arg(achievementsVM.totalAchievementPoints)
+                                .arg(achievementsVM.maxAchievementPoints)
+                                .arg(achievementsVM.completionPercent)
+                            : (achievementsVM.completionPercent + "%")
                         color: Theme.amber400
                         font.weight: Typography.semibold
                     }
@@ -137,6 +158,7 @@ AppPage {
                     spacing: 14
 
                     AchievementBadge3D {
+                        id: gridBadge
                         Layout.alignment: Qt.AlignVCenter
                         size: 54
                         scale: cardMouse.containsMouse ? 1.08 : 1.0
@@ -149,27 +171,15 @@ AppPage {
 
                     ColumnLayout {
                         Layout.fillWidth: true
+                        Layout.alignment: Qt.AlignVCenter
                         spacing: 6
 
-                        RowLayout {
+                        AppText {
                             Layout.fillWidth: true
-                            spacing: 8
-                            AppText {
-                                Layout.fillWidth: true
-                                text: badgeCard.modelData.title || ""
-                                font.pixelSize: Typography.base
-                                font.weight: Typography.semibold
-                                elide: Text.ElideRight
-                            }
-                            Badge {
-                                tone: badgeCard.isUnlocked ? "emerald" : "neutral"
-                                dot: badgeCard.isUnlocked
-                                text: badgeCard.isUnlocked
-                                    ? (badgeCard.modelData.unlockedDateText !== ""
-                                        ? badgeCard.modelData.unlockedDateText
-                                        : I18n.t("Отримано", "Unlocked"))
-                                    : (badgeCard.modelData.currentCount + " / " + badgeCard.modelData.targetCount)
-                            }
+                            text: badgeCard.modelData.title || ""
+                            font.pixelSize: Typography.base
+                            font.weight: Typography.semibold
+                            elide: Text.ElideRight
                         }
 
                         AppText {
@@ -199,6 +209,86 @@ AppPage {
                             }
                         }
                     }
+
+                    ColumnLayout {
+                        Layout.alignment: Qt.AlignVCenter
+                        spacing: 4
+
+                        Rectangle {
+                            visible: badgeCard.isUnlocked
+                            Layout.alignment: Qt.AlignHCenter
+                            implicitWidth: gridDateRow.implicitWidth + 20
+                            implicitHeight: Math.max(26, gridDateRow.implicitHeight + 10)
+                            radius: height / 2
+                            color: Theme.alpha(Theme.emerald500, 0.16)
+                            border.width: 1
+                            border.color: Theme.alpha(Theme.emerald400, 0.45)
+
+                            RowLayout {
+                                id: gridDateRow
+                                anchors.centerIn: parent
+                                spacing: 5
+                                Icon {
+                                    Layout.alignment: Qt.AlignVCenter
+                                    name: "check"
+                                    size: 11
+                                    color: Theme.emerald300
+                                }
+                                MonoText {
+                                    Layout.alignment: Qt.AlignVCenter
+                                    verticalAlignment: Text.AlignVCenter
+                                    text: badgeCard.modelData.unlockedDateText !== ""
+                                        ? badgeCard.modelData.unlockedDateText
+                                        : I18n.t("Отримано", "Unlocked")
+                                    color: Theme.emerald300
+                                    font.pixelSize: Typography.tiny
+                                    font.weight: Typography.semibold
+                                }
+                            }
+                        }
+                        Badge {
+                            visible: !badgeCard.isUnlocked
+                            Layout.alignment: Qt.AlignHCenter
+                            tone: "neutral"
+                            text: badgeCard.modelData.currentCount + " / " + badgeCard.modelData.targetCount
+                        }
+                        Item {
+                            id: gridRarityItem
+                            Layout.alignment: Qt.AlignHCenter
+                            implicitWidth: gridRarityLabel.implicitWidth
+                            implicitHeight: gridRarityLabel.implicitHeight
+
+                            HoverHandler { id: gridRarityHover }
+
+                            MonoText {
+                                id: gridRarityLabel
+                                text: badgeCard.modelData.hasRarityData === true
+                                    ? I18n.t("%1% користувачів мають", "%1% of users have")
+                                        .arg(Number(badgeCard.modelData.rarityPercent || 0).toFixed(1))
+                                    : I18n.t("—% користувачів мають", "—% of users have")
+                                font.pixelSize: Typography.micro
+                                color: {
+                                    if (badgeCard.modelData.hasRarityData !== true) return Theme.zinc500
+                                    const tier = badgeCard.modelData.rarityTier || "common"
+                                    if (tier === "epic") return Theme.amber300
+                                    if (tier === "rare") return "#c084fc"
+                                    if (tier === "uncommon") return Theme.blue300
+                                    return Theme.zinc400
+                                }
+                            }
+
+                            AppToolTip {
+                                visible: gridRarityHover.hovered
+                                text: badgeCard.modelData.hasRarityData === true
+                                    ? I18n.t("Це досягнення є у %1% активних користувачів. Дає +%2 очок у таблиці лідерів.",
+                                             "%1% of active users have this badge. Worth +%2 leaderboard pts.")
+                                        .arg(Number(badgeCard.modelData.rarityPercent || 0).toFixed(1))
+                                        .arg(badgeCard.modelData.rarityPoints || 10)
+                                    : I18n.t("Відсоток користувачів з'явиться після синхронізації з оновленим сервером (очки впливають на рейтинг у «Таблиці лідерів»).",
+                                             "User rarity % will appear once the updated server is synced (points count toward the Leaderboard).")
+                            }
+                        }
+                    }
                 }
 
                 MouseArea {
@@ -206,7 +296,7 @@ AppPage {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: rootWindow.inspectAchievement(badgeCard.modelData)
+                    onClicked: rootWindow.inspectAchievement(badgeCard.modelData, gridBadge)
                 }
             }
         }

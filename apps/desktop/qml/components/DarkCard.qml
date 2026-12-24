@@ -19,12 +19,7 @@ Pane {
     padding: 20
     hoverEnabled: true
 
-    transform: Translate {
-        y: card.interactive && card.hovered ? -2 : 0
-        Behavior on y {
-            NumberAnimation { duration: Theme.durationCard; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeSpring }
-        }
-    }
+    // Keep hitbox stationary on hover so bottom edges never flicker/jitter.
 
     background: Rectangle {
         id: surface

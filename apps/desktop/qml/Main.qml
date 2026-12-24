@@ -86,18 +86,31 @@ ApplicationWindow {
     // The account page is not part of NavigationViewModel; it is a local
     // overlay page that closes whenever the view model navigates.
     property bool accountOpen: false
+    property bool settingsOpen: false
     property bool debugOpen: false
     property bool localModelWarningOpen: false
     property bool localModelWarningDismissed: false
     property bool updateToastShown: false
     property bool profilePromptToastShown: false
     property var inspectedAchievement: null
+    property var inspectedAchievementTarget: null
+
+    readonly property bool canShowModelToasts: (authVM.isAuthenticated || authVM.isOfflineGuest) && !authVM.isLoginModalOpen
 
     function notify(message, tone, actionLabel, onAction, options) {
         toast.show(message, tone, actionLabel, onAction, options)
     }
 
+    function dismissModelToasts() {
+        toast.dismissByKey("local_model_missing")
+        toast.dismissByKey("adaptive_profile_prompt")
+        toast.dismissByKey("local_model_error")
+        toast.dismissByKey("local_model_ready")
+    }
+
     function showLocalModelMissingToast() {
+        if (!rootWindow.canShowModelToasts)
+            return
         toast.show(
             I18n.t("Локальна модель ще не завантажена — оберіть та завантажте модель", "Local model not downloaded yet — choose & download a model"),
             "warning",
@@ -105,6 +118,42 @@ ApplicationWindow {
             () => rootWindow.openProfileTab(2),
             { persistent: true, dedupeKey: "local_model_missing" }
         )
+    }
+
+    function showAdaptiveProfilePromptToast() {
+        if (!rootWindow.canShowModelToasts || backendVM.hasUserProfile || rootWindow.profilePromptToastShown)
+            return
+        rootWindow.profilePromptToastShown = true
+        toast.show(
+            I18n.t("Модель готова — налаштуйте адаптивний профіль", "Model ready — configure your adaptive profile"),
+            "info",
+            I18n.t("Налаштувати", "Configure"),
+            () => {
+                rootWindow.openProfileTab(2)
+                accountView.pulseAdaptiveSection()
+            },
+            { persistent: true, dedupeKey: "adaptive_profile_prompt" }
+        )
+    }
+
+    function syncModelToastsForCurrentState() {
+        if (!rootWindow.canShowModelToasts || !backendVM.localModelRequired)
+            return
+        if (backendVM.modelState === "missing") {
+            rootWindow.showLocalModelMissingToast()
+        } else if (backendVM.modelState === "ready") {
+            rootWindow.showAdaptiveProfilePromptToast()
+        } else if (backendVM.modelState === "error") {
+            toast.show(
+                backendVM.localModelError !== ""
+                    ? I18n.t("Помилка моделі: %1", "Model error: %1").arg(backendVM.localModelError)
+                    : I18n.t("Не вдалося запустити модель", "Failed to load model"),
+                "error",
+                I18n.t("Налаштувати", "Settings"),
+                () => rootWindow.openProfileTab(2),
+                { persistent: true, dedupeKey: "local_model_error" }
+            )
+        }
     }
 
     // Re-remind every 5 minutes if the user dismissed the toast and still has no model.
@@ -115,21 +164,41 @@ ApplicationWindow {
         running: backendVM.modelState === "missing"
             && backendVM.localModelRequired
             && !backendVM.isDownloadingModel
-            && !authVM.requiresAuth
+            && rootWindow.canShowModelToasts
         onTriggered: rootWindow.showLocalModelMissingToast()
     }
 
-    function inspectAchievement(ach) {
+    function inspectAchievement(ach, sourceItem) {
+        if (sourceItem && typeof sourceItem.mapToItem === "function") {
+            const p = sourceItem.mapToItem(achievementInspectModal, sourceItem.width / 2, sourceItem.height / 2)
+            rootWindow.inspectedAchievementTarget = {
+                cx: p.x,
+                cy: p.y,
+                size: Math.min(sourceItem.width, sourceItem.height)
+            }
+        } else {
+            rootWindow.inspectedAchievementTarget = null
+        }
         rootWindow.inspectedAchievement = ach
     }
 
     function openProfileTab(tabIndex) {
-        accountView.activeTab = tabIndex
-        accountOpen = true
+        if (tabIndex === 2 || tabIndex === 3) {
+            accountView.settingsMode = true
+            accountView.activeTab = tabIndex
+            accountOpen = false
+            settingsOpen = true
+        } else {
+            accountView.settingsMode = false
+            accountView.activeTab = tabIndex
+            settingsOpen = false
+            accountOpen = true
+        }
     }
     readonly property bool hideSidebarForChat: pageIndex === 3
         && chatRoomView.chatOpen
         && !accountOpen
+        && !settingsOpen
     readonly property bool avatarSurfaceActive: pageIndex === 3
         && !localModelWarningOpen
         && !backendVM.isUpdating
@@ -159,10 +228,11 @@ ApplicationWindow {
 
     // Stack index per NavigationViewModel::ViewIndex. Landing (0) has no
     // screen in the app and shows Home.
-    readonly property int pageIndex: accountOpen ? (pages.count - 1)
+    readonly property int pageIndex: (accountOpen || settingsOpen) ? (pages.count - 1)
         : (navVM.currentViewIndex === 0 ? 1 : navVM.currentViewIndex)
 
     readonly property string sidebarSection: {
+        if (settingsOpen) return "settings"
         if (accountOpen) return "account"
         switch (pageIndex) {
         case 1: return "home"
@@ -182,7 +252,24 @@ ApplicationWindow {
     }
 
     function go(target) {
-        accountOpen = target === "account"
+        if (target === "account") {
+            accountView.settingsMode = false
+            if (accountView.activeTab !== 0 && accountView.activeTab !== 1)
+                accountView.resetToTabInstant(0)
+            settingsOpen = false
+            accountOpen = true
+            return
+        }
+        if (target === "settings") {
+            accountView.settingsMode = true
+            if (accountView.activeTab !== 2 && accountView.activeTab !== 3)
+                accountView.activeTab = 3
+            accountOpen = false
+            settingsOpen = true
+            return
+        }
+        accountOpen = false
+        settingsOpen = false
         switch (target) {
         case "home": navVM.navigateToDashboard(); break
         case "setup": navVM.navigateToSetup(); break
@@ -215,6 +302,7 @@ ApplicationWindow {
         target: navVM
         function onCurrentViewIndexChanged() {
             rootWindow.accountOpen = false
+            rootWindow.settingsOpen = false
             if (rootWindow.sidebarSection !== "")
                 achievementsVM.recordTabVisited(rootWindow.sidebarSection)
         }
@@ -233,9 +321,14 @@ ApplicationWindow {
                 navVM.navigateToDashboard()
             if (authVM.isAuthenticated || authVM.isOfflineGuest) {
                 rootWindow.accountOpen = false
+                rootWindow.settingsOpen = false
                 navVM.navigateToDashboard()
+                rootWindow.syncModelToastsForCurrentState()
             } else {
                 rootWindow.accountOpen = false
+                rootWindow.settingsOpen = false
+                rootWindow.profilePromptToastShown = false
+                rootWindow.dismissModelToasts()
             }
             backendVM.refreshLocalModelStatus()
             if (rootWindow.sidebarSection !== "")
@@ -297,18 +390,105 @@ ApplicationWindow {
         devSettingsLoaded = true
     }
 
-    // Sample content shown without a backend follows the interface language.
-    Binding { target: reportVM; property: "uiLanguage"; value: I18n.language }
-    Binding { target: adminVM; property: "uiLanguage"; value: I18n.language }
-    Binding { target: preparationVM; property: "uiLanguage"; value: I18n.language }
-    Binding { target: trainingVM; property: "uiLanguage"; value: I18n.language }
-    Binding { target: studyPlanVM; property: "uiLanguage"; value: I18n.language }
-    Binding { target: dailyVM; property: "uiLanguage"; value: I18n.language }
+    // Smooth language switch state (avoids freezing the UI with 10 simultaneous VM rebuilds)
+    property real langContentOpacity: 1.0
+    property string pendingUiLanguage: ""
+    property var langVmQueue: []
+
+    function applyVmLanguage(vmName, lang) {
+        switch (vmName) {
+        case "report": reportVM.uiLanguage = lang; break
+        case "admin": adminVM.uiLanguage = lang; break
+        case "preparation": preparationVM.uiLanguage = lang; break
+        case "training": trainingVM.uiLanguage = lang; break
+        case "study_plan": studyPlanVM.uiLanguage = lang; break
+        case "daily": dailyVM.uiLanguage = lang; break
+        case "achievements": achievementsVM.uiLanguage = lang; break
+        case "analytics": analyticsVM.uiLanguage = lang; break
+        case "library": libraryVM.uiLanguage = lang; break
+        case "leaderboard": leaderboardVM.uiLanguage = lang; break
+        }
+    }
+
+    function applyAllVmLanguagesNow(lang) {
+        const all = ["report", "admin", "preparation", "training", "study_plan",
+                     "daily", "achievements", "analytics", "library", "leaderboard"]
+        for (let i = 0; i < all.length; ++i)
+            applyVmLanguage(all[i], lang)
+    }
+
+    function scheduleLanguageTransition(lang) {
+        const normalized = (lang === "en") ? "en" : "uk"
+        if (I18n.language === normalized && pendingUiLanguage === "")
+            return
+        pendingUiLanguage = normalized
+        langVmSyncTimer.stop()
+        langFadeAnim.restart()
+    }
+
+    Timer {
+        id: langVmSyncTimer
+        interval: 22
+        repeat: true
+        onTriggered: {
+            if (rootWindow.langVmQueue.length === 0) {
+                stop()
+                return
+            }
+            const next = rootWindow.langVmQueue.shift()
+            rootWindow.applyVmLanguage(next, I18n.language)
+        }
+    }
+
+    SequentialAnimation {
+        id: langFadeAnim
+        // Gentle dip (skipped on WebView2 interview screen so native video surface never flashes)
+        NumberAnimation {
+            target: rootWindow
+            property: "langContentOpacity"
+            to: (rootWindow.pageIndex === 3 && !rootWindow.accountOpen && !rootWindow.settingsOpen) ? 1.0 : 0.22
+            duration: 95
+            easing.type: Easing.InQuad
+        }
+        ScriptAction {
+            script: {
+                const target = rootWindow.pendingUiLanguage
+                if (target !== "") {
+                    I18n.setLanguage(target)
+                    // Update the currently visible tab's ViewModel first so it looks instant when fading back in.
+                    const all = ["report", "admin", "preparation", "training", "study_plan",
+                                 "daily", "achievements", "analytics", "library", "leaderboard"]
+                    const priority = rootWindow.accountOpen
+                        ? (accountView.activeTab === 1 ? "analytics" : "achievements")
+                        : (rootWindow.sidebarSection === "home" ? "analytics" : rootWindow.sidebarSection)
+                    const rest = []
+                    let priorityMatched = false
+                    for (let i = 0; i < all.length; ++i) {
+                        if (all[i] === priority) {
+                            priorityMatched = true
+                            rootWindow.applyVmLanguage(all[i], target)
+                        } else {
+                            rest.push(all[i])
+                        }
+                    }
+                    if (!priorityMatched && rest.length > 0)
+                        rootWindow.applyVmLanguage(rest.shift(), target)
+                    rootWindow.langVmQueue = rest
+                    langVmSyncTimer.restart()
+                    rootWindow.pendingUiLanguage = ""
+                }
+            }
+        }
+        NumberAnimation {
+            target: rootWindow
+            property: "langContentOpacity"
+            to: 1.0
+            duration: 190
+            easing.type: Easing.OutCubic
+        }
+    }
+
     Binding { target: dailyVM; property: "modelLanguage"; value: settingsVM.modelLanguage }
-    Binding { target: achievementsVM; property: "uiLanguage"; value: I18n.language }
-    Binding { target: analyticsVM; property: "uiLanguage"; value: I18n.language }
-    Binding { target: libraryVM; property: "uiLanguage"; value: I18n.language }
-    Binding { target: leaderboardVM; property: "uiLanguage"; value: I18n.language }
 
     function syncAvatarVoiceForModelLanguage(lang) {
         const isEn = (lang || "").toLowerCase().startsWith("en")
@@ -324,7 +504,7 @@ ApplicationWindow {
     Connections {
         target: settingsVM
         function onLanguageSettingsChanged() {
-            I18n.setLanguage(settingsVM.uiLanguage)
+            rootWindow.scheduleLanguageTransition(settingsVM.uiLanguage)
             setupVM.language = settingsVM.modelLanguage
             rootWindow.syncAvatarVoiceForModelLanguage(settingsVM.modelLanguage)
         }
@@ -333,16 +513,23 @@ ApplicationWindow {
     Connections {
         target: achievementsVM
         function onAchievementUnlockedToast(message) {
-            if (message !== "")
+            if (message !== "" && rootWindow.pageIndex === 3)
                 toast.show(message, "success")
         }
         function onAchievementUnlockedBanner(achievement) {
-            achievementBanner.show(achievement)
+            // Avoid interrupting an active interview mid-sentence: show compact banner
+            // whose click launches the full celebration modal. Everywhere else, celebrate immediately!
+            if (rootWindow.pageIndex === 3 || authVM.isLoginModalOpen) {
+                achievementBanner.show(achievement)
+            } else {
+                achievementInspectModal.openWithCelebration(achievement)
+            }
         }
     }
 
     Component.onCompleted: {
         I18n.setLanguage(settingsVM.uiLanguage)
+        applyAllVmLanguagesNow(settingsVM.uiLanguage)
         setupVM.language = settingsVM.modelLanguage
         restoreDevAvatarSettings()
         rootWindow.syncAvatarVoiceForModelLanguage(settingsVM.modelLanguage)
@@ -451,19 +638,19 @@ ApplicationWindow {
             }
         }
         function onModelStateTransitioned(state, detail) {
+            if (!rootWindow.canShowModelToasts)
+                return
             if (state === "ready") {
                 toast.dismissByKey("local_model_missing")
-                toast.show(I18n.t("Модель %1 завантажено і готово до роботи", "Model %1 loaded and ready").arg(detail), "success")
-                if (!backendVM.hasUserProfile && !rootWindow.profilePromptToastShown) {
-                    rootWindow.profilePromptToastShown = true
-                    toast.show(
-                        I18n.t("Модель готова — налаштуйте адаптивний профіль", "Model ready — configure your adaptive profile"),
-                        "info",
-                        I18n.t("Налаштувати", "Configure"),
-                        () => rootWindow.openProfileTab(2),
-                        { persistent: true, dedupeKey: "adaptive_profile_prompt" }
-                    )
-                }
+                toast.dismissByKey("local_model_error")
+                toast.show(
+                    I18n.t("Модель %1 завантажено і готово до роботи", "Model %1 loaded and ready").arg(detail),
+                    "success",
+                    "",
+                    null,
+                    { dedupeKey: "local_model_ready" }
+                )
+                rootWindow.showAdaptiveProfilePromptToast()
             } else if (state === "missing") {
                 rootWindow.showLocalModelMissingToast()
             } else if (state === "error") {
@@ -518,7 +705,7 @@ ApplicationWindow {
         onActivated: rootWindow.go("home")
     }
     Shortcut {
-        sequences: ["Ctrl+N", "Ctrl+2"]
+        sequence: "Ctrl+2"
         enabled: !authVM.isLoginModalOpen
         onActivated: rootWindow.go("setup")
     }
@@ -528,32 +715,37 @@ ApplicationWindow {
         onActivated: rootWindow.go("preparation")
     }
     Shortcut {
-        sequence: "Ctrl+4"
+        sequence: "Ctrl+3"
         enabled: !authVM.isLoginModalOpen
         onActivated: rootWindow.go("training")
     }
     Shortcut {
-        sequence: "Ctrl+5"
+        sequence: "Ctrl+4"
         enabled: !authVM.isLoginModalOpen
         onActivated: rootWindow.go("study_plan")
     }
     Shortcut {
-        sequence: "Ctrl+6"
+        sequence: "Ctrl+5"
         enabled: !authVM.isLoginModalOpen
         onActivated: rootWindow.go("daily")
     }
     Shortcut {
-        sequence: "Ctrl+7"
-        enabled: !authVM.isLoginModalOpen
-        onActivated: rootWindow.go("achievements")
-    }
-    Shortcut {
-        sequence: "Ctrl+9"
+        sequence: "Ctrl+6"
         enabled: !authVM.isLoginModalOpen
         onActivated: rootWindow.go("library")
     }
     Shortcut {
-        sequence: "Ctrl+3"
+        sequence: "Ctrl+7"
+        enabled: !authVM.isLoginModalOpen
+        onActivated: rootWindow.go("leaderboard")
+    }
+    Shortcut {
+        sequence: "Ctrl+8"
+        enabled: !authVM.isLoginModalOpen
+        onActivated: rootWindow.go("settings")
+    }
+    Shortcut {
+        sequence: "Ctrl+9"
         enabled: !authVM.isLoginModalOpen && chatVM.hasActiveSession
         onActivated: rootWindow.go("session")
     }
@@ -578,11 +770,6 @@ ApplicationWindow {
     Shortcut {
         sequence: "Ctrl+D"
         onActivated: rootWindow.debugOpen = !rootWindow.debugOpen
-    }
-    Shortcut {
-        sequence: "Ctrl+8"
-        enabled: !authVM.isLoginModalOpen
-        onActivated: rootWindow.go("leaderboard")
     }
 
     Item {
@@ -613,6 +800,7 @@ ApplicationWindow {
                 anchors.left: parent.left
                 anchors.top: parent.top
                 anchors.bottom: parent.bottom
+                opacity: rootWindow.langContentOpacity
                 current: rootWindow.sidebarSection
                 onNavigate: (target) => rootWindow.go(target)
                 onOpenModelSettings: rootWindow.openProfileTab(2)
@@ -688,6 +876,7 @@ ApplicationWindow {
                     id: pages
                     anchors.fill: parent
                     anchors.margins: 1
+                    opacity: rootWindow.langContentOpacity
                     currentIndex: rootWindow.pageIndex
 
                     Item {}              // 0: Landing, not used in the app
@@ -713,8 +902,16 @@ ApplicationWindow {
         }
 
         LoginView {
+            id: loginView
+            readonly property bool shouldShow: authVM.requiresAuth || (authVM.authEnabled && authVM.isLoginModalOpen)
+            blobMotionAllowed: !splashOverlay.visible
             anchors.fill: parent
-            visible: authVM.requiresAuth || (authVM.authEnabled && authVM.isLoginModalOpen)
+            opacity: shouldShow ? 1.0 : 0.0
+            scale: shouldShow ? 1.0 : 1.03
+            enabled: shouldShow
+            visible: opacity > 0.01
+            Behavior on opacity { NumberAnimation { duration: 340; easing.type: Easing.OutCubic } }
+            Behavior on scale { NumberAnimation { duration: 360; easing.type: Easing.OutCubic } }
             onNotify: (message, tone) => toast.show(message, tone)
         }
     }
@@ -843,15 +1040,21 @@ ApplicationWindow {
 
     AchievementUnlockBanner {
         id: achievementBanner
-        onInspectRequested: (ach) => rootWindow.inspectedAchievement = ach
+        onInspectRequested: (ach) => achievementInspectModal.openWithCelebration(ach)
     }
 
     AchievementInspectModal {
+        id: achievementInspectModal
         achievement: rootWindow.inspectedAchievement
-        onCloseRequested: rootWindow.inspectedAchievement = null
+        returnTarget: rootWindow.inspectedAchievementTarget
+        onCloseRequested: {
+            rootWindow.inspectedAchievement = null
+            rootWindow.inspectedAchievementTarget = null
+        }
     }
 
     SplashOverlay {
+        id: splashOverlay
         anchors.fill: parent
     }
 

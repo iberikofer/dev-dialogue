@@ -18,7 +18,6 @@ AbstractButton {
     implicitHeight: 44
     hoverEnabled: true
     focusPolicy: Qt.StrongFocus
-    clip: true
 
     HoverHandler { cursorShape: Qt.PointingHandCursor }
     Keys.onReturnPressed: clicked()
@@ -37,9 +36,9 @@ AbstractButton {
             visible: item.active
             color: Theme.blue500
             radius: pill.radius
-            blur: 18
+            blur: 12
             offsetY: 0
-            strength: 0.35
+            strength: 0.24
         }
 
         Rectangle {
