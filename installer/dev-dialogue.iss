@@ -33,12 +33,26 @@ RestartApplications=yes
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 SetupLogging=yes
+ShowLanguageDialog=no
+LanguageDetectionMethod=uilanguage
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
+Name: "ukrainian"; MessagesFile: "languages\Ukrainian.isl"
+Name: "ukrainian_ru"; MessagesFile: "languages\UkrainianForRu.isl"
+
+[CustomMessages]
+english.SetAppLanguageTask=Set app interface language to English by default
+ukrainian.SetAppLanguageTask=Встановити українську мову інтерфейсу застосунку за замовчуванням
+ukrainian_ru.SetAppLanguageTask=Встановити українську мову інтерфейсу застосунку за замовчуванням
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+Name: "setapplang"; Description: "{cm:SetAppLanguageTask}"; GroupDescription: "{cm:AdditionalIcons}"
+
+[Registry]
+Root: HKCU; Subkey: "Software\DevDialogue\DevDialogue\app"; ValueType: string; ValueName: "uiLanguage"; ValueData: "uk"; Tasks: setapplang; Languages: ukrainian ukrainian_ru
+Root: HKCU; Subkey: "Software\DevDialogue\DevDialogue\app"; ValueType: string; ValueName: "uiLanguage"; ValueData: "en"; Tasks: setapplang; Languages: english
 
 [Files]
 Source: "..\dist\stage\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs

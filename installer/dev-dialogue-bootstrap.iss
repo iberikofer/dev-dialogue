@@ -44,6 +44,13 @@ SolidCompression=yes
 WizardStyle=modern
 PrivilegesRequired=lowest
 SetupLogging=yes
+ShowLanguageDialog=no
+LanguageDetectionMethod=uilanguage
+
+[Languages]
+Name: "english"; MessagesFile: "compiler:Default.isl"
+Name: "ukrainian"; MessagesFile: "languages\Ukrainian.isl"
+Name: "ukrainian_ru"; MessagesFile: "languages\UkrainianForRu.isl"
 
 [Files]
 ; The application itself is fetched during the install step; Hash pins the

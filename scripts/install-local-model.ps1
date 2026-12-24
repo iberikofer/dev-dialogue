@@ -56,6 +56,16 @@ function Install-OrUpdateOllama {
     if ($proc.ExitCode -ne 0) {
         throw "Ollama installer exited with code $($proc.ExitCode)."
     }
+    # OllamaSetup.exe auto-launches the "ollama app.exe" GUI (Welcome screen)
+    # even with /VERYSILENT. Close it so DevDialogue can run headless "ollama serve".
+    for ($i = 0; $i -lt 5; $i++) {
+        $guiProcs = Get-Process -Name 'ollama app' -ErrorAction SilentlyContinue
+        if ($guiProcs) {
+            Stop-Process -Name 'ollama app' -Force -ErrorAction SilentlyContinue
+            break
+        }
+        Start-Sleep -Milliseconds 300
+    }
     Remove-Item $installerPath -Force -ErrorAction SilentlyContinue
     $exe = Find-OllamaExe
     if (-not $exe) {

@@ -57,7 +57,8 @@ if (-not (Test-Path $cacheFile)) {
         '-B', $buildDir,
         '-S', (Join-Path $root 'apps\desktop'),
         "-DCMAKE_BUILD_TYPE=$Configuration",
-        "-DDEVDIALOGUE_APP_VERSION=$AppVersion"
+        "-DDEVDIALOGUE_APP_VERSION=$AppVersion",
+        '-DDEVDIALOGUE_PACKAGED_RELEASE=ON'
     )
     $candidates = @('C:\msys64\ucrt64')
     $gppCmd = Get-Command 'g++' -ErrorAction SilentlyContinue
@@ -81,7 +82,7 @@ if (-not (Test-Path $cacheFile)) {
     $cachedVersionLine = Select-String -Path $cacheFile -Pattern '^DEVDIALOGUE_APP_VERSION:[^=]+=(.*)$' | Select-Object -First 1
     $cachedVersion = if ($cachedVersionLine) { $cachedVersionLine.Matches[0].Groups[1].Value.Trim() } else { '' }
     if ($cachedVersion -ne $AppVersion) {
-        & cmake "-DDEVDIALOGUE_APP_VERSION=$AppVersion" $buildDir
+        & cmake "-DDEVDIALOGUE_APP_VERSION=$AppVersion" "-DDEVDIALOGUE_PACKAGED_RELEASE=ON" $buildDir
         if ($LASTEXITCODE -ne 0) { throw 'CMake version update failed.' }
     }
 }
