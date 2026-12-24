@@ -105,15 +105,17 @@ public class LeaderboardController : ControllerBase
         pageSize = Math.Clamp(pageSize, 1, 100);
 
         var minCompleted = Math.Max(1, _configuration.GetValue<int?>("Leaderboard:MinCompletedInterviews") ?? 1);
+        var minPassingScore = Math.Clamp(_configuration.GetValue<int?>("Leaderboard:MinPassingScore") ?? 50, 0, 100);
         var cacheSeconds = Math.Clamp(_configuration.GetValue<int?>("Leaderboard:CacheSeconds") ?? 45, 30, 60);
 
-        var cacheKey = $"lb:v{_cacheState.Version}:{normalizedDirection}:{normalizedLevel}:{normalizedPeriod}:{minCompleted}";
+        var cacheKey = $"lb:v{_cacheState.Version}:{normalizedDirection}:{normalizedLevel}:{normalizedPeriod}:{minCompleted}:{minPassingScore}";
         if (!_cache.TryGetValue(cacheKey, out List<CachedLeaderboardEntry>? rankedList) || rankedList == null)
         {
             var query = _context.Interviews
                 .AsNoTracking()
                 .Where(i => i.Status == "completed"
                             && i.Score != null
+                            && i.Score >= minPassingScore
                             && i.User != null
                             && i.User.LeaderboardOptIn
                             && i.User.Nickname != null

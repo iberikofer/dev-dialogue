@@ -26,7 +26,8 @@ public:
         HasScoreRole,
         ScoreRole,
         SyncStatusRole,
-        SyncErrorRole
+        SyncErrorRole,
+        IsArchivedRole
     };
 
     explicit InterviewListModel(QObject* parent = nullptr);

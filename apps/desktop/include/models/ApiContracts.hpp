@@ -134,6 +134,8 @@ struct InterviewSummary {
     std::string createdAt;
     std::string updatedAt;
     bool adaptiveMode{false};
+    bool isArchived{false};
+    std::string archivedAt;
 };
 
 struct InterviewDetail : public InterviewSummary {
@@ -238,6 +240,7 @@ struct UserDashboardStats {
     int dailyInterviewsCount{0};
     int dailyLimit{10};
     int remainingToday{10};
+    int archivedCount{0};
 };
 
 template<typename T>
@@ -717,6 +720,8 @@ inline void from_json(const nlohmann::json& j, InterviewSummary& s) {
     if (j.contains("createdAt")) j.at("createdAt").get_to(s.createdAt);
     if (j.contains("updatedAt")) j.at("updatedAt").get_to(s.updatedAt);
     if (j.contains("adaptiveMode") && j.at("adaptiveMode").is_boolean()) j.at("adaptiveMode").get_to(s.adaptiveMode);
+    if (j.contains("isArchived") && j.at("isArchived").is_boolean()) j.at("isArchived").get_to(s.isArchived);
+    if (j.contains("archivedAt") && j.at("archivedAt").is_string()) j.at("archivedAt").get_to(s.archivedAt);
 }
 
 // Reads an optional integer; a missing or null value leaves it empty.
@@ -946,6 +951,7 @@ inline void from_json(const nlohmann::json& j, UserDashboardStats& s) {
     if (j.contains("dailyInterviewsCount")) j.at("dailyInterviewsCount").get_to(s.dailyInterviewsCount);
     if (j.contains("dailyLimit")) j.at("dailyLimit").get_to(s.dailyLimit);
     if (j.contains("remainingToday")) j.at("remainingToday").get_to(s.remainingToday);
+    if (j.contains("archivedCount") && j.at("archivedCount").is_number_integer()) j.at("archivedCount").get_to(s.archivedCount);
 }
 
 template<typename T>

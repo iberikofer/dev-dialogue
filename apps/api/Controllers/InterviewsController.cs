@@ -184,19 +184,35 @@ public class InterviewsController : ControllerBase
     }
 
     [HttpGet]
-    public async Task<ActionResult<PagedResult<InterviewSummaryDto>>> GetInterviews([FromQuery] int page = 1, [FromQuery] int pageSize = 20)
+    public async Task<ActionResult<PagedResult<InterviewSummaryDto>>> GetInterviews(
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 20,
+        [FromQuery] bool includeArchived = false,
+        [FromQuery] bool archivedOnly = false)
     {
         var userId = User.GetUserId();
 
-        var query = _context.Interviews
+        var queryBase = _context.Interviews
             .AsNoTracking()
-            .Where(i => i.UserId == userId)
+            .Where(i => i.UserId == userId);
+
+        if (archivedOnly)
+        {
+            queryBase = queryBase.Where(i => i.IsArchived);
+        }
+        else if (!includeArchived)
+        {
+            queryBase = queryBase.Where(i => !i.IsArchived);
+        }
+
+        var query = queryBase
             .OrderByDescending(i => i.CreatedAt)
             .ThenByDescending(i => i.Id)
             .Select(i => new InterviewSummaryDto(
                 i.Id, i.UserId, i.Direction, i.Level, i.Language, 
                 i.Stage, i.Status, i.Score, i.QuestionCount, 
-                i.CreatedAt, i.UpdatedAt, i.AdaptiveMode ?? false
+                i.CreatedAt, i.UpdatedAt, i.AdaptiveMode ?? false,
+                i.IsArchived, i.ArchivedAt
             ));
 
         var pagedResult = await query.ToPagedAsync(page, pageSize);
@@ -264,8 +280,75 @@ public class InterviewsController : ControllerBase
             totalQuestions,
             answeredQuestions,
             awaitingNextAction,
-            suggestedActions
+            suggestedActions,
+            interview.IsArchived,
+            interview.ArchivedAt
         ));
+    }
+
+    [HttpPost("{id:guid}/archive")]
+    public async Task<ActionResult<InterviewSummaryDto>> ArchiveInterview(Guid id)
+    {
+        var userId = User.GetUserId();
+        var interview = await _context.Interviews
+            .FirstOrDefaultAsync(i => i.Id == id && i.UserId == userId);
+        if (interview == null) return NotFound();
+
+        if (!interview.IsArchived)
+        {
+            interview.IsArchived = true;
+            interview.ArchivedAt = DateTime.UtcNow;
+            interview.UpdatedAt = DateTime.UtcNow;
+            await _context.SaveChangesAsync();
+        }
+
+        return Ok(new InterviewSummaryDto(
+            interview.Id, interview.UserId, interview.Direction, interview.Level, interview.Language,
+            interview.Stage, interview.Status, interview.Score, interview.QuestionCount,
+            interview.CreatedAt, interview.UpdatedAt, interview.AdaptiveMode ?? false,
+            interview.IsArchived, interview.ArchivedAt
+        ));
+    }
+
+    [HttpPost("{id:guid}/unarchive")]
+    public async Task<ActionResult<InterviewSummaryDto>> UnarchiveInterview(Guid id)
+    {
+        var userId = User.GetUserId();
+        var interview = await _context.Interviews
+            .FirstOrDefaultAsync(i => i.Id == id && i.UserId == userId);
+        if (interview == null) return NotFound();
+
+        if (interview.IsArchived)
+        {
+            interview.IsArchived = false;
+            interview.ArchivedAt = null;
+            interview.UpdatedAt = DateTime.UtcNow;
+            await _context.SaveChangesAsync();
+        }
+
+        return Ok(new InterviewSummaryDto(
+            interview.Id, interview.UserId, interview.Direction, interview.Level, interview.Language,
+            interview.Stage, interview.Status, interview.Score, interview.QuestionCount,
+            interview.CreatedAt, interview.UpdatedAt, interview.AdaptiveMode ?? false,
+            interview.IsArchived, interview.ArchivedAt
+        ));
+    }
+
+    [HttpDelete("{id:guid}")]
+    public async Task<IActionResult> DeleteInterview(
+        Guid id,
+        [FromServices] LeaderboardCacheState leaderboardCache)
+    {
+        var userId = User.GetUserId();
+        var interview = await _context.Interviews
+            .FirstOrDefaultAsync(i => i.Id == id && i.UserId == userId);
+        if (interview == null) return NotFound();
+
+        _context.Interviews.Remove(interview);
+        await _context.SaveChangesAsync();
+        leaderboardCache.Invalidate();
+
+        return NoContent();
     }
 
     [HttpPost("{id:guid}/message")]
@@ -722,17 +805,26 @@ public class InterviewsController : ControllerBase
     }
 
     [HttpGet("stats")]
-    public async Task<ActionResult<DashboardStatsDto>> GetStats()
+    public async Task<ActionResult<DashboardStatsDto>> GetStats([FromQuery] bool includeArchived = true)
     {
         var userId = User.GetUserId();
         var dailyLimit = _config.GetValue<int>("DailyInterviewLimit", 10);
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
 
         var user = await _context.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == userId);
-        var interviews = await _context.Interviews
+        var allCompleted = await _context.Interviews
             .AsNoTracking()
             .Where(i => i.UserId == userId && i.Status == "completed")
+            .Select(i => new { i.Score, i.IsArchived })
             .ToListAsync();
+
+        var archivedCount = await _context.Interviews
+            .AsNoTracking()
+            .CountAsync(i => i.UserId == userId && i.IsArchived);
+
+        var interviews = includeArchived
+            ? allCompleted
+            : allCompleted.Where(i => !i.IsArchived).ToList();
 
         var countToday = (user != null && user.LastInterviewDate == today) ? user.DailyInterviewsCount : 0;
         var avgScore = interviews.Count > 0 ? interviews.Average(i => i.Score ?? 0) : 0;
@@ -742,7 +834,8 @@ public class InterviewsController : ControllerBase
             AverageScore: Math.Round(avgScore, 1),
             DailyInterviewsCount: countToday,
             DailyLimit: dailyLimit,
-            RemainingToday: Math.Max(0, dailyLimit - countToday)
+            RemainingToday: Math.Max(0, dailyLimit - countToday),
+            ArchivedCount: archivedCount
         ));
     }
 }

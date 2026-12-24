@@ -455,6 +455,8 @@ public static class SqliteMirrorExtensions
         }
 
         await AddColumnIfMissingAsync(conn, "interviews", "adaptive_mode", "INTEGER NULL DEFAULT 0", cancellationToken);
+        await AddColumnIfMissingAsync(conn, "interviews", "is_archived", "INTEGER NOT NULL DEFAULT 0", cancellationToken);
+        await AddColumnIfMissingAsync(conn, "interviews", "archived_at", "TEXT NULL", cancellationToken);
     }
 
     private static async Task AddColumnIfMissingAsync(

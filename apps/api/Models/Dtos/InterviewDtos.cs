@@ -114,7 +114,9 @@ public record InterviewSummaryDto(
     int QuestionCount,
     DateTime CreatedAt,
     DateTime UpdatedAt,
-    bool AdaptiveMode = false
+    bool AdaptiveMode = false,
+    bool IsArchived = false,
+    DateTime? ArchivedAt = null
 );
 
 public record InterviewDetailDto(
@@ -136,7 +138,9 @@ public record InterviewDetailDto(
     int? TotalQuestions = null,
     int? AnsweredQuestions = null,
     bool AwaitingNextAction = false,
-    List<string>? SuggestedActions = null
+    List<string>? SuggestedActions = null,
+    bool IsArchived = false,
+    DateTime? ArchivedAt = null
 );
 
 public record DashboardStatsDto(
@@ -144,7 +148,8 @@ public record DashboardStatsDto(
     double AverageScore,
     int DailyInterviewsCount,
     int DailyLimit,
-    int RemainingToday
+    int RemainingToday,
+    int ArchivedCount = 0
 );
 
 public record SyncInterviewDto(
