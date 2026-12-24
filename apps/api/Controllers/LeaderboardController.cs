@@ -22,7 +22,7 @@ public sealed class LeaderboardCacheState
 
 [ApiController]
 [Route("api/[controller]")]
-[Authorize]
+[AllowAnonymous]
 public class LeaderboardController : ControllerBase
 {
     private sealed record CachedLeaderboardEntry(
@@ -135,11 +135,10 @@ public class LeaderboardController : ControllerBase
         var cacheKey = $"lb:v{_cacheState.Version}:{normalizedMode}:{normalizedDirection}:{normalizedLevel}:{normalizedPeriod}:{minCompleted}:{minPassingScore}";
         if (!_cache.TryGetValue(cacheKey, out (List<CachedLeaderboardEntry> Ranked, int MaxPoints) cachedPayload))
         {
-            // 1. Dynamic rarity weights from all active synced achievement holders
-            var totalActiveUsers = await _context.UserAchievements
+            // Dynamic rarity weights across all real registered users (excluding any demo emails)
+            var totalActiveUsers = await _context.Users
                 .AsNoTracking()
-                .Select(a => a.UserId)
-                .Distinct()
+                .Where(u => u.Email != "admin@devdialogue.local" && u.Email != "candidate@devdialogue.local")
                 .CountAsync(cancellationToken);
 
             var rawAchCounts = await _context.UserAchievements
@@ -292,8 +291,8 @@ public class LeaderboardController : ControllerBase
                     .ThenByDescending(r => r.CurrentStreak)
                     .ThenByDescending(r => r.QuizTotalAnswers),
                 "achievements" => rows
-                    .OrderByDescending(r => r.AchievementPoints)
-                    .ThenByDescending(r => r.AchievementsCount)
+                    .OrderByDescending(r => r.AchievementsCount)
+                    .ThenByDescending(r => r.AchievementPoints)
                     .ThenByDescending(r => r.AverageScore),
                 _ => rows
                     .OrderByDescending(r => r.PrimaryScore)
@@ -334,8 +333,8 @@ public class LeaderboardController : ControllerBase
             .Select(ToDto)
             .ToList();
 
-        var currentUserId = User.GetUserId();
-        var myRow = rankedList.FirstOrDefault(e => e.UserId == currentUserId);
+        var currentUserId = (User.Identity?.IsAuthenticated == true) ? User.GetUserId() : Guid.Empty;
+        var myRow = currentUserId != Guid.Empty ? rankedList.FirstOrDefault(e => e.UserId == currentUserId) : null;
         var myEntry = myRow != null ? ToDto(myRow) : null;
 
         return Ok(new LeaderboardResponseDto(
