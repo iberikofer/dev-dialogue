@@ -375,7 +375,10 @@ void AuthService::logout() {
 }
 
 void AuthService::handleUnauthorizedDetected() {
-    if (!m_apiClient->refreshToken().empty() && !m_isRefreshing) {
+    if (m_isRefreshing) {
+        return;
+    }
+    if (!m_apiClient->refreshToken().empty()) {
         refreshToken([this](bool ok, const QString&) {
             if (!ok) {
                 logout();
@@ -383,6 +386,12 @@ void AuthService::handleUnauthorizedDetected() {
             }
         });
     } else {
+        if (m_apiClient) {
+            models::ApiError err;
+            err.statusCode = 401;
+            err.message = "Session expired: no refresh token available.";
+            m_apiClient->onRefreshFailed(err);
+        }
         logout();
         emit sessionExpired();
     }
