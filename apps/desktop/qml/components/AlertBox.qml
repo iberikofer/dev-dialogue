@@ -17,7 +17,7 @@ Rectangle {
     })
     readonly property var toneColors: tones[tone] !== undefined ? tones[tone] : tones.error
 
-    implicitHeight: row.implicitHeight + 28
+    implicitHeight: row.implicitHeight + 20
     radius: Theme.radiusMd
     color: tone === "info" ? Theme.alpha(Theme.blue500, 0.05) : Theme.alpha(toneColors.deep, 0.3)
     border.width: 1
@@ -28,19 +28,19 @@ Rectangle {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
-        anchors.margins: 14
+        anchors.leftMargin: 12
+        anchors.rightMargin: 12
         spacing: 10
 
         Icon {
-            Layout.alignment: Qt.AlignTop
-            Layout.topMargin: 2
+            Layout.alignment: Qt.AlignVCenter
             name: root.toneColors.name
             size: 16
             color: root.toneColors.icon
         }
         ColumnLayout {
             Layout.fillWidth: true
-            spacing: 4
+            spacing: 2
 
             AppText {
                 Layout.fillWidth: true
@@ -56,7 +56,6 @@ Rectangle {
                 text: root.text
                 color: root.toneColors.fg
                 font.pixelSize: root.tone === "info" ? Typography.tiny : Typography.xs
-                lineHeight: Typography.leadingRelaxed
                 wrapMode: Text.WordWrap
             }
         }

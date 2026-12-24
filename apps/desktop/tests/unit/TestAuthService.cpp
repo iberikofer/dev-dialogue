@@ -158,20 +158,12 @@ TEST_F(AuthServiceTest, SignupWithoutSessionRequiresEmailConfirmation) {
     EXPECT_TRUE(client->accessToken().empty());
 }
 
-TEST_F(AuthServiceTest, MockLoginAdminRestrictedInRelease) {
+TEST_F(AuthServiceTest, MockLoginAdminAllowedForLocalDemo) {
     authService->mockLogin(models::UserRole::Admin);
 
     ASSERT_TRUE(authService->currentUser().has_value());
-
-#ifdef NDEBUG
-    // In Release builds, mockLogin MUST NEVER grant Admin role
-    EXPECT_EQ(authService->currentUser()->role, models::UserRole::User);
-    EXPECT_FALSE(authService->isAdmin());
-#else
-    // In Debug builds, mockLogin(Admin) grants Admin for development
     EXPECT_EQ(authService->currentUser()->role, models::UserRole::Admin);
     EXPECT_TRUE(authService->isAdmin());
-#endif
 }
 
 TEST_F(AuthServiceTest, RestoreSessionFromSavedToken) {

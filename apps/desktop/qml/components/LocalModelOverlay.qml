@@ -8,7 +8,7 @@ import DevDialogue.App
 ModalOverlay {
     id: dialog
 
-    dialogWidth: 590
+    dialogWidth: 680
     closeOnBackdrop: !backendVM.isDownloadingModel
 
     ColumnLayout {
@@ -95,16 +95,20 @@ ModalOverlay {
                         Layout.fillWidth: true
                         spacing: 2
                         AppText {
+                            Layout.fillWidth: true
                             text: I18n.t("Основний модуль застосунку", "Core application service")
                             font.pixelSize: Typography.sm
                             font.weight: Typography.semibold
+                            elide: Text.ElideRight
                         }
                         MonoText {
+                            Layout.fillWidth: true
                             text: !backendVM.isOffline
                                 ? I18n.t("Активний і готовий до роботи", "Active and ready")
                                 : I18n.t("Зупинено — натисніть «Запустити»", "Stopped — click Start")
                             color: Theme.zinc400
                             font.pixelSize: Typography.micro
+                            elide: Text.ElideRight
                         }
                     }
 
@@ -158,16 +162,20 @@ ModalOverlay {
                         Layout.fillWidth: true
                         spacing: 2
                         AppText {
+                            Layout.fillWidth: true
                             text: I18n.t("Інтерактивний інтерв'юер та озвучення", "Interactive interviewer & speech")
                             font.pixelSize: Typography.sm
                             font.weight: Typography.semibold
+                            elide: Text.ElideRight
                         }
                         MonoText {
+                            Layout.fillWidth: true
                             text: (backendVM.avatarServerReady && avatarHost.ready)
                                 ? I18n.t("Інтерв'юер та голос готові", "Interviewer and speech ready")
                                 : I18n.t("Завантаження інтерв'юера…", "Loading interviewer…")
                             color: Theme.zinc400
                             font.pixelSize: Typography.micro
+                            elide: Text.ElideRight
                         }
                     }
 
@@ -224,16 +232,20 @@ ModalOverlay {
                         Layout.fillWidth: true
                         spacing: 2
                         AppText {
+                            Layout.fillWidth: true
                             text: I18n.t("Локальна AI-модель (%1)", "Local AI model (%1)").arg(backendVM.localModelName)
                             font.pixelSize: Typography.sm
                             font.weight: Typography.semibold
+                            elide: Text.ElideRight
                         }
                         MonoText {
+                            Layout.fillWidth: true
                             text: I18n.t("Статус: %1 · Модель: %2", "Status: %1 · Model: %2")
                                 .arg(backendVM.ollamaRunning ? I18n.t("Активна", "Running") : I18n.t("Зупинена", "Stopped"))
                                 .arg(backendVM.localModelReady ? I18n.t("Встановлена", "Installed") : I18n.t("Не завантажена", "Not downloaded"))
                             color: Theme.zinc400
                             font.pixelSize: Typography.micro
+                            elide: Text.ElideRight
                         }
                     }
 
@@ -294,16 +306,20 @@ ModalOverlay {
                         Layout.fillWidth: true
                         spacing: 2
                         AppText {
+                            Layout.fillWidth: true
                             text: I18n.t("Розпізнавання голосу", "Voice recognition")
                             font.pixelSize: Typography.sm
                             font.weight: Typography.semibold
+                            elide: Text.ElideRight
                         }
                         MonoText {
+                            Layout.fillWidth: true
                             text: backendVM.sttModelReady
                                 ? I18n.t("Готова до розпізнавання мовлення", "Ready for speech recognition")
                                 : I18n.t("Завантажується автоматично…", "Downloading automatically…")
                             color: Theme.zinc400
                             font.pixelSize: Typography.micro
+                            elide: Text.ElideRight
                         }
                     }
 

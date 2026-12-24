@@ -18,8 +18,8 @@ AppPage {
             }
         }
     }
-    title: qsTr("New interview")
-    subtitle: qsTr("Pick a track, a level and the interview language.")
+    title: I18n.t("Нова співбесіда", "New interview")
+    subtitle: I18n.t("Оберіть напрямок, рівень і мову інтерв'ю.", "Pick a track, a level and the interview language.")
 
     readonly property var directions: [
         { id: "frontend", icon: "code-xml", title: qsTr("Frontend"),
@@ -34,9 +34,9 @@ AppPage {
           desc: qsTr("Agile, backlog, risk management, team dynamics") }
     ]
     readonly property var levels: [
-        { id: "junior", title: "Junior", subtitle: I18n.t("Основи розробки, API та практика", "Hands-on development and APIs") },
-        { id: "middle", title: "Middle", subtitle: I18n.t("Архітектура, патерни та внутрішні механізми", "Architecture and internals") },
-        { id: "senior", title: "Senior", subtitle: I18n.t("Масштабування, системний дизайн та trade-offs", "System design, scaling & trade-offs") }
+        { id: "junior", title: "Junior", subtitle: I18n.t("Основи розробки, API та практика", "Hands-on development and APIs"), disabled: false },
+        { id: "middle", title: "Middle", subtitle: I18n.t("Архітектура, патерни та внутрішні механізми", "Architecture and internals"), disabled: false },
+        { id: "senior", title: "Senior", subtitle: I18n.t("Масштабування, системний дизайн та trade-offs", "System design, scaling & trade-offs"), disabled: true }
     ]
     readonly property var languages: [
         { id: "uk", short: "UA", title: "Українська" },
@@ -186,37 +186,65 @@ AppPage {
                     }
                 }
 
-                SectionLabel { Layout.topMargin: 16; text: qsTr("Level") }
+                SectionLabel { Layout.topMargin: 16; text: I18n.t("Рівень", "Level") }
                 RowLayout {
                     id: levelRow
                     Layout.fillWidth: true
                     spacing: 12
                     Repeater {
                         model: page.levels
-                        SelectCard {
-                            id: levelCard
+                        Item {
+                            id: levelWrap
                             required property var modelData
                             Layout.fillWidth: true
                             Layout.fillHeight: true
                             Layout.preferredWidth: 1
-                            selected: setupVM.level === modelData.id
-                            onClicked: setupVM.level = modelData.id
-                            contentItem: ColumnLayout {
-                                spacing: 4
-                                AppText {
-                                    Layout.fillWidth: true
-                                    text: levelCard.modelData.title
-                                    font.weight: Typography.semibold
+                            implicitHeight: levelCard.implicitHeight
+
+                            SelectCard {
+                                id: levelCard
+                                anchors.fill: parent
+                                enabled: !levelWrap.modelData.disabled
+                                opacity: levelWrap.modelData.disabled ? 0.5 : 1.0
+                                selected: !levelWrap.modelData.disabled && setupVM.level === levelWrap.modelData.id
+                                onClicked: {
+                                    if (!levelWrap.modelData.disabled)
+                                        setupVM.level = levelWrap.modelData.id
                                 }
-                                AppText {
-                                    Layout.fillWidth: true
-                                    text: levelCard.modelData.subtitle
-                                    color: Theme.zinc400
-                                    font.pixelSize: Typography.xs
-                                    wrapMode: Text.WordWrap
+                                contentItem: ColumnLayout {
+                                    spacing: 4
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 6
+                                        AppText {
+                                            text: levelWrap.modelData.title
+                                            font.weight: Typography.semibold
+                                        }
+                                        Badge {
+                                            visible: levelWrap.modelData.disabled
+                                            tone: "amber"
+                                            text: I18n.t("В розробці", "Soon")
+                                            fontSize: Typography.micro
+                                        }
+                                    }
+                                    AppText {
+                                        Layout.fillWidth: true
+                                        text: levelWrap.modelData.subtitle
+                                        color: Theme.zinc400
+                                        font.pixelSize: Typography.xs
+                                        wrapMode: Text.WordWrap
+                                    }
+                                    Item { Layout.fillHeight: true }
                                 }
-                                // Keeps the title at the top when a neighbour's subtitle wraps.
-                                Item { Layout.fillHeight: true }
+                            }
+
+                            HoverHandler {
+                                id: seniorHover
+                                enabled: levelWrap.modelData.disabled
+                            }
+                            AppToolTip {
+                                visible: levelWrap.modelData.disabled && seniorHover.hovered
+                                text: I18n.t("В розробці — скоро буде доступно", "In development — coming soon")
                             }
                         }
                     }

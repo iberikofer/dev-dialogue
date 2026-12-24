@@ -51,6 +51,11 @@ SettingsViewModel::SettingsViewModel(std::shared_ptr<services::AuthService> auth
     m_uiLanguage = (savedUiLang == QLatin1String("en")) ? QStringLiteral("en") : QStringLiteral("uk");
     const QString savedModelLang = settings.value(QStringLiteral("app/modelLanguage"), QStringLiteral("uk")).toString().trimmed().toLower();
     m_modelLanguage = (savedModelLang == QLatin1String("en")) ? QStringLiteral("en") : QStringLiteral("uk");
+
+    const QString savedScale = settings.value(QStringLiteral("app/uiScaleMode"), QStringLiteral("auto")).toString().trimmed().toLower();
+    static const QStringList validScales{QStringLiteral("auto"), QStringLiteral("85"), QStringLiteral("100"), QStringLiteral("125"), QStringLiteral("150")};
+    m_uiScaleMode = validScales.contains(savedScale) ? savedScale : QStringLiteral("auto");
+    m_initialUiScaleMode = m_uiScaleMode;
 }
 
 QString SettingsViewModel::displayName() const {
@@ -173,6 +178,19 @@ void SettingsViewModel::setModelLanguage(const QString& language) {
         QSettings settings(QStringLiteral("DevDialogue"), QStringLiteral("DevDialogue"));
         settings.setValue(QStringLiteral("app/modelLanguage"), normalized);
         emit languageSettingsChanged();
+    }
+}
+
+void SettingsViewModel::setUiScaleMode(const QString& mode) {
+    const QString clean = mode.trimmed().toLower();
+    static const QStringList validScales{QStringLiteral("auto"), QStringLiteral("85"), QStringLiteral("100"), QStringLiteral("125"), QStringLiteral("150")};
+    const QString normalized = validScales.contains(clean) ? clean : QStringLiteral("auto");
+    if (m_uiScaleMode != normalized) {
+        m_uiScaleMode = normalized;
+        m_uiScaleRestartRequired = (m_uiScaleMode != m_initialUiScaleMode);
+        QSettings settings(QStringLiteral("DevDialogue"), QStringLiteral("DevDialogue"));
+        settings.setValue(QStringLiteral("app/uiScaleMode"), normalized);
+        emit uiScaleChanged();
     }
 }
 

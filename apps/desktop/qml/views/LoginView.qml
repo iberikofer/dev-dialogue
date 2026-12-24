@@ -4,18 +4,20 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import DevDialogue.App
 
-// Sign-in screen shown while nobody is signed in: a compact sign-in
-// window with the email form and the demo access.
+// Split Sign-In / Sign-Up screen:
+// - Left panel: DEV DIALOGUE brand mark, description, presentation & GitHub links
+// - Right panel: auth form card with full smooth form morph transition, language switcher, offline & demo access
 Item {
     id: view
 
-    // Messages that should outlive the screen (shown as a toast).
     signal notify(string message, string tone)
 
-    property string mode: "signin"
+    property string mode: "signin"          // Drives the SegmentedControl immediately
+    property string displayMode: "signin"   // Swaps mid-fade so the whole form morphs smoothly
+    property string pendingMode: "signin"
     property string localError
     property string successMessage
-    readonly property bool signUp: mode === "signup"
+    readonly property bool signUp: displayMode === "signup"
     readonly property string rawErrorText: localError !== "" ? localError : authVM.errorMessage
     readonly property string errorText: localizeError(rawErrorText)
     readonly property string resolvedSuccessText: {
@@ -53,8 +55,11 @@ Item {
         successMessage = ""
     }
     function switchMode(newMode) {
+        if (mode === newMode) return
         mode = newMode
+        pendingMode = newMode
         resetMessages()
+        modeSwapAnim.restart()
     }
     function submit() {
         resetMessages()
@@ -74,8 +79,9 @@ Item {
                 localError = I18n.t("Нікнейм: 3–20 символів (латиниця, цифри, _ або -).", "Nickname must be 3–20 characters: English letters, digits, _ or -.")
                 return
             }
-            if (!validators.isValidPassword(password)) {
-                localError = I18n.t("Пароль має містити 8–72 символи, літери та цифри.", "Password must be 8 to 72 characters and contain letters and digits.")
+            const pwdErr = validators.passwordError(password, settingsVM.uiLanguage === "uk")
+            if (pwdErr !== "") {
+                localError = pwdErr
                 return
             }
             if (password !== confirmField.text) {
@@ -90,8 +96,6 @@ Item {
     function demoLogin(role) {
         resetMessages()
         authVM.mockLogin(role)
-        if (role === "admin" && !authVM.isAdmin)
-            view.notify(I18n.t("Ви увійшли в гостьовий режим кандидата.", "Signed in as a guest candidate."), "info")
     }
 
     onVisibleChanged: {
@@ -99,6 +103,7 @@ Item {
             resetMessages()
             passwordField.text = ""
             confirmField.text = ""
+            entryAnim.restart()
             emailField.forceActiveFocus()
         }
     }
@@ -113,245 +118,484 @@ Item {
 
     Rectangle { anchors.fill: parent; color: Theme.zinc950 }
 
-    // Input under the screen must not react while it is shown.
+    GlowBlob {
+        width: 760
+        height: 520
+        x: -160
+        y: -140
+        color: Theme.blue600
+        strength: 0.14
+    }
+
     MouseArea {
         anchors.fill: parent
         hoverEnabled: true
         acceptedButtons: Qt.AllButtons
     }
 
-    // A sign-in window, not a landing page: the app mark, one form and the
-    // demo access, centred in the window. Scrolls if the window is short.
+    // Top-right Language Switcher
+    SegmentedControl {
+        anchors.top: parent.top
+        anchors.right: parent.right
+        anchors.topMargin: 22
+        anchors.rightMargin: 28
+        z: 10
+        width: 116
+        height: 40
+        glassActive: true
+        model: [
+            { value: "uk", label: "UA" },
+            { value: "en", label: "EN" }
+        ]
+        currentValue: settingsVM.uiLanguage
+        onActivated: (val) => settingsVM.uiLanguage = val
+    }
+
+    property real formOffsetY: 0
+    property real entryOffsetY: 0
+
+    ParallelAnimation {
+        id: entryAnim
+        NumberAnimation { target: splitRow; property: "opacity"; from: 0; to: 1; duration: 280; easing.type: Easing.OutCubic }
+        NumberAnimation { target: view; property: "entryOffsetY"; from: 12; to: 0; duration: 300; easing.type: Easing.OutCubic }
+    }
+
+    // Full-form smooth morph: fade/slide out -> swap fields/title/submit -> card height animates smoothly -> fade/slide in
+    SequentialAnimation {
+        id: modeSwapAnim
+        ParallelAnimation {
+            NumberAnimation { target: morphBody; property: "opacity"; to: 0.0; duration: 120; easing.type: Easing.InCubic }
+            NumberAnimation { target: view; property: "formOffsetY"; to: -8; duration: 120; easing.type: Easing.InCubic }
+        }
+        ScriptAction {
+            script: {
+                view.displayMode = view.pendingMode
+                view.formOffsetY = 8
+            }
+        }
+        ParallelAnimation {
+            NumberAnimation { target: morphBody; property: "opacity"; to: 1.0; duration: 210; easing.type: Easing.OutCubic }
+            NumberAnimation { target: view; property: "formOffsetY"; to: 0; duration: 210; easing.type: Easing.OutCubic }
+        }
+    }
+
+    component ShowcaseLinkCard: AbstractButton {
+        id: linkCard
+        property string linkTitle: ""
+        property string linkDesc: ""
+        property string linkUrl: ""
+        property string iconName: "globe"
+
+        Layout.fillWidth: true
+        implicitHeight: linkCol.implicitHeight + 28
+        hoverEnabled: true
+        HoverHandler { cursorShape: Qt.PointingHandCursor }
+        onClicked: Qt.openUrlExternally(linkCard.linkUrl)
+
+        background: Rectangle {
+            radius: Theme.radiusLg
+            color: linkCard.hovered ? Theme.alpha(Theme.zinc800, 0.55) : Theme.alpha(Theme.zinc900, 0.65)
+            border.width: 1
+            border.color: linkCard.hovered ? Theme.alpha(Theme.blue500, 0.45) : Theme.borderGlass
+            Behavior on color { ColorAnimation { duration: 150 } }
+            Behavior on border.color { ColorAnimation { duration: 150 } }
+        }
+        contentItem: RowLayout {
+            anchors.fill: parent
+            anchors.margins: 14
+            spacing: 12
+
+            Rectangle {
+                Layout.preferredWidth: 36
+                Layout.preferredHeight: 36
+                Layout.alignment: Qt.AlignTop
+                radius: Theme.radiusMd
+                color: Theme.alpha(Theme.blue500, 0.14)
+                border.width: 1
+                border.color: Theme.alpha(Theme.blue500, 0.3)
+                Icon {
+                    anchors.centerIn: parent
+                    name: linkCard.iconName
+                    size: 18
+                    color: Theme.blue300
+                }
+            }
+
+            ColumnLayout {
+                id: linkCol
+                Layout.fillWidth: true
+                Layout.minimumWidth: 100
+                spacing: 3
+                AppText {
+                    Layout.fillWidth: true
+                    text: linkCard.linkTitle
+                    font.pixelSize: Typography.sm
+                    font.weight: Typography.semibold
+                    wrapMode: Text.WordWrap
+                }
+                AppText {
+                    Layout.fillWidth: true
+                    text: linkCard.linkDesc
+                    color: Theme.zinc400
+                    font.pixelSize: Typography.xs
+                    wrapMode: Text.WordWrap
+                    lineHeight: 1.3
+                }
+                MonoText {
+                    Layout.fillWidth: true
+                    text: linkCard.linkUrl
+                    color: Theme.blue400
+                    font.pixelSize: Typography.micro
+                    elide: Text.ElideRight
+                }
+            }
+
+            Icon {
+                Layout.alignment: Qt.AlignVCenter
+                name: "chevron-right"
+                size: 15
+                color: linkCard.hovered ? Theme.blue300 : Theme.zinc500
+            }
+        }
+    }
+
     Flickable {
         id: scroller
         anchors.fill: parent
         contentWidth: width
-        contentHeight: Math.max(height, column.implicitHeight + 96)
+        contentHeight: Math.max(height, splitRow.implicitHeight + 96)
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ThemedScrollBar {}
 
-        ColumnLayout {
-            id: column
-            width: 400
-            x: (scroller.width - width) / 2
-            y: Math.max(48, (scroller.contentHeight - implicitHeight) / 2)
-            spacing: 0
+        // Explicit side-by-side layout (prevents right form card from stretching over the left column)
+        Item {
+            id: splitRow
+            width: Math.min(scroller.width - 64, 1020)
+            implicitHeight: Math.max(leftCol.implicitHeight, rightCol.implicitHeight)
+            height: implicitHeight
+            x: Math.round((scroller.width - width) / 2)
+            y: Math.max(48, Math.round((scroller.contentHeight - height) / 2)) + view.entryOffsetY
 
-            // -------------------------------------------------- App mark
-            RowLayout {
-                Layout.alignment: Qt.AlignHCenter
-                spacing: 12
-                Image {
-                    Layout.preferredWidth: 40
-                    Layout.preferredHeight: 40
-                    source: Qt.resolvedUrl("../../resources/app/app-icon.svg")
-                    sourceSize.width: 80
-                    sourceSize.height: 80
-                    smooth: true
-                }
-                AppText {
-                    text: "Dev Dialogue"
-                    font.pixelSize: Typography.xl
-                    font.weight: Typography.semibold
-                }
-            }
-            AppText {
-                Layout.topMargin: 8
-                Layout.fillWidth: true
-                horizontalAlignment: Text.AlignHCenter
-                text: I18n.t("Симулятор технічної співбесіди з ШІ-інтерв'юером", "Technical interview practice with an AI interviewer")
-                color: Theme.zinc400
-                wrapMode: Text.WordWrap
-            }
+            readonly property int rightWidth: Math.min(420, Math.max(360, Math.round(width * 0.43)))
+            readonly property int gap: width >= 880 ? 52 : 32
 
-            // ------------------------------------------------------ Form
-            Rectangle {
-                Layout.topMargin: 28
-                Layout.fillWidth: true
-                implicitHeight: form.implicitHeight + 64
-                radius: Theme.radiusXl
-                color: "#0e0e11"
-                border.width: 1
-                border.color: Theme.borderGlass
+            // ---------------------------------------------- LEFT: Brand & Links
+            ColumnLayout {
+                id: leftCol
+                anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.max(240, splitRow.width - splitRow.rightWidth - splitRow.gap)
+                spacing: 20
 
-                ColumnLayout {
-                    id: form
-                    x: 32
-                    y: 32
-                    width: parent.width - 64
-                    spacing: 0
-
-                    AppText {
-                        Layout.fillWidth: true
-                        text: view.signUp ? I18n.t("Створення акаунта", "Create an account")
-                                          : I18n.t("З поверненням", "Welcome back")
-                        font.pixelSize: Typography.xl
-                        font.weight: Typography.bold
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 20
+                    Image {
+                        Layout.preferredWidth: 76
+                        Layout.preferredHeight: 76
+                        source: Qt.resolvedUrl("../../resources/app/app-icon.svg")
+                        sourceSize.width: 152
+                        sourceSize.height: 152
+                        smooth: true
                     }
                     AppText {
-                        Layout.topMargin: 6
                         Layout.fillWidth: true
-                        text: view.signUp ? I18n.t("Ваші результати й історія зберігаються у хмарному акаунті.", "Your scores and history are kept with your account.")
-                                          : I18n.t("Увійдіть, щоб продовжити з місця зупинки.", "Continue where you left off.")
-                        color: Theme.zinc400
+                        text: "DEV DIALOGUE"
+                        font.pixelSize: 40
+                        font.weight: Font.Black
+                        font.letterSpacing: 2.0
+                        color: Theme.zinc100
                         wrapMode: Text.WordWrap
                     }
+                }
 
-                    SegmentedControl {
-                        Layout.topMargin: 20
-                        Layout.fillWidth: true
-                        model: [
-                            { value: "signin", label: I18n.t("Вхід", "Sign in") },
-                            { value: "signup", label: I18n.t("Реєстрація", "Sign up") }
-                        ]
-                        currentValue: view.mode
-                        onActivated: (value) => view.switchMode(value)
+                AppText {
+                    Layout.fillWidth: true
+                    text: I18n.t(
+                        "Інтерактивний тренажер технічних співбесід із ШІ-інтерв'юером, 3D-аватаром, голосовим розпізнаванням, планами навчання та детальною аналітикою прогресу.",
+                        "Interactive technical interview trainer with an AI interviewer, 3D avatar, voice recognition, personalized study plans, and detailed progress analytics."
+                    )
+                    color: Theme.zinc300
+                    font.pixelSize: Typography.base
+                    lineHeight: 1.5
+                    wrapMode: Text.WordWrap
+                }
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.topMargin: 8
+                    spacing: 12
+
+                    ShowcaseLinkCard {
+                        iconName: "sparkles"
+                        linkTitle: I18n.t("Презентація проєкту (Web)", "Project Presentation (Web)")
+                        linkDesc: I18n.t(
+                            "Дізнайтесь більше про можливості Dev Dialogue, архітектуру тренувань, треки підготовки та веб-версію симулятора.",
+                            "Explore Dev Dialogue features, interview architecture, preparation tracks, and the live web overview."
+                        )
+                        linkUrl: "https://dev-dialogue-web.onrender.com/"
                     }
 
-                    AlertBox {
-                        visible: view.errorText !== ""
-                        Layout.topMargin: 20
-                        Layout.fillWidth: true
-                        text: view.errorText
+                    ShowcaseLinkCard {
+                        iconName: "code-xml"
+                        linkTitle: I18n.t("Вихідний код на GitHub", "Source Code on GitHub")
+                        linkDesc: I18n.t(
+                            "Відкритий репозиторій проєкту: Qt 6 / QML десктоп, ASP.NET Core API, Next.js веб-додаток, історія змін та релізи.",
+                            "Open repository containing the Qt 6 / QML desktop client, ASP.NET Core API, Next.js web app, changelog, and releases."
+                        )
+                        linkUrl: "https://github.com/iberikofer/dev-dialogue"
                     }
-                    AlertBox {
-                        visible: view.resolvedSuccessText !== ""
-                        Layout.topMargin: 20
-                        Layout.fillWidth: true
-                        tone: "success"
-                        text: view.resolvedSuccessText
-                    }
+                }
+            }
 
-                    component FieldLabel: AppText {
-                        Layout.fillWidth: true
-                        Layout.topMargin: 18
-                        Layout.bottomMargin: 6
-                        color: Theme.zinc300
-                        font.pixelSize: Typography.xs
-                        font.weight: Typography.medium
-                    }
+            // ---------------------------------------------- RIGHT: Auth Card (fixed width)
+            ColumnLayout {
+                id: rightCol
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                width: splitRow.rightWidth
+                spacing: 0
 
-                    FieldLabel { visible: view.signUp; text: I18n.t("Ім'я", "Display name") }
-                    DarkTextField {
-                        id: nicknameField
-                        visible: view.signUp
-                        Layout.fillWidth: true
-                        leadingIcon: "user"
-                        placeholderText: I18n.t("3–20 символів: латиниця, цифри, _ або -", "3–20 characters: English letters, digits, _ or -")
-                        onAccepted: emailField.forceActiveFocus()
+                Rectangle {
+                    id: authCard
+                    Layout.fillWidth: true
+                    implicitHeight: cardInner.implicitHeight + 56
+                    Behavior on implicitHeight {
+                        NumberAnimation { duration: 240; easing.type: Easing.OutCubic }
                     }
+                    radius: Theme.radiusXl
+                    color: "#0e0e11"
+                    border.width: 1
+                    border.color: Theme.borderGlass
+                    clip: true
 
-                    FieldLabel { text: I18n.t("Електронна пошта", "Email") }
-                    DarkTextField {
-                        id: emailField
-                        Layout.fillWidth: true
-                        leadingIcon: "mail"
-                        placeholderText: "you@example.com"
-                        inputMethodHints: Qt.ImhEmailCharactersOnly
-                        onAccepted: passwordField.forceActiveFocus()
-                    }
+                    ColumnLayout {
+                        id: cardInner
+                        x: 28
+                        y: 28
+                        width: parent.width - 56
+                        spacing: 0
 
-                    FieldLabel { text: I18n.t("Пароль", "Password") }
-                    DarkTextField {
-                        id: passwordField
-                        Layout.fillWidth: true
-                        leadingIcon: "lock"
-                        password: true
-                        placeholderText: view.signUp ? I18n.t("8–72 символи, літери та цифри", "8–72 characters, letters and digits") : ""
-                        onAccepted: view.signUp ? confirmField.forceActiveFocus() : view.submit()
-                    }
-
-                    FieldLabel { visible: view.signUp; text: I18n.t("Підтвердження пароля", "Confirm password") }
-                    DarkTextField {
-                        id: confirmField
-                        visible: view.signUp
-                        Layout.fillWidth: true
-                        leadingIcon: "lock"
-                        password: true
-                        onAccepted: view.submit()
-                    }
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Layout.topMargin: 16
-                        spacing: 10
-                        AppText {
+                        // Mode toggle stays anchored smoothly while the entire form below/above morphs
+                        Item {
                             Layout.fillWidth: true
-                            text: I18n.t("Запам'ятати мене на цьому пристрої", "Remember me on this device")
-                            color: Theme.zinc300
-                            font.pixelSize: Typography.xs
+                            implicitHeight: headerMorph.implicitHeight
+
+                            ColumnLayout {
+                                id: headerMorph
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                y: view.formOffsetY
+                                opacity: morphBody.opacity
+                                spacing: 0
+
+                                AppText {
+                                    Layout.fillWidth: true
+                                    text: view.signUp ? I18n.t("Створення акаунта", "Create an account")
+                                                      : I18n.t("З поверненням", "Welcome back")
+                                    font.pixelSize: Typography.xl
+                                    font.weight: Typography.bold
+                                }
+                                AppText {
+                                    Layout.topMargin: 6
+                                    Layout.fillWidth: true
+                                    text: view.signUp ? I18n.t("Ваші результати й історія зберігаються у хмарному акаунті.", "Your scores and history are kept with your account.")
+                                                      : I18n.t("Увійдіть, щоб продовжити з місця зупинки.", "Continue where you left off.")
+                                    color: Theme.zinc400
+                                    wrapMode: Text.WordWrap
+                                }
+                            }
                         }
-                        ToggleSwitch {
-                            checked: authVM.rememberMe
-                            onToggled: authVM.rememberMe = !authVM.rememberMe
+
+                        SegmentedControl {
+                            Layout.topMargin: 18
+                            Layout.fillWidth: true
+                            model: [
+                                { value: "signin", label: I18n.t("Вхід", "Sign in") },
+                                { value: "signup", label: I18n.t("Реєстрація", "Sign up") }
+                            ]
+                            currentValue: view.mode
+                            onActivated: (value) => view.switchMode(value)
+                        }
+
+                        AlertBox {
+                            visible: view.errorText !== ""
+                            Layout.topMargin: 16
+                            Layout.fillWidth: true
+                            text: view.errorText
+                        }
+                        AlertBox {
+                            visible: view.resolvedSuccessText !== ""
+                            Layout.topMargin: 16
+                            Layout.fillWidth: true
+                            tone: "success"
+                            text: view.resolvedSuccessText
+                        }
+
+                        Item {
+                            Layout.fillWidth: true
+                            implicitHeight: morphBody.implicitHeight
+
+                            ColumnLayout {
+                                id: morphBody
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                y: view.formOffsetY
+                                spacing: 0
+
+                                component FieldLabel: AppText {
+                                    Layout.fillWidth: true
+                                    Layout.topMargin: 14
+                                    Layout.bottomMargin: 5
+                                    color: Theme.zinc300
+                                    font.pixelSize: Typography.xs
+                                    font.weight: Typography.medium
+                                }
+
+                                FieldLabel { visible: view.signUp; text: I18n.t("Ім'я", "Display name") }
+                                DarkTextField {
+                                    id: nicknameField
+                                    visible: view.signUp
+                                    Layout.fillWidth: true
+                                    leadingIcon: "user"
+                                    placeholderText: I18n.t("3–20 символів: латиниця, цифри, _ або -", "3–20 characters: English letters, digits, _ or -")
+                                    onAccepted: emailField.forceActiveFocus()
+                                }
+
+                                FieldLabel { text: I18n.t("Електронна пошта", "Email") }
+                                DarkTextField {
+                                    id: emailField
+                                    Layout.fillWidth: true
+                                    leadingIcon: "mail"
+                                    placeholderText: "you@example.com"
+                                    inputMethodHints: Qt.ImhEmailCharactersOnly
+                                    onAccepted: passwordField.forceActiveFocus()
+                                }
+
+                                FieldLabel { text: I18n.t("Пароль", "Password") }
+                                DarkTextField {
+                                    id: passwordField
+                                    Layout.fillWidth: true
+                                    leadingIcon: "lock"
+                                    password: true
+                                    placeholderText: view.signUp ? I18n.t("8–72 символи, літери та цифри", "8–72 characters, letters and digits") : ""
+                                    onAccepted: view.signUp ? confirmField.forceActiveFocus() : view.submit()
+                                }
+
+                                FieldLabel { visible: view.signUp; text: I18n.t("Підтвердження пароля", "Confirm password") }
+                                DarkTextField {
+                                    id: confirmField
+                                    visible: view.signUp
+                                    Layout.fillWidth: true
+                                    leadingIcon: "lock"
+                                    password: true
+                                    onAccepted: view.submit()
+                                }
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Layout.topMargin: 14
+                                    spacing: 10
+                                    AppText {
+                                        Layout.fillWidth: true
+                                        text: I18n.t("Запам'ятати мене на цьому пристрої", "Remember me on this device")
+                                        color: Theme.zinc300
+                                        font.pixelSize: Typography.xs
+                                    }
+                                    ToggleSwitch {
+                                        checked: authVM.rememberMe
+                                        onToggled: authVM.rememberMe = !authVM.rememberMe
+                                    }
+                                }
+
+                                TactileButton {
+                                    Layout.topMargin: 18
+                                    Layout.fillWidth: true
+                                    text: view.signUp ? I18n.t("Зареєструватися", "Create account")
+                                                      : I18n.t("Увійти", "Sign in")
+                                    implicitHeight: 42
+                                    busy: authVM.isBusy
+                                    enabled: !authVM.isBusy
+                                    onClicked: view.submit()
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // ------------------------------------- Quick Access: Offline + Demo Admin / Candidate
+                TactileButton {
+                    id: offlineBtn
+                    Layout.topMargin: 14
+                    Layout.fillWidth: true
+                    variant: "secondary"
+                    iconLeft: "user"
+                    iconSize: 14
+                    text: I18n.t("Працювати офлайн", "Work offline")
+                    fontSize: Typography.xs
+                    implicitHeight: 38
+                    onClicked: {
+                        view.resetMessages()
+                        authVM.enterOfflineMode()
+                    }
+                    AppToolTip {
+                        visible: offlineBtn.hovered
+                        delay: 250
+                        width: 320
+                        text: I18n.t(
+                            "Локальний режим без акаунта та хмарної синхронізації. Усі співбесіди, історія й налаштування зберігаються лише на цьому комп'ютері. Підходить тим, хто хоче одразу потренуватися без реєстрації й інтернет-синхронізації.",
+                            "Local mode without an account or cloud sync. All interviews, history, and settings stay only on this device. Best if you want to practice right away without signing up or syncing online."
+                        )
+                    }
+                }
+
+                RowLayout {
+                    Layout.topMargin: 10
+                    Layout.fillWidth: true
+                    spacing: 10
+
+                    TactileButton {
+                        id: demoAdminBtn
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 1
+                        variant: "secondary"
+                        text: I18n.t("Демо-адмін", "Demo admin")
+                        iconLeft: "shield-check"
+                        fontSize: Typography.xs
+                        implicitHeight: 38
+                        onClicked: view.demoLogin("admin")
+                        AppToolTip {
+                            visible: demoAdminBtn.hovered
+                            delay: 250
+                            width: 300
+                            text: I18n.t(
+                                "Локальний тестовий профіль із роллю адміністратора (відкриває вкладку «Банк питань»). Підходить розробникам, тестувальникам або викладачам, які хочуть переглянути інструменти керування питаннями без хмарного адмін-акаунта.",
+                                "Local test profile with Administrator role (unlocks the Question Bank tab). Best for developers, testers, or reviewers who want to explore question management locally without a cloud admin account."
+                            )
                         }
                     }
 
                     TactileButton {
-                        Layout.topMargin: 20
+                        id: demoUserBtn
                         Layout.fillWidth: true
-                        text: view.signUp ? I18n.t("Зареєструватися", "Create account")
-                                          : I18n.t("Увійти", "Sign in")
-                        implicitHeight: 44
-                        busy: authVM.isBusy
-                        enabled: !authVM.isBusy
-                        onClicked: view.submit()
+                        Layout.preferredWidth: 1
+                        variant: "secondary"
+                        text: I18n.t("Демо-кандидат", "Demo candidate")
+                        iconLeft: "user-check"
+                        fontSize: Typography.xs
+                        implicitHeight: 38
+                        onClicked: view.demoLogin("candidate")
+                        AppToolTip {
+                            visible: demoUserBtn.hovered
+                            delay: 250
+                            width: 300
+                            text: I18n.t(
+                                "Локальний тестовий профіль звичайного кандидата (без адмін-прав і без хмарної реєстрації). Підходить для швидкого знайомства з інтерфейсом, співбесідами, тренуваннями й прогресом.",
+                                "Local test profile as a regular candidate (no admin rights or cloud registration). Best for quickly trying out the UI, interviews, practice drills, and progress tracking."
+                            )
+                        }
                     }
-                }
-            }
-
-            // ----------------------------------------------- Offline mode
-            TactileButton {
-                Layout.topMargin: 16
-                Layout.alignment: Qt.AlignHCenter
-                variant: "ghost"
-                iconLeft: "user"
-                iconSize: 14
-                text: I18n.t("Працювати офлайн (без хмарної синхронізації)", "Work offline (without cloud sync)")
-                fontSize: Typography.xs
-                implicitHeight: 34
-                onClicked: {
-                    view.resetMessages()
-                    authVM.enterOfflineMode()
-                }
-            }
-
-            // ----------------------------------------------- Demo access (Debug only)
-            AppText {
-                visible: authVM.demoAccessEnabled
-                Layout.topMargin: 14
-                Layout.fillWidth: true
-                horizontalAlignment: Text.AlignHCenter
-                text: I18n.t("Немає акаунту? Продовжити без реєстрації:", "No account? Continue without signing in:")
-                color: Theme.textMuted
-                font.pixelSize: Typography.xs
-            }
-            RowLayout {
-                visible: authVM.demoAccessEnabled
-                Layout.topMargin: 10
-                Layout.fillWidth: true
-                spacing: 10
-
-                TactileButton {
-                    Layout.fillWidth: true
-                    Layout.preferredWidth: 1
-                    variant: "secondary"
-                    text: I18n.t("Гостьовий режим", "Guest mode")
-                    iconLeft: "user-check"
-                    fontSize: Typography.xs
-                    implicitHeight: 38
-                    onClicked: view.demoLogin("candidate")
-                }
-                TactileButton {
-                    Layout.fillWidth: true
-                    Layout.preferredWidth: 1
-                    variant: "secondary"
-                    text: I18n.t("Режим адміністратора", "Administrator")
-                    iconLeft: "shield-check"
-                    fontSize: Typography.xs
-                    implicitHeight: 38
-                    onClicked: view.demoLogin("admin")
                 }
             }
         }
