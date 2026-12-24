@@ -1,9 +1,12 @@
 #include <QGuiApplication>
 #include <QIcon>
+#include <QMutex>
+#include <QMutexLocker>
 #include <QPointer>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickStyle>
+#include <QSettings>
 #include <memory>
 
 #ifdef _WIN32
@@ -47,8 +50,62 @@
 #include "viewmodels/StudyPlanViewModel.hpp"
 #include "viewmodels/TrainingViewModel.hpp"
 
+namespace {
+QPointer<devdialogue::viewmodels::BackendStatusViewModel> g_consoleBackend;
+QMutex g_consoleMutex;
+
+void appMessageHandler(QtMsgType type, const QMessageLogContext& context, const QString& msg) {
+  QString level = QStringLiteral("info");
+  switch (type) {
+    case QtDebugMsg:
+      return;
+    case QtInfoMsg:
+      level = QStringLiteral("info");
+      break;
+    case QtWarningMsg:
+      level = QStringLiteral("warn");
+      break;
+    case QtCriticalMsg:
+    case QtFatalMsg:
+      level = QStringLiteral("error");
+      break;
+  }
+
+  const QString source = context.category && *context.category
+      ? QString::fromUtf8(context.category)
+      : QStringLiteral("Qt");
+
+  QMutexLocker locker(&g_consoleMutex);
+  if (g_consoleBackend) {
+    QMetaObject::invokeMethod(
+        g_consoleBackend.data(),
+        [backend = g_consoleBackend, level, source, msg]() {
+          if (backend) {
+            backend->appendConsoleLog(level, source, msg);
+          }
+        },
+        Qt::QueuedConnection);
+  }
+}
+} // namespace
+
 int main(int argc, char *argv[]) {
   using namespace devdialogue;
+
+  // Apply persisted UI scale before QGuiApplication initializes DPI scaling.
+  {
+    QSettings preSettings(QStringLiteral("DevDialogue"), QStringLiteral("DevDialogue"));
+    const QString scaleMode = preSettings.value(QStringLiteral("app/uiScaleMode"), QStringLiteral("auto")).toString().trimmed().toLower();
+    if (scaleMode == QLatin1String("85")) {
+      qputenv("QT_SCALE_FACTOR", "0.85");
+    } else if (scaleMode == QLatin1String("100")) {
+      qputenv("QT_SCALE_FACTOR", "1.0");
+    } else if (scaleMode == QLatin1String("125")) {
+      qputenv("QT_SCALE_FACTOR", "1.25");
+    } else if (scaleMode == QLatin1String("150")) {
+      qputenv("QT_SCALE_FACTOR", "1.5");
+    }
+  }
 
 #ifdef _WIN32
   // Ensure plugins loaded from subdirectories (e.g. qml/, platforms/) can find
@@ -115,6 +172,18 @@ int main(int argc, char *argv[]) {
   settingsVM->installGlobalHotkeyFilter(&app);
   auto backendVM =
       std::make_unique<viewmodels::BackendStatusViewModel>(apiClient);
+  {
+    QMutexLocker locker(&g_consoleMutex);
+    g_consoleBackend = backendVM.get();
+  }
+  qInstallMessageHandler(appMessageHandler);
+  QObject::connect(apiClient.get(), &network::ApiClient::errorOccurred,
+                   backendVM.get(),
+                   [b = QPointer(backendVM.get())](const QString& err) {
+                     if (b && !err.isEmpty()) {
+                       b->appendConsoleLog(QStringLiteral("error"), QStringLiteral("HTTP/API"), err);
+                     }
+                   });
   backendVM->setLocalApiBaseUrl(QString::fromStdString(appConfig->apiBaseUrl()));
   QObject::connect(backendVM.get(),
                    &viewmodels::BackendStatusViewModel::onlineModeReceived,

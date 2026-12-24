@@ -12,8 +12,8 @@ ApplicationWindow {
 
     visible: true
     flags: Qt.Window
-    // Starts as a normal window maximized to the screen, with the system frame and buttons.
-    // F11 switches to full screen and back to the maximized window.
+    // Starts in fullscreen by default; persisted locally so the last state is restored on relaunch.
+    // F11 switches between fullscreen and maximized windowed mode.
     visibility: isFullscreen ? Window.FullScreen : Window.Maximized
     width: windowedWidth
     height: windowedHeight
@@ -23,7 +23,7 @@ ApplicationWindow {
     color: Theme.zinc950
     font.family: Theme.fontSans
 
-    property bool isFullscreen: false
+    property bool isFullscreen: true
     property int windowedWidth: 1280
     property int windowedHeight: 820
     property bool isFullscreenTransitioning: false
@@ -86,11 +86,38 @@ ApplicationWindow {
     // The account page is not part of NavigationViewModel; it is a local
     // overlay page that closes whenever the view model navigates.
     property bool accountOpen: false
+    property bool debugOpen: false
     property bool localModelWarningOpen: false
     property bool localModelWarningDismissed: false
     property bool updateToastShown: false
     property bool profilePromptToastShown: false
     property var inspectedAchievement: null
+
+    function notify(message, tone, actionLabel, onAction, options) {
+        toast.show(message, tone, actionLabel, onAction, options)
+    }
+
+    function showLocalModelMissingToast() {
+        toast.show(
+            I18n.t("Локальна модель ще не завантажена — оберіть та завантажте модель", "Local model not downloaded yet — choose & download a model"),
+            "warning",
+            I18n.t("Обрати модель", "Select model"),
+            () => rootWindow.openProfileTab(2),
+            { persistent: true, dedupeKey: "local_model_missing" }
+        )
+    }
+
+    // Re-remind every 5 minutes if the user dismissed the toast and still has no model.
+    Timer {
+        id: localModelReminderTimer
+        interval: 5 * 60 * 1000
+        repeat: true
+        running: backendVM.modelState === "missing"
+            && backendVM.localModelRequired
+            && !backendVM.isDownloadingModel
+            && !authVM.requiresAuth
+        onTriggered: rootWindow.showLocalModelMissingToast()
+    }
 
     function inspectAchievement(ach) {
         rootWindow.inspectedAchievement = ach
@@ -148,6 +175,7 @@ ApplicationWindow {
         case 8: return "study_plan"
         case 9: return "daily"
         case 10: return "achievements"
+        case 11: return "leaderboard"
         case 12: return "library"
         default: return ""
         }
@@ -166,6 +194,7 @@ ApplicationWindow {
         case "study_plan": navVM.navigateToStudyPlan(); break
         case "daily": navVM.navigateToDailyQuestion(); break
         case "achievements": navVM.navigateToAchievements(); break
+        case "leaderboard": navVM.navigateToAnalytics(); break
         case "library": navVM.navigateToLibrary(); break
         case "session":
             if (chatVM.hasActiveSession) {
@@ -202,6 +231,12 @@ ApplicationWindow {
         function onAuthStateChanged() {
             if (!authVM.isAdmin && navVM.currentViewIndex === 5)
                 navVM.navigateToDashboard()
+            if (authVM.isAuthenticated || authVM.isOfflineGuest) {
+                rootWindow.accountOpen = false
+                navVM.navigateToDashboard()
+            } else {
+                rootWindow.accountOpen = false
+            }
             backendVM.refreshLocalModelStatus()
             if (rootWindow.sidebarSection !== "")
                 achievementsVM.recordTabVisited(rootWindow.sidebarSection)
@@ -212,12 +247,14 @@ ApplicationWindow {
         }
     }
 
-    // Window size and sidebar state survive restarts; every start is a maximized window.
+    // Window size, fullscreen state, and sidebar state survive restarts.
     Settings {
         category: "window"
+        property alias isFullscreen: rootWindow.isFullscreen
         property alias windowedWidth: rootWindow.windowedWidth
         property alias windowedHeight: rootWindow.windowedHeight
         property alias sidebarExpanded: sidebar.expanded
+        property alias sidebarWidth: sidebar.expandedWidth
     }
 
     property bool appliedSavedDevAiMode: false
@@ -398,16 +435,24 @@ ApplicationWindow {
         function onUpdateStateChanged() {
             if (backendVM.updateAvailable && !rootWindow.updateToastShown && !backendVM.isUpdating) {
                 rootWindow.updateToastShown = true
+                const targetVersion = backendVM.latestVersion
                 toast.show(
-                    I18n.t("Доступна нова версія v%1", "New version v%1 is available").arg(backendVM.latestVersion),
+                    I18n.t("Доступна нова версія v%1", "New version v%1 is available").arg(targetVersion),
                     "info",
                     I18n.t("Оновити", "Update"),
-                    () => backendVM.installUpdate()
+                    () => backendVM.installUpdate(),
+                    {
+                        persistent: true,
+                        dedupeKey: "app_update",
+                        secondaryActionLabel: I18n.t("Пропустити цю версію", "Skip this version"),
+                        onSecondaryAction: () => backendVM.skipUpdateVersion(targetVersion)
+                    }
                 )
             }
         }
         function onModelStateTransitioned(state, detail) {
             if (state === "ready") {
+                toast.dismissByKey("local_model_missing")
                 toast.show(I18n.t("Модель %1 завантажено і готово до роботи", "Model %1 loaded and ready").arg(detail), "success")
                 if (!backendVM.hasUserProfile && !rootWindow.profilePromptToastShown) {
                     rootWindow.profilePromptToastShown = true
@@ -415,23 +460,20 @@ ApplicationWindow {
                         I18n.t("Модель готова — налаштуйте адаптивний профіль", "Model ready — configure your adaptive profile"),
                         "info",
                         I18n.t("Налаштувати", "Configure"),
-                        () => rootWindow.openProfileTab(2)
+                        () => rootWindow.openProfileTab(2),
+                        { persistent: true, dedupeKey: "adaptive_profile_prompt" }
                     )
                 }
             } else if (state === "missing") {
-                toast.show(
-                    I18n.t("Локальна модель ще не завантажена — оберіть та завантажте модель", "Local model not downloaded yet — choose & download a model"),
-                    "info",
-                    I18n.t("Обрати модель", "Select model"),
-                    () => rootWindow.openProfileTab(2)
-                )
+                rootWindow.showLocalModelMissingToast()
             } else if (state === "error") {
                 toast.show(detail !== ""
                            ? I18n.t("Помилка моделі: %1", "Model error: %1").arg(detail)
                            : I18n.t("Не вдалося запустити модель", "Failed to load model"),
                            "error",
                            I18n.t("Налаштувати", "Settings"),
-                           () => rootWindow.openProfileTab(2))
+                           () => rootWindow.openProfileTab(2),
+                           { persistent: true, dedupeKey: "local_model_error" })
             }
         }
         function onLocalModelChanged() {
@@ -529,6 +571,19 @@ ApplicationWindow {
         sequence: "F11"
         onActivated: rootWindow.toggleFullscreen()
     }
+    Shortcut {
+        sequence: "F12"
+        onActivated: rootWindow.debugOpen = !rootWindow.debugOpen
+    }
+    Shortcut {
+        sequence: "Ctrl+D"
+        onActivated: rootWindow.debugOpen = !rootWindow.debugOpen
+    }
+    Shortcut {
+        sequence: "Ctrl+8"
+        enabled: !authVM.isLoginModalOpen
+        onActivated: rootWindow.go("leaderboard")
+    }
 
     Item {
         id: windowStage
@@ -561,6 +616,59 @@ ApplicationWindow {
                 current: rootWindow.sidebarSection
                 onNavigate: (target) => rootWindow.go(target)
                 onOpenModelSettings: rootWindow.openProfileTab(2)
+            }
+
+            // Centered resize handle sitting right inside the gap between Sidebar and contentPanel
+            MouseArea {
+                id: sidebarResizeHandle
+                visible: !rootWindow.hideSidebarForChat && sidebar.expanded
+                anchors.left: sidebar.right
+                anchors.right: contentPanel.left
+                anchors.top: shell.top
+                anchors.bottom: shell.bottom
+                z: 10
+                hoverEnabled: true
+                cursorShape: Qt.SplitHCursor
+                property real startX: 0
+                property int startW: Theme.sidebarExpanded
+
+                onPressed: (mouse) => {
+                    sidebar.resizing = true
+                    startX = mapToGlobal(mouse.x, 0).x
+                    startW = sidebar.expandedWidth
+                }
+                onPositionChanged: (mouse) => {
+                    if (pressed) {
+                        const dx = mapToGlobal(mouse.x, 0).x - startX
+                        sidebar.expandedWidth = Math.max(sidebar.minExpandedWidth, Math.min(sidebar.maxExpandedWidth, Math.round(startW + dx)))
+                    }
+                }
+                onReleased: sidebar.resizing = false
+                onCanceled: sidebar.resizing = false
+
+                Rectangle {
+                    id: resizePill
+                    anchors.centerIn: parent
+                    width: sidebarResizeHandle.containsMouse || sidebarResizeHandle.pressed ? 4 : 3
+                    height: sidebarResizeHandle.pressed ? 84 : (sidebarResizeHandle.containsMouse ? 60 : 32)
+                    radius: width / 2
+                    color: sidebarResizeHandle.pressed
+                        ? Theme.blue400
+                        : (sidebarResizeHandle.containsMouse ? Theme.blue500 : Qt.rgba(1, 1, 1, 0.0))
+                    Behavior on width { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                    Behavior on height { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                    Behavior on color { ColorAnimation { duration: 140 } }
+
+                    SoftGlow {
+                        anchors.fill: parent
+                        visible: sidebarResizeHandle.containsMouse || sidebarResizeHandle.pressed
+                        color: Theme.blue400
+                        radius: resizePill.radius
+                        blur: 10
+                        offsetY: 0
+                        strength: sidebarResizeHandle.pressed ? 0.9 : 0.55
+                    }
+                }
             }
 
             Rectangle {
@@ -597,7 +705,7 @@ ApplicationWindow {
                     StudyPlanView {}       // 8
                     DailyQuestionView {}   // 9
                     AchievementsView {}    // 10
-                    Item {}                // 11: reserved (Progress moved into Profile)
+                    LeaderboardView {}     // 11: standalone Leaderboard + mini-game
                     LibraryView {}         // 12
                     AccountView { id: accountView } // 13: local page, see accountOpen
                 }
@@ -745,5 +853,18 @@ ApplicationWindow {
 
     SplashOverlay {
         anchors.fill: parent
+    }
+
+    DebugOverlay {
+        id: debugInspector
+        transientParent: rootWindow
+        open: rootWindow.debugOpen
+        dockRight: rootWindow.pageIndex === 3
+        onCloseRequested: rootWindow.debugOpen = false
+        onAiSettingsChosen: (provider, bypass) => {
+            devSettings.aiProvider = provider
+            devSettings.bypassLocalModels = bypass
+            devSettings.hasSavedAiMode = true
+        }
     }
 }

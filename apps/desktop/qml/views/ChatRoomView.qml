@@ -15,8 +15,40 @@ AppPage {
     property bool active_: StackLayout.isCurrentItem
     property bool avatarAllowed: true
     property bool sidebarExpanded: true
-    property bool chatOpen: false
+    property bool chatOpen: true
+    property int chatDrawerWidth: 390
+    property int reviewQuestionIndex: -1   // -1 = live current question, >= 0 = read-only review
+    property bool aiTurnActive: false
     property bool devicePromptShownThisRun: false
+
+    function syncTurnHighlight() {
+        const wantAi = chatVM.isBusy || (chatVM.messagesModel.count > 0 && !chatVM.subtitleFromCandidate && !chatVM.awaitingNextAction)
+        if (wantAi !== page.aiTurnActive) {
+            turnHighlightTimer.restart()
+        }
+    }
+
+    Timer {
+        id: turnHighlightTimer
+        interval: 500
+        onTriggered: {
+            page.aiTurnActive = chatVM.isBusy || (chatVM.messagesModel.count > 0 && !chatVM.subtitleFromCandidate && !chatVM.awaitingNextAction)
+        }
+    }
+
+    onActive_Changed: {
+        if (active_) {
+            chatOpen = true
+            reviewQuestionIndex = -1
+        }
+    }
+
+    // Escape switches from active Chat back to the Sidebar.
+    Shortcut {
+        sequence: "Escape"
+        enabled: page.active_ && page.chatOpen && !deviceSettings.open
+        onActivated: page.chatOpen = false
+    }
     // Which mic started the recording: "input" (chat field) dictates into the answer box,
     // "send" (panel or shortcut with the chat closed) sends the answer at once.
     property string micTarget: "send"
@@ -49,7 +81,12 @@ AppPage {
 
     Connections {
         target: chatVM
-        function onMessagesChanged() { page.updateHeldAnswer() }
+        function onMessagesChanged() {
+            page.updateHeldAnswer()
+            page.syncTurnHighlight()
+        }
+        function onBusyChanged() { page.syncTurnHighlight() }
+        function onActionStateChanged() { page.syncTurnHighlight() }
     }
 
     function showVoiceResult(text, problem) {
@@ -407,16 +444,18 @@ AppPage {
         Layout.fillHeight: true
         spacing: 14
 
-        // LEFT (Replaces Sidebar when opened): Meeting Chat Drawer
+        // LEFT (Replaces Sidebar when opened): Resizable Meeting Chat Drawer
         Rectangle {
             id: chatDrawer
             visible: page.chatOpen
-            Layout.preferredWidth: Math.min(430, Math.max(330, Math.round(page.width * 0.34)))
+            Layout.preferredWidth: Math.min(Math.max(300, page.chatDrawerWidth), Math.max(340, Math.round(page.width * 0.50)))
+            Layout.minimumWidth: 300
             Layout.fillHeight: true
             radius: Theme.radiusLg
             color: "#0b0d12"
-            border.width: 1
-            border.color: Theme.borderGlass
+            border.width: page.aiTurnActive ? 1 : 1.5
+            border.color: page.aiTurnActive ? Theme.borderGlass : Theme.alpha(Theme.emerald500, 0.55)
+            Behavior on border.color { ColorAnimation { duration: 350; easing.type: Easing.InOutCubic } }
             clip: true
 
             ColumnLayout {
@@ -424,10 +463,10 @@ AppPage {
                 anchors.margins: 14
                 spacing: 10
 
-                // Drawer Header
+                // Drawer Header with N/5 review arrows
                 RowLayout {
                     Layout.fillWidth: true
-                    spacing: 8
+                    spacing: 6
 
                     PulseDot {
                         color: chatVM.isBusy ? Theme.blue400 : Theme.emerald500
@@ -435,32 +474,91 @@ AppPage {
                         pinging: chatVM.isBusy
                     }
 
+                    readonly property int liveNumber: chatVM.questionNumber >= 0
+                        ? chatVM.questionNumber
+                        : Math.min(chatVM.totalQuestions, chatVM.candidateAnswersCount + (chatVM.awaitingNextAction ? 0 : 1))
+
+                    AbstractButton {
+                        id: prevQBtn
+                        implicitWidth: 24
+                        implicitHeight: 24
+                        hoverEnabled: true
+                        enabled: (page.reviewQuestionIndex < 0 ? parent.liveNumber : page.reviewQuestionIndex) > 1
+                        onClicked: {
+                            const current = page.reviewQuestionIndex < 0 ? parent.liveNumber : page.reviewQuestionIndex
+                            page.reviewQuestionIndex = Math.max(1, current - 1)
+                        }
+                        background: Rectangle {
+                            radius: Theme.radiusSm
+                            color: prevQBtn.hovered && prevQBtn.enabled ? Qt.rgba(1, 1, 1, 0.08) : "transparent"
+                        }
+                        contentItem: Icon {
+                            anchors.centerIn: parent
+                            name: "chevron-left"
+                            size: 14
+                            color: prevQBtn.enabled ? Theme.zinc200 : Theme.zinc600
+                        }
+                        AppToolTip {
+                            visible: prevQBtn.hovered && prevQBtn.enabled
+                            text: I18n.t("Попереднє питання", "Previous question")
+                        }
+                    }
+
                     MonoText {
-                        // The server reports the question number; a demo session counts answers itself.
-                        readonly property int number: chatVM.questionNumber >= 0
-                            ? chatVM.questionNumber
-                            : Math.min(chatVM.totalQuestions, chatVM.candidateAnswersCount + (chatVM.awaitingNextAction ? 0 : 1))
+                        readonly property int shownNum: page.reviewQuestionIndex >= 0
+                            ? page.reviewQuestionIndex
+                            : parent.liveNumber
                         Layout.fillWidth: true
+                        horizontalAlignment: Text.AlignHCenter
                         caps: true
-                        text: number === 0
-                            ? (chatVM.sessionLanguage === "uk" ? "Чат · Знайомство" : qsTr("Chat · Intro"))
-                            : (chatVM.sessionLanguage === "uk"
-                                ? "Чат · Питання %1/%2".arg(number).arg(chatVM.totalQuestions)
-                                : qsTr("Chat · Q %1/%2").arg(number).arg(chatVM.totalQuestions))
-                        color: Theme.zinc200
+                        text: shownNum === 0
+                            ? (chatVM.sessionLanguage === "uk" ? "Знайомство" : "Intro")
+                            : (page.reviewQuestionIndex >= 0
+                                ? I18n.t("Огляд %1/%2", "Review %1/%2").arg(shownNum).arg(chatVM.totalQuestions)
+                                : I18n.t("Питання %1/%2", "Question %1/%2").arg(shownNum).arg(chatVM.totalQuestions))
+                        color: page.reviewQuestionIndex >= 0 ? Theme.amber300 : Theme.zinc200
                         font.pixelSize: Typography.xs
                         font.weight: Typography.semibold
                     }
 
-                    TactileButton {
-                        variant: "ghost"
-                        text: "✕"
-                        fontSize: Typography.xs
-                        leftPadding: 10
-                        rightPadding: 10
-                        implicitHeight: 28
-                        onClicked: page.chatOpen = false
+                    AbstractButton {
+                        id: nextQBtn
+                        implicitWidth: 24
+                        implicitHeight: 24
+                        hoverEnabled: true
+                        enabled: page.reviewQuestionIndex >= 0
+                        onClicked: {
+                            if (page.reviewQuestionIndex + 1 >= parent.liveNumber)
+                                page.reviewQuestionIndex = -1
+                            else
+                                page.reviewQuestionIndex = page.reviewQuestionIndex + 1
+                        }
+                        background: Rectangle {
+                            radius: Theme.radiusSm
+                            color: nextQBtn.hovered && nextQBtn.enabled ? Qt.rgba(1, 1, 1, 0.08) : "transparent"
+                        }
+                        contentItem: Icon {
+                            anchors.centerIn: parent
+                            name: "chevron-right"
+                            size: 14
+                            color: nextQBtn.enabled ? Theme.zinc200 : Theme.zinc600
+                        }
+                        AppToolTip {
+                            visible: nextQBtn.hovered && nextQBtn.enabled
+                            text: I18n.t("Наступне питання", "Next question")
+                        }
                     }
+                }
+
+                // Read-only review banner when viewing an earlier question
+                AlertBox {
+                    visible: page.reviewQuestionIndex >= 0
+                    Layout.fillWidth: true
+                    tone: "info"
+                    text: I18n.t(
+                        "Режим перегляду питання %1. Натисніть «→», щоб повернутися до поточного.",
+                        "Viewing question %1 (read-only). Click → to return to the current question."
+                    ).arg(page.reviewQuestionIndex)
                 }
 
                 Rectangle {
@@ -622,7 +720,7 @@ AppPage {
                         id: input
                         anchors.fill: parent
                         trailingSpace: 92
-                        enabled: !chatVM.isCompleting && !chatVM.awaitingNextAction && !micService.transcribing
+                        enabled: page.reviewQuestionIndex < 0 && !chatVM.isCompleting && !chatVM.awaitingNextAction && !micService.transcribing
                         placeholderText: micService.muted
                             ? (chatVM.sessionLanguage === "uk"
                                 ? "Мікрофон у муті (%1 — увімкнути)".arg(settingsVM.micMuteShortcut)
@@ -893,10 +991,73 @@ AppPage {
             }
         }
 
-        // RIGHT: the AI interviewer stage + controls bar
+        // Resizable vertical divider + centered Chat ↔ Sidebar toggle pill on right edge of chat
+        Item {
+            Layout.preferredWidth: 16
+            Layout.fillHeight: true
+
+            // Resize handle (active when chat is open)
+            MouseArea {
+                visible: page.chatOpen
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.SplitHCursor
+                property real startX: 0
+                property int startWidth: 390
+                onPressed: (mouse) => {
+                    startX = mapToGlobal(mouse.x, 0).x
+                    startWidth = page.chatDrawerWidth
+                }
+                onPositionChanged: (mouse) => {
+                    if (pressed) {
+                        const dx = mapToGlobal(mouse.x, 0).x - startX
+                        page.chatDrawerWidth = Math.max(300, Math.min(580, Math.round(startWidth + dx)))
+                        Qt.callLater(page.syncAvatarViewport)
+                    }
+                }
+            }
+
+            AbstractButton {
+                id: edgeSwapBtn
+                anchors.centerIn: parent
+                width: hovered ? 22 : 14
+                height: hovered ? 58 : 44
+                Behavior on width { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                Behavior on height { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                hoverEnabled: true
+                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                onClicked: page.chatOpen = !page.chatOpen
+                z: 5
+
+                background: Rectangle {
+                    radius: width / 2
+                    color: edgeSwapBtn.hovered ? Theme.blue600 : Theme.alpha(Theme.zinc700, 0.75)
+                    border.width: 1
+                    border.color: edgeSwapBtn.hovered ? Theme.blue400 : Theme.borderStrong
+                    Behavior on color { ColorAnimation { duration: 150 } }
+                }
+                contentItem: Icon {
+                    anchors.centerIn: parent
+                    name: "arrow-left-right"
+                    size: 13
+                    color: edgeSwapBtn.hovered ? Theme.textOnAccent : Theme.zinc200
+                    rotation: page.chatOpen ? 0 : 180
+                    Behavior on rotation { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+                }
+                AppToolTip {
+                    side: "left"
+                    delay: 180
+                    visible: edgeSwapBtn.hovered
+                    text: page.chatOpen
+                        ? I18n.t("Сховати чат і показати меню (Esc)", "Hide chat and show sidebar (Esc)")
+                        : I18n.t("Відкрити чат і сховати меню", "Open chat and hide sidebar")
+                }
+            }
+        }
+
+        // RIGHT: 3D Interviewer Tile
         ColumnLayout {
             Layout.fillWidth: true
-            Layout.minimumWidth: 320
             Layout.fillHeight: true
             spacing: 10
 
@@ -913,8 +1074,9 @@ AppPage {
                     Layout.preferredWidth: 1
                     radius: Theme.radiusLg
                     color: "#0c111b"
-                    border.width: avatarHost.ready ? 1.5 : 1
-                    border.color: avatarHost.ready ? Theme.alpha(Theme.blue500, 0.48) : Theme.borderGlass
+                    border.width: page.aiTurnActive ? 2 : 1
+                    border.color: page.aiTurnActive ? Theme.alpha(Theme.blue400, 0.85) : Theme.borderGlass
+                    Behavior on border.color { ColorAnimation { duration: 350; easing.type: Easing.InOutCubic } }
                     clip: true
 
                     ColumnLayout {
@@ -1146,7 +1308,7 @@ AppPage {
                 readonly property real rareWidth: volumeLabel.implicitWidth + volumeSlider.Layout.preferredWidth + 32
                     + beepToggleBtn.implicitWidth + 4 * toolbarRow.spacing
                     + (chatVM.avatarOutputMode === "sound" ? soundCycleBtn.implicitWidth + toolbarRow.spacing : 0)
-                readonly property real labelsWidth: devicesLabel.advanceWidth + chatLabel.advanceWidth + 2 * devicesBtn.spacing + 8
+                readonly property real labelsWidth: devicesLabel.advanceWidth + devicesBtn.spacing + 8
                 function fit() {
                     const full = toolbarRow.implicitWidth + 24 + statusRoom
                         + (rareInMenu ? rareWidth : 0) + (compact ? labelsWidth : 0)
@@ -1163,11 +1325,6 @@ AppPage {
                     font.pixelSize: Typography.xs
                     font.weight: Typography.semibold
                     text: chatVM.sessionLanguage === "uk" ? "Пристрої" : qsTr("Devices")
-                }
-                TextMetrics {
-                    id: chatLabel
-                    font: devicesLabel.font
-                    text: chatToggleBtn.label
                 }
                 // The mic button keeps the width of its longest label, so the panel does not
                 // jump (or push controls into «⋮») when the label changes while recording.
@@ -1569,27 +1726,6 @@ AppPage {
                         }
                     }
 
-                    TactileButton {
-                        id: chatToggleBtn
-                        variant: page.chatOpen ? "secondary" : "primary"
-                        glow: !page.chatOpen
-                        readonly property string label: page.chatOpen
-                            ? (chatVM.sessionLanguage === "uk" ? "Сховати чат" : qsTr("Hide chat"))
-                            : (chatVM.sessionLanguage === "uk" ? "Чат / Відповісти" : qsTr("Chat / Answer"))
-                        text: toolbar.compact ? "" : label
-                        Accessible.name: label
-                        iconLeft: "bot"
-                        iconSize: 15
-                        fontSize: Typography.xs
-                        leftPadding: toolbar.compact ? 10 : 14
-                        rightPadding: toolbar.compact ? 10 : 14
-                        implicitHeight: 36
-                        onClicked: page.chatOpen = !page.chatOpen
-                        AppToolTip {
-                            visible: toolbar.compact && chatToggleBtn.hovered
-                            text: chatToggleBtn.label
-                        }
-                    }
                 }
             }
         }

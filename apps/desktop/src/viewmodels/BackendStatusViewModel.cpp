@@ -15,6 +15,8 @@
 #include <QPointer>
 #include <QProcessEnvironment>
 #include <QSet>
+#include <QSettings>
+#include <QDateTime>
 #include <QStandardPaths>
 #include <QStorageInfo>
 #include <QTcpSocket>
@@ -91,6 +93,11 @@ BackendStatusViewModel::BackendStatusViewModel(std::shared_ptr<network::ApiClien
 
     loadPersistedModelConfig();
     loadUserProfile();
+
+    {
+        QSettings settings(QStringLiteral("DevDialogue"), QStringLiteral("DevDialogue"));
+        m_skippedUpdateVersion = settings.value(QStringLiteral("updates/skippedVersion")).toString().trimmed();
+    }
 
     m_backendBootTimer.setInterval(250);
     connect(&m_backendBootTimer, &QTimer::timeout, this, [this]() {
@@ -2069,21 +2076,95 @@ bool BackendStatusViewModel::isRemoteVersionNewer(const QString& remoteVersion, 
     return QVersionNumber::compare(remoteVer, localVer) > 0;
 }
 
+void BackendStatusViewModel::skipUpdateVersion(const QString& version) {
+    const QString cleaned = version.trimmed();
+    if (cleaned.isEmpty()) {
+        return;
+    }
+    m_skippedUpdateVersion = cleaned;
+    QSettings settings(QStringLiteral("DevDialogue"), QStringLiteral("DevDialogue"));
+    settings.setValue(QStringLiteral("updates/skippedVersion"), m_skippedUpdateVersion);
+    if (m_latestVersion.compare(m_skippedUpdateVersion, Qt::CaseInsensitive) == 0) {
+        m_updateAvailable = false;
+    }
+    emit updateStateChanged();
+}
+
+void BackendStatusViewModel::appendConsoleLog(const QString& level, const QString& source, const QString& message) {
+    const QString trimmed = message.trimmed();
+    if (trimmed.isEmpty()) {
+        return;
+    }
+    const QString lvl = level.trimmed().toLower().isEmpty() ? QStringLiteral("info") : level.trimmed().toLower();
+    QVariantMap entry;
+    entry.insert(QStringLiteral("time"), QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss")));
+    entry.insert(QStringLiteral("level"), lvl);
+    entry.insert(QStringLiteral("source"), source.trimmed().isEmpty() ? QStringLiteral("App") : source.trimmed());
+    entry.insert(QStringLiteral("message"), trimmed);
+    m_consoleLogs.prepend(entry);
+    constexpr int MaxLogs = 300;
+    while (m_consoleLogs.size() > MaxLogs) {
+        m_consoleLogs.removeLast();
+    }
+    if (lvl == QLatin1String("error") || lvl == QLatin1String("warning") || lvl == QLatin1String("warn")) {
+        int count = 0;
+        for (const auto& item : m_consoleLogs) {
+            const QString l = item.toMap().value(QStringLiteral("level")).toString();
+            if (l == QLatin1String("error") || l == QLatin1String("warning") || l == QLatin1String("warn")) {
+                ++count;
+            }
+        }
+        m_consoleErrorCount = count;
+    }
+    emit consoleLogsChanged();
+}
+
+void BackendStatusViewModel::clearConsoleLogs() {
+    m_consoleLogs.clear();
+    m_consoleErrorCount = 0;
+    emit consoleLogsChanged();
+}
+
+void BackendStatusViewModel::copyConsoleLogs() const {
+    QStringList lines;
+    lines.reserve(m_consoleLogs.size());
+    for (const auto& item : m_consoleLogs) {
+        const QVariantMap m = item.toMap();
+        lines.append(QStringLiteral("[%1] [%2] [%3] %4")
+                         .arg(m.value(QStringLiteral("time")).toString(),
+                              m.value(QStringLiteral("level")).toString().toUpper(),
+                              m.value(QStringLiteral("source")).toString(),
+                              m.value(QStringLiteral("message")).toString()));
+    }
+    if (QClipboard* cb = QGuiApplication::clipboard()) {
+        cb->setText(lines.join(QLatin1Char('\n')));
+    }
+}
+
 void BackendStatusViewModel::applyUpdateCheckResult(const QString& remoteVersion, const QString& remoteCommit,
                                                     const QString& installerUrl, const QString& sha256,
                                                     bool silent) {
     const QString localVersion = QCoreApplication::applicationVersion();
-    const bool newerVersion = isRemoteVersionNewer(remoteVersion, localVersion);
+    const QString localCommit = currentCommit().trimmed().toLower();
+    const QString cleanRemoteCommit = remoteCommit.trimmed().toLower();
+    const bool sameCommit = !localCommit.isEmpty() && !cleanRemoteCommit.isEmpty()
+        && localCommit != QLatin1String("unknown")
+        && (cleanRemoteCommit.startsWith(localCommit) || localCommit.startsWith(cleanRemoteCommit));
+    const bool newerVersion = !sameCommit && isRemoteVersionNewer(remoteVersion, localVersion);
+    const bool skipped = !m_skippedUpdateVersion.isEmpty()
+        && remoteVersion.compare(m_skippedUpdateVersion, Qt::CaseInsensitive) == 0;
 
     m_isCheckingUpdates = false;
     m_latestVersion = remoteVersion;
     m_latestCommit = remoteCommit;
     m_latestInstallerUrl = installerUrl;
     m_latestInstallerSha256 = sha256;
-    m_updateAvailable = !installerUrl.isEmpty() && newerVersion;
+    m_updateAvailable = !installerUrl.isEmpty() && newerVersion && !skipped;
     m_updateStatusText = m_updateAvailable
         ? tr("Доступне оновлення v%1").arg(remoteVersion)
-        : (silent ? QString() : tr("Встановлена актуальна версія (v%1)").arg(localVersion));
+        : (sameCommit
+               ? (silent ? QString() : tr("Встановлена актуальна версія (коміт %1)").arg(localCommit))
+               : (silent ? QString() : tr("Встановлена актуальна версія (v%1)").arg(localVersion)));
     emit updateStateChanged();
 }
 

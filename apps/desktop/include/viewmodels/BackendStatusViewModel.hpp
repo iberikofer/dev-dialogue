@@ -26,6 +26,8 @@ class BackendStatusViewModel : public QObject {
     Q_PROPERTY(QVariantMap debugAi READ debugAi NOTIFY debugInfoChanged)
     Q_PROPERTY(QVariantList debugQuestionsPool READ debugQuestionsPool NOTIFY debugInfoChanged)
     Q_PROPERTY(QVariantList debugTrace READ debugTrace NOTIFY debugInfoChanged)
+    Q_PROPERTY(QVariantList consoleLogs READ consoleLogs NOTIFY consoleLogsChanged)
+    Q_PROPERTY(int consoleErrorCount READ consoleErrorCount NOTIFY consoleLogsChanged)
     Q_PROPERTY(QString aiProvider READ aiProvider NOTIFY localModelChanged)
     Q_PROPERTY(bool localModelRequired READ localModelRequired NOTIFY localModelChanged)
     Q_PROPERTY(bool bypassLocalModels READ bypassLocalModels NOTIFY localModelChanged)
@@ -84,6 +86,7 @@ class BackendStatusViewModel : public QObject {
     Q_PROPERTY(QString servicesActionText READ servicesActionText NOTIFY localModelChanged)
     Q_PROPERTY(QString currentCommit READ currentCommit CONSTANT)
     Q_PROPERTY(bool updateAvailable READ updateAvailable NOTIFY updateStateChanged)
+    Q_PROPERTY(QString skippedUpdateVersion READ skippedUpdateVersion NOTIFY updateStateChanged)
     Q_PROPERTY(bool isCheckingUpdates READ isCheckingUpdates NOTIFY updateStateChanged)
     Q_PROPERTY(QString latestVersion READ latestVersion NOTIFY updateStateChanged)
     Q_PROPERTY(QString latestCommit READ latestCommit NOTIFY updateStateChanged)
@@ -117,6 +120,8 @@ public:
     QVariantMap debugAi() const { return m_debugAi; }
     QVariantList debugQuestionsPool() const { return m_debugQuestionsPool; }
     QVariantList debugTrace() const { return m_debugTrace; }
+    QVariantList consoleLogs() const { return m_consoleLogs; }
+    int consoleErrorCount() const { return m_consoleErrorCount; }
     QString aiProvider() const { return m_aiProvider; }
     bool localModelRequired() const { return m_localModelRequired; }
     bool bypassLocalModels() const { return m_bypassLocalModels; }
@@ -197,7 +202,11 @@ public:
     Q_INVOKABLE void saveManualUserProfile(const QVariantMap& fields);
     Q_INVOKABLE void setAdaptiveModeAndRestart(bool enabled);
     Q_INVOKABLE void checkForUpdates(bool silent = true);
+    Q_INVOKABLE void skipUpdateVersion(const QString& version);
     Q_INVOKABLE void installUpdate();
+    Q_INVOKABLE void appendConsoleLog(const QString& level, const QString& source, const QString& message);
+    Q_INVOKABLE void clearConsoleLogs();
+    Q_INVOKABLE void copyConsoleLogs() const;
     Q_INVOKABLE void refreshFeatureFlags();
     Q_INVOKABLE void openAppFolder() const;
     Q_INVOKABLE void copyAppPath() const;
@@ -220,6 +229,7 @@ public:
 
     QString currentCommit() const;
     bool updateAvailable() const { return m_updateAvailable; }
+    QString skippedUpdateVersion() const { return m_skippedUpdateVersion; }
     bool isCheckingUpdates() const { return m_isCheckingUpdates; }
     QString latestVersion() const { return m_latestVersion; }
     QString latestCommit() const { return m_latestCommit; }
@@ -237,6 +247,7 @@ signals:
     void dbSwitchingChanged();
     void aiSwitchingChanged();
     void debugInfoChanged();
+    void consoleLogsChanged();
     void localModelChanged();
     void hardwareInfoChanged();
     void userProfileChanged();
@@ -284,6 +295,8 @@ private:
     QVariantMap m_debugAi;
     QVariantList m_debugQuestionsPool;
     QVariantList m_debugTrace;
+    QVariantList m_consoleLogs;
+    int m_consoleErrorCount{0};
     QString m_aiProvider{QStringLiteral("Ollama")};
     bool m_localModelRequired{true};
     bool m_bypassLocalModels{false};
@@ -334,6 +347,7 @@ private:
     bool m_isManagingServices{false};
     QString m_servicesActionText;
     bool m_updateAvailable{false};
+    QString m_skippedUpdateVersion;
     bool m_isCheckingUpdates{false};
     QString m_latestVersion;
     QString m_latestCommit;

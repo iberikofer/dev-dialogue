@@ -1,12 +1,14 @@
 pragma ComponentBehavior: Bound
+import QtCore
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import QtQuick.Window
 import DevDialogue.App
 
-// Live developer debug inspector (Delete / F12 / Ctrl+D / Debug button):
-// hosted in a dedicated frameless Window so it stays above native WebView2 child HWNDs.
+// Live developer debug inspector (F12 / Ctrl+D):
+// Hosted in a dedicated frameless Tool Window owned by the main window so it renders above
+// native WebView2 child HWNDs while dropping behind other apps when Dev Dialogue loses focus.
 Window {
     id: root
 
@@ -14,11 +16,28 @@ Window {
     property bool dockRight: false
     property bool pinned: false
     property bool hasCustomPosition: false
-    readonly property int dialogPadding: 20
+    property bool hasCustomSize: false
+    property int customWidth: 600
+    property int customHeight: 740
+    property int savedX: 0
+    property int savedY: 0
+    readonly property int minWinWidth: 440
+    readonly property int minWinHeight: 380
+    readonly property int dialogPadding: 18
     readonly property var ownerWin: transientParent
     readonly property int ownerW: ownerWin ? ownerWin.width : 1280
     readonly property int ownerH: ownerWin ? ownerWin.height : 820
-    readonly property real maxBodyHeight: Math.max(120, ownerH * 0.9 - dialogPadding * 2)
+    readonly property real maxBodyHeight: Math.max(120, height - headerBar.implicitHeight - dialogPadding * 2 - 20)
+
+    Settings {
+        category: "debugWindow"
+        property alias savedWidth: root.customWidth
+        property alias savedHeight: root.customHeight
+        property alias savedX: root.savedX
+        property alias savedY: root.savedY
+        property alias hasCustomSize: root.hasCustomSize
+        property alias hasCustomPosition: root.hasCustomPosition
+    }
 
     signal closeRequested()
     signal aiSettingsChosen(string provider, bool bypassLocalModels)
@@ -68,20 +87,51 @@ Window {
         onTriggered: root.ensureVisibleOnScreen()
     }
 
-    onXChanged: if (open) screenClampTimer.restart()
-    onYChanged: if (open) screenClampTimer.restart()
+    onXChanged: {
+        if (open) {
+            savedX = x
+            screenClampTimer.restart()
+        }
+    }
+    onYChanged: {
+        if (open) {
+            savedY = y
+            screenClampTimer.restart()
+        }
+    }
+    onWidthChanged: {
+        if (open && width >= minWinWidth) {
+            customWidth = width
+            hasCustomSize = true
+        }
+    }
+    onHeightChanged: {
+        if (open && height >= minWinHeight) {
+            customHeight = height
+            hasCustomSize = true
+        }
+    }
 
     visible: open
-    flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
+    flags: Qt.Tool | Qt.FramelessWindowHint
     color: "transparent"
-    width: Math.min(dockRight ? Math.min(580, Math.max(460, Math.round(ownerW * 0.44))) : 860, ownerW - 32)
-    height: Math.min(headerBar.implicitHeight + 12 + debugContentCol.implicitHeight + dialogPadding * 2, ownerH - 32)
+    minimumWidth: minWinWidth
+    minimumHeight: minWinHeight
+    width: hasCustomSize ? Math.max(minWinWidth, Math.min(customWidth, ownerW + 200))
+                         : Math.min(dockRight ? Math.min(580, Math.max(460, Math.round(ownerW * 0.44))) : 820, ownerW - 32)
+    height: hasCustomSize ? Math.max(minWinHeight, Math.min(customHeight, ownerH + 200))
+                          : Math.min(720, ownerH - 32)
 
     onOpenChanged: {
         if (open) {
             backendVM.refreshDebugInfo()
-            if (!pinned || !hasCustomPosition)
+            if (hasCustomPosition) {
+                x = savedX
+                y = savedY
+                ensureVisibleOnScreen()
+            } else {
                 positionRelativeToOwner()
+            }
             raise()
             requestActivate()
         }
@@ -416,7 +466,130 @@ Window {
                     }
                 }
 
-                // ------------------------------------------- 3D Avatar Voice, Sound & Wardrobe Studio
+                // ------------------------------------------- Error & Warning Console (before 3D Avatar Studio)
+                Rectangle {
+                    Layout.fillWidth: true
+                    implicitHeight: consoleCol.implicitHeight + 20
+                    radius: Theme.radiusMd
+                    color: root.blobColor
+                    border.width: 1
+                    border.color: backendVM.consoleErrorCount > 0 ? Theme.alpha(Theme.red500, 0.45) : root.blobBorderColor
+
+                    ColumnLayout {
+                        id: consoleCol
+                        anchors.fill: parent
+                        anchors.margins: 10
+                        spacing: 8
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+                            MonoText {
+                                Layout.fillWidth: true
+                                caps: true
+                                text: I18n.t("Консоль помилок і попереджень (%1)", "Errors & Warnings Console (%1)").arg(backendVM.consoleLogs.length)
+                                color: Theme.zinc200
+                                font.pixelSize: Typography.micro
+                                font.weight: Typography.semibold
+                                elide: Text.ElideRight
+                            }
+                            Badge {
+                                visible: backendVM.consoleErrorCount > 0
+                                tone: "red"
+                                mono: true
+                                text: backendVM.consoleErrorCount
+                                fontSize: Typography.micro
+                            }
+                            TactileButton {
+                                variant: "secondary"
+                                text: I18n.t("Скопіювати", "Copy")
+                                fontSize: Typography.micro
+                                leftPadding: 8
+                                rightPadding: 8
+                                implicitHeight: 24
+                                enabled: backendVM.consoleLogs.length > 0
+                                onClicked: backendVM.copyConsoleLogs()
+                            }
+                            TactileButton {
+                                variant: "secondary"
+                                text: I18n.t("Очистити", "Clear")
+                                fontSize: Typography.micro
+                                leftPadding: 8
+                                rightPadding: 8
+                                implicitHeight: 24
+                                enabled: backendVM.consoleLogs.length > 0
+                                onClicked: backendVM.clearConsoleLogs()
+                            }
+                        }
+
+                        Rectangle {
+                            Layout.fillWidth: true
+                            implicitHeight: 130
+                            radius: Theme.radiusSm
+                            color: Theme.alpha("#090b10", 0.9)
+                            border.width: 1
+                            border.color: Theme.borderFaint
+                            clip: true
+
+                            AppText {
+                                anchors.centerIn: parent
+                                visible: backendVM.consoleLogs.length === 0
+                                text: I18n.t("Помилок і попереджень немає", "No errors or warnings")
+                                color: Theme.zinc500
+                                font.pixelSize: Typography.xs
+                            }
+
+                            ListView {
+                                id: consoleList
+                                anchors.fill: parent
+                                anchors.margins: 6
+                                spacing: 4
+                                clip: true
+                                boundsBehavior: Flickable.StopAtBounds
+                                model: backendVM.consoleLogs
+                                ScrollBar.vertical: ScrollBar {
+                                    policy: ScrollBar.AsNeeded
+                                    implicitWidth: 10
+                                    contentItem: Rectangle {
+                                        radius: 4
+                                        color: Theme.zinc600
+                                    }
+                                    background: Rectangle { color: Qt.rgba(1, 1, 1, 0.04); radius: 4 }
+                                }
+
+                                delegate: RowLayout {
+                                    required property var modelData
+                                    width: ListView.view.width - 10
+                                    spacing: 6
+                                    MonoText {
+                                        text: modelData.time || ""
+                                        color: Theme.zinc500
+                                        font.pixelSize: Typography.micro
+                                    }
+                                    Badge {
+                                        tone: modelData.level === "error" ? "red" : (modelData.level === "warn" || modelData.level === "warning" ? "amber" : "blue")
+                                        mono: true
+                                        text: (modelData.level || "info").toUpperCase()
+                                        fontSize: Typography.micro
+                                    }
+                                    MonoText {
+                                        text: "[" + (modelData.source || "App") + "]"
+                                        color: Theme.zinc400
+                                        font.pixelSize: Typography.micro
+                                    }
+                                    MonoText {
+                                        Layout.fillWidth: true
+                                        text: modelData.message || ""
+                                        color: modelData.level === "error" ? Theme.red200 : Theme.zinc200
+                                        font.pixelSize: Typography.micro
+                                        wrapMode: Text.WordWrap
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 Rectangle {
                     Layout.fillWidth: true
                     implicitHeight: avatarStudioCol.implicitHeight + 22
@@ -678,133 +851,138 @@ Window {
                     }
                 }
 
-                // ------------------------------------------- Visual Camera Evaluation
-                Rectangle {
+                // ------------------------------------------- Visual Camera Evaluation (hidden when webcamService is unavailable)
+                Loader {
                     Layout.fillWidth: true
-                    implicitHeight: visionCol.implicitHeight + 24
-                    radius: Theme.radiusMd
-                    color: root.blobColor
-                    border.width: 1
-                    border.color: webcamService.active && webcamService.hasFrame
-                        ? Theme.alpha(Theme.emerald500, 0.45)
-                        : root.blobBorderColor
+                    active: typeof webcamService !== "undefined" && webcamService !== null
+                    visible: active
+                    sourceComponent: Rectangle {
+                        width: parent ? parent.width : 0
+                        implicitHeight: visionCol.implicitHeight + 24
+                        radius: Theme.radiusMd
+                        color: root.blobColor
+                        border.width: 1
+                        border.color: webcamService.active && webcamService.hasFrame
+                            ? Theme.alpha(Theme.emerald500, 0.45)
+                            : root.blobBorderColor
 
-                    ColumnLayout {
-                        id: visionCol
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.top: parent.top
-                        anchors.margins: 12
-                        spacing: 10
+                        ColumnLayout {
+                            id: visionCol
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.margins: 12
+                            spacing: 10
 
-                        RowLayout {
-                            Layout.fillWidth: true
-                            spacing: 8
-
-                            Icon { name: "video"; size: 15; color: Theme.blue400 }
-                            AppText {
+                            RowLayout {
                                 Layout.fillWidth: true
-                                text: (!backendVM.bypassLocalModels && backendVM.aiProvider === "Ollama")
-                                    ? qsTr("Оцінка візуалу (Камера · 30 FPS CV + %1)").arg(webcamService.visionModelName)
-                                    : qsTr("Оцінка візуалу (Камера · 30 FPS CV)")
-                                font.pixelSize: Typography.xs
-                                font.weight: Typography.bold
-                                elide: Text.ElideRight
-                            }
-                            Badge {
-                                tone: webcamService.personPresent ? "blue" : "rose"
-                                mono: true
-                                text: webcamService.detectedEmotionLabel
-                                fontSize: Typography.micro
-                            }
-                            Badge {
-                                tone: webcamService.visualScore >= 75 ? "emerald" : (webcamService.visualScore >= 45 ? "amber" : "rose")
-                                mono: true
-                                text: webcamService.visualScore + "/100"
-                                fontSize: Typography.micro
-                            }
-                            MonoText {
-                                text: "%1 FPS · %2 VLM".arg(webcamService.visionFps).arg(webcamService.visionSamplesCount)
-                                color: Theme.zinc400
-                                font.pixelSize: Typography.micro
-                            }
-                        }
+                                spacing: 8
 
-                        GridLayout {
-                            Layout.fillWidth: true
-                            columns: 3
-                            columnSpacing: 10
-                            rowSpacing: 6
-
-                            Repeater {
-                                model: [
-                                    { label: qsTr("Наявність"), score: webcamService.presenceScore },
-                                    { label: qsTr("Руки"), score: webcamService.handsScore },
-                                    { label: qsTr("Освітлення"), score: webcamService.lightingScore },
-                                    { label: qsTr("Вигляд"), score: webcamService.appearanceScore },
-                                    { label: qsTr("Постава"), score: webcamService.postureScore },
-                                    { label: qsTr("Емоції"), score: webcamService.emotionScore }
-                                ]
-                                ColumnLayout {
-                                    id: vCell
-                                    required property var modelData
+                                Icon { name: "video"; size: 15; color: Theme.blue400 }
+                                AppText {
                                     Layout.fillWidth: true
-                                    spacing: 3
+                                    text: (!backendVM.bypassLocalModels && backendVM.aiProvider === "Ollama")
+                                        ? qsTr("Оцінка візуалу (Камера · 30 FPS CV + %1)").arg(webcamService.visionModelName)
+                                        : qsTr("Оцінка візуалу (Камера · 30 FPS CV)")
+                                    font.pixelSize: Typography.xs
+                                    font.weight: Typography.bold
+                                    elide: Text.ElideRight
+                                }
+                                Badge {
+                                    tone: webcamService.personPresent ? "blue" : "rose"
+                                    mono: true
+                                    text: webcamService.detectedEmotionLabel
+                                    fontSize: Typography.micro
+                                }
+                                Badge {
+                                    tone: webcamService.visualScore >= 75 ? "emerald" : (webcamService.visualScore >= 45 ? "amber" : "rose")
+                                    mono: true
+                                    text: webcamService.visualScore + "/100"
+                                    fontSize: Typography.micro
+                                }
+                                MonoText {
+                                    text: "%1 FPS · %2 VLM".arg(webcamService.visionFps).arg(webcamService.visionSamplesCount)
+                                    color: Theme.zinc400
+                                    font.pixelSize: Typography.micro
+                                }
+                            }
 
-                                    RowLayout {
+                            GridLayout {
+                                Layout.fillWidth: true
+                                columns: 3
+                                columnSpacing: 10
+                                rowSpacing: 6
+
+                                Repeater {
+                                    model: [
+                                        { label: qsTr("Наявність"), score: webcamService.presenceScore },
+                                        { label: qsTr("Руки"), score: webcamService.handsScore },
+                                        { label: qsTr("Освітлення"), score: webcamService.lightingScore },
+                                        { label: qsTr("Вигляд"), score: webcamService.appearanceScore },
+                                        { label: qsTr("Постава"), score: webcamService.postureScore },
+                                        { label: qsTr("Емоції"), score: webcamService.emotionScore }
+                                    ]
+                                    ColumnLayout {
+                                        id: vCell
+                                        required property var modelData
                                         Layout.fillWidth: true
-                                        MonoText {
+                                        spacing: 3
+
+                                        RowLayout {
                                             Layout.fillWidth: true
-                                            text: vCell.modelData.label
-                                            color: Theme.zinc400
-                                            font.pixelSize: Typography.micro
-                                            elide: Text.ElideRight
+                                            MonoText {
+                                                Layout.fillWidth: true
+                                                text: vCell.modelData.label
+                                                color: Theme.zinc400
+                                                font.pixelSize: Typography.micro
+                                                elide: Text.ElideRight
+                                            }
+                                            MonoText {
+                                                text: vCell.modelData.score
+                                                color: Theme.scoreColor(vCell.modelData.score)
+                                                font.pixelSize: Typography.micro
+                                                font.weight: Typography.bold
+                                            }
                                         }
-                                        MonoText {
-                                            text: vCell.modelData.score
-                                            color: Theme.scoreColor(vCell.modelData.score)
-                                            font.pixelSize: Typography.micro
-                                            font.weight: Typography.bold
-                                        }
-                                    }
-                                    Rectangle {
-                                        Layout.fillWidth: true
-                                        Layout.preferredHeight: 4
-                                        radius: 2
-                                        color: Theme.zinc800
                                         Rectangle {
-                                            width: parent.width * Math.max(0, Math.min(100, vCell.modelData.score)) / 100
-                                            height: parent.height
+                                            Layout.fillWidth: true
+                                            Layout.preferredHeight: 4
                                             radius: 2
-                                            color: Theme.scoreColor(vCell.modelData.score)
+                                            color: Theme.zinc800
+                                            Rectangle {
+                                                width: parent.width * Math.max(0, Math.min(100, vCell.modelData.score)) / 100
+                                                height: parent.height
+                                                radius: 2
+                                                color: Theme.scoreColor(vCell.modelData.score)
+                                            }
                                         }
                                     }
                                 }
                             }
-                        }
 
-                        RowLayout {
-                            Layout.fillWidth: true
-                            spacing: 8
-                            AppText {
+                            RowLayout {
                                 Layout.fillWidth: true
-                                text: qsTr("Враховувати камеру при оцінці відповіді агентом (15% ваги)")
+                                spacing: 8
+                                AppText {
+                                    Layout.fillWidth: true
+                                    text: qsTr("Враховувати камеру при оцінці відповіді агентом (15% ваги)")
+                                    color: Theme.zinc300
+                                    font.pixelSize: Typography.micro
+                                }
+                                ToggleSwitch {
+                                    checked: webcamService.includeInScore
+                                    onToggled: webcamService.includeInScore = !webcamService.includeInScore
+                                }
+                            }
+
+                            AppText {
+                                visible: webcamService.visualSummary.length > 0
+                                Layout.fillWidth: true
+                                text: webcamService.visualSummary
                                 color: Theme.zinc300
                                 font.pixelSize: Typography.micro
+                                wrapMode: Text.WordWrap
                             }
-                            ToggleSwitch {
-                                checked: webcamService.includeInScore
-                                onToggled: webcamService.includeInScore = !webcamService.includeInScore
-                            }
-                        }
-
-                        AppText {
-                            visible: webcamService.visualSummary.length > 0
-                            Layout.fillWidth: true
-                            text: webcamService.visualSummary
-                            color: Theme.zinc300
-                            font.pixelSize: Typography.micro
-                            wrapMode: Text.WordWrap
                         }
                     }
                 }
@@ -817,7 +995,7 @@ Window {
                     MonoText {
                         Layout.fillWidth: true
                         caps: true
-                        text: qsTr("Live Selection & Evaluation Trace (%1)").arg(backendVM.debugTrace.length)
+                        text: I18n.t("Консоль дій агента (%1)", "Agent Activity Log (%1)").arg(backendVM.debugTrace.length)
                         color: Theme.textMuted
                         font.pixelSize: Typography.micro
                         elide: Text.ElideRight
@@ -925,7 +1103,20 @@ Window {
                         spacing: 8
                         boundsBehavior: Flickable.StopAtBounds
                         model: backendVM.debugQuestionsPool
-                        ScrollBar.vertical: ThemedScrollBar {}
+                        ScrollBar.vertical: ScrollBar {
+                            policy: ScrollBar.AlwaysOn
+                            implicitWidth: 11
+                            padding: 1
+                            contentItem: Rectangle {
+                                radius: 5
+                                color: parent.pressed || parent.hovered ? Theme.zinc400 : Theme.zinc600
+                                Behavior on color { ColorAnimation { duration: 120 } }
+                            }
+                            background: Rectangle {
+                                radius: 5
+                                color: Qt.rgba(1, 1, 1, 0.06)
+                            }
+                        }
 
                         delegate: Rectangle {
                             id: qRow
@@ -998,6 +1189,41 @@ Window {
                 }
             }
         }
+        }
+
+        // Right-edge resize handle
+        MouseArea {
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 12
+            width: 6
+            z: 5
+            cursorShape: Qt.SizeHorCursor
+            onPressed: root.startSystemResize(Qt.RightEdge)
+        }
+
+        // Bottom-edge resize handle
+        MouseArea {
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            anchors.rightMargin: 12
+            height: 6
+            z: 5
+            cursorShape: Qt.SizeVerCursor
+            onPressed: root.startSystemResize(Qt.BottomEdge)
+        }
+
+        // Bottom-right corner resize grip
+        MouseArea {
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            width: 14
+            height: 14
+            z: 6
+            cursorShape: Qt.SizeFDiagCursor
+            onPressed: root.startSystemResize(Qt.RightEdge | Qt.BottomEdge)
         }
     }
 }

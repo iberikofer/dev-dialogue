@@ -301,6 +301,7 @@ qt_add_qml_module(DevDialogue
         qml/components/DarkCard.qml
         qml/components/DarkTextArea.qml
         qml/components/DarkTextField.qml
+        qml/components/DebugOverlay.qml
         qml/components/DeviceSettingsOverlay.qml
         qml/components/GlowBlob.qml
         qml/components/Icon.qml
@@ -341,6 +342,7 @@ qt_add_qml_module(DevDialogue
         qml/views/DailyQuestionView.qml
         qml/views/AchievementsView.qml
         qml/views/AnalyticsView.qml
+        qml/views/LeaderboardView.qml
         qml/views/LibraryView.qml
         qml/views/ChatRoomView.qml
         qml/views/ReportView.qml
@@ -405,6 +407,8 @@ if(GTest_FOUND)
         include/services/StudyPlanService.hpp
         include/services/AchievementService.hpp
         include/services/InterviewInsights.hpp
+        include/services/ICloudSyncService.hpp
+        include/services/CloudSyncService.hpp
         include/viewmodels/NavigationViewModel.hpp
         ${DESKTOP_UI_VIEWMODEL_HEADERS}
 
@@ -424,6 +428,7 @@ if(GTest_FOUND)
         src/services/StudyPlanService.cpp
         src/services/AchievementService.cpp
         src/services/InterviewInsights.cpp
+        src/services/CloudSyncService.cpp
         src/viewmodels/NavigationViewModel.cpp
         ${DESKTOP_UI_VIEWMODEL_SOURCES}
     )

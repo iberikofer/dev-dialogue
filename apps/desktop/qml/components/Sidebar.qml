@@ -11,6 +11,10 @@ Rectangle {
     id: sidebar
 
     property bool expanded: true
+    property int expandedWidth: Theme.sidebarExpanded
+    readonly property int minExpandedWidth: 216
+    readonly property int maxExpandedWidth: 340
+    property bool resizing: false
     // Which entry is highlighted: "home", "setup", "session", "admin", "account".
     property string current
     signal navigate(string target)
@@ -18,9 +22,12 @@ Rectangle {
 
     readonly property bool showAdmin: authVM.isAdmin && authVM.isAdminViewActive
 
-    implicitWidth: expanded ? Theme.sidebarExpanded : Theme.sidebarCollapsed
+    implicitWidth: expanded ? Math.max(minExpandedWidth, Math.min(maxExpandedWidth, expandedWidth)) : Theme.sidebarCollapsed
     width: implicitWidth
-    Behavior on width { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+    Behavior on width {
+        enabled: !sidebar.resizing
+        NumberAnimation { duration: 220; easing.type: Easing.OutCubic }
+    }
 
     radius: Theme.radiusXl
     border.width: 1
@@ -62,6 +69,7 @@ Rectangle {
         case "study_plan": return studyPlanItem
         case "daily": return dailyItem
         case "achievements": return achievementsItem
+        case "leaderboard": return leaderboardItem
         case "library": return libraryItem
         case "session": return sessionItem.visible ? sessionItem : null
         case "admin": return adminItem.visible ? adminItem : null
@@ -80,13 +88,17 @@ Rectangle {
         color: Theme.borderFaint
     }
     component GroupLabel: MonoText {
+        Layout.fillWidth: true
         Layout.leftMargin: 14
-        Layout.bottomMargin: 6
-        visible: sidebar.expanded
+        Layout.bottomMargin: 4
+        Layout.preferredHeight: 16
         caps: true
         color: Theme.textMuted
         font.pixelSize: Typography.micro
         font.weight: Typography.semibold
+        elide: Text.ElideRight
+        opacity: sidebar.expanded ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: sidebar.expanded ? 180 : 90; easing.type: Easing.OutCubic } }
     }
 
     ColumnLayout {
@@ -94,137 +106,32 @@ Rectangle {
         anchors.margins: 12
         spacing: 4
 
-        // ------------------------------------------------------ App mark
-        RowLayout {
+        // ------------------------------------------------------ App mark (icon pinned to center x=24 of 48px inner rail)
+        Item {
             Layout.fillWidth: true
-            Layout.preferredHeight: 44
-            spacing: 10
+            implicitHeight: 44
+            clip: true
 
             Image {
-                Layout.leftMargin: sidebar.expanded ? 8 : (sidebar.width - 24 - width) / 2
-                Layout.preferredWidth: 30
-                Layout.preferredHeight: 30
+                x: 9
+                anchors.verticalCenter: parent.verticalCenter
+                width: 30
+                height: 30
                 source: Qt.resolvedUrl("../../resources/app/app-icon.svg")
                 sourceSize.width: 60
                 sourceSize.height: 60
                 smooth: true
             }
             AppText {
-                Layout.fillWidth: true
-                visible: sidebar.expanded
+                x: 48
+                width: Math.max(0, parent.width - 54)
+                anchors.verticalCenter: parent.verticalCenter
                 text: "Dev Dialogue"
                 font.pixelSize: Typography.base
                 font.weight: Typography.semibold
                 elide: Text.ElideRight
-            }
-        }
-
-        // Top-left honest system readiness indicator right under Dev Dialogue
-        AbstractButton {
-            id: modelIndicator
-            Layout.fillWidth: true
-            implicitHeight: backendVM.systemFullyReady ? 28 : 34
-            hoverEnabled: true
-            onClicked: sidebar.openModelSettings()
-            HoverHandler { cursorShape: Qt.PointingHandCursor }
-            AppToolTip {
-                side: sidebar.expanded ? "bottom" : "right"
-                delay: 200
-                visible: modelIndicator.hovered
-                text: {
-                    if (backendVM.systemFullyReady)
-                        return I18n.t("Готово до роботи", "Ready to work")
-                    if (backendVM.readinessStage === "llm_missing")
-                        return I18n.t("Оберіть модель у налаштуваннях профілю", "Select a model in Profile settings")
-                    if (backendVM.readinessStage === "error")
-                        return I18n.t("Помилка підготовки моделі", "Model preparation error")
-                    return I18n.t("Підготовка системи · %1%", "Preparing system · %1%").arg(backendVM.readinessPercent)
-                }
-            }
-
-            background: Rectangle {
-                radius: Theme.radiusSm
-                color: modelIndicator.hovered ? Qt.rgba(1, 1, 1, 0.05) : "transparent"
-            }
-            contentItem: Item {
-                PulseDot {
-                    id: modelDot
-                    x: sidebar.expanded ? 14 : (parent.width - width) / 2
-                    y: backendVM.systemFullyReady ? (parent.height - height) / 2 : 9
-                    size: 7
-                    color: backendVM.systemFullyReady
-                        ? Theme.emerald500
-                        : (backendVM.readinessStage === "error"
-                            ? Theme.red400
-                            : (backendVM.readinessStage === "llm_missing" ? Theme.amber500 : Theme.blue400))
-                    pingColor: backendVM.systemFullyReady ? Theme.emerald400 : Theme.blue400
-                    pinging: !backendVM.systemFullyReady
-                        && backendVM.readinessStage !== "llm_missing"
-                        && backendVM.readinessStage !== "error"
-                }
-                MonoText {
-                    id: readinessLabelText
-                    anchors.left: modelDot.right
-                    anchors.leftMargin: 10
-                    anchors.right: parent.right
-                    anchors.rightMargin: 8
-                    anchors.verticalCenter: modelDot.verticalCenter
-                    visible: sidebar.expanded
-                    elide: Text.ElideRight
-                    text: {
-                        if (backendVM.systemFullyReady)
-                            return I18n.t("Готово до роботи", "Ready")
-                        const pct = backendVM.readinessPercent
-                        switch (backendVM.readinessStage) {
-                        case "api":
-                            return I18n.t("Запуск системи · %1%", "Starting system · %1%").arg(pct)
-                        case "llm_download":
-                            return I18n.t("Модель %1% · %2%", "Model %1% · %2%").arg(backendVM.modelDownloadProgress).arg(pct)
-                        case "llm_missing":
-                            return I18n.t("Обрати модель", "Select model")
-                        case "llm_warmup":
-                            return I18n.t("Підготовка · %1%", "Preparing · %1%").arg(pct)
-                        case "stt_download":
-                            return I18n.t("Голос %1% · %2%", "Voice %1% · %2%").arg(backendVM.sttDownloadProgress).arg(pct)
-                        case "stt_init":
-                            return I18n.t("Підготовка голосу · %1%", "Preparing voice · %1%").arg(pct)
-                        case "error":
-                            return I18n.t("Помилка моделі", "Model error")
-                        default:
-                            return I18n.t("Підготовка · %1%", "Preparing · %1%").arg(pct)
-                        }
-                    }
-                    color: backendVM.systemFullyReady
-                        ? Theme.emerald400
-                        : (backendVM.readinessStage === "error"
-                            ? Theme.red400
-                            : (backendVM.readinessStage === "llm_missing" ? Theme.amber300 : Theme.blue300))
-                    font.pixelSize: Typography.micro
-                }
-
-                // Slim 2px progress bar while preparing (< 100%)
-                Rectangle {
-                    visible: sidebar.expanded && !backendVM.systemFullyReady
-                        && backendVM.readinessStage !== "llm_missing"
-                        && backendVM.readinessStage !== "error"
-                    anchors.left: parent.left
-                    anchors.leftMargin: 14
-                    anchors.right: parent.right
-                    anchors.rightMargin: 10
-                    anchors.bottom: parent.bottom
-                    anchors.bottomMargin: 4
-                    height: 2
-                    radius: 1
-                    color: Qt.rgba(1, 1, 1, 0.08)
-
-                    Rectangle {
-                        width: parent.width * Math.max(0.05, Math.min(1.0, backendVM.readinessPercent / 100.0))
-                        height: parent.height
-                        radius: 1
-                        color: Theme.blue400
-                        Behavior on width { NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }
-                    }
-                }
+                opacity: sidebar.expanded ? 1 : 0
+                Behavior on opacity { NumberAnimation { duration: sidebar.expanded ? 190 : 100; easing.type: Easing.OutCubic } }
             }
         }
 
@@ -292,7 +199,7 @@ Rectangle {
             Layout.fillWidth: true
             expanded: sidebar.expanded
             text: I18n.t("Досягнення", "Achievements")
-            iconName: "trophy"
+            iconName: "medal"
             shortcutHint: "Ctrl+7"
             active: sidebar.current === "achievements"
             onClicked: sidebar.navigate("achievements")
@@ -306,6 +213,16 @@ Rectangle {
             shortcutHint: "Ctrl+9"
             active: sidebar.current === "library"
             onClicked: sidebar.navigate("library")
+        }
+        SidebarItem {
+            id: leaderboardItem
+            Layout.fillWidth: true
+            expanded: sidebar.expanded
+            text: I18n.t("Таблиця лідерів", "Leaderboard")
+            iconName: "trophy"
+            shortcutHint: "Ctrl+8"
+            active: sidebar.current === "leaderboard"
+            onClicked: sidebar.navigate("leaderboard")
         }
         SidebarItem {
             id: sessionItem
@@ -323,19 +240,182 @@ Rectangle {
 
         // ---------------------------------------------------- Administration
         Separator { visible: sidebar.showAdmin }
-        GroupLabel { visible: sidebar.showAdmin && sidebar.expanded; text: qsTr("Administration") }
+        GroupLabel { visible: sidebar.showAdmin; text: I18n.t("Адміністрування", "Administration") }
         SidebarItem {
             id: adminItem
             Layout.fillWidth: true
             visible: sidebar.showAdmin
             expanded: sidebar.expanded
-            text: qsTr("Question bank")
+            text: I18n.t("Банк питань", "Question bank")
             iconName: "shield-check"
             active: sidebar.current === "admin"
             onClicked: sidebar.navigate("admin")
         }
 
         Item { Layout.fillHeight: true }
+
+        // ----------------------------------------- Language Switcher (glass SegmentedControl matching active SidebarItem)
+        Item {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 40
+            Layout.bottomMargin: 6
+            Layout.leftMargin: 2
+            Layout.rightMargin: 2
+            clip: false
+
+            SegmentedControl {
+                anchors.fill: parent
+                glassActive: true
+                opacity: sidebar.expanded ? 1 : 0
+                enabled: sidebar.expanded
+                Behavior on opacity { NumberAnimation { duration: sidebar.expanded ? 180 : 100; easing.type: Easing.OutCubic } }
+                model: [
+                    { value: "uk", label: "UA" },
+                    { value: "en", label: "EN" }
+                ]
+                currentValue: settingsVM.uiLanguage
+                onActivated: (val) => settingsVM.uiLanguage = val
+            }
+
+            AbstractButton {
+                id: langCollapsedBtn
+                anchors.fill: parent
+                opacity: sidebar.expanded ? 0 : 1
+                enabled: !sidebar.expanded
+                Behavior on opacity { NumberAnimation { duration: sidebar.expanded ? 90 : 180; easing.type: Easing.OutCubic } }
+                hoverEnabled: true
+                onClicked: settingsVM.uiLanguage = (settingsVM.uiLanguage === "uk" ? "en" : "uk")
+                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                AppToolTip {
+                    side: "right"
+                    delay: 250
+                    visible: langCollapsedBtn.hovered && !sidebar.expanded
+                    text: I18n.t("Перемкнути мову (UA / EN)", "Switch language (UA / EN)")
+                }
+                background: Rectangle {
+                    radius: Theme.radiusSm
+                    color: langCollapsedBtn.hovered ? Qt.rgba(1, 1, 1, 0.08) : "transparent"
+                    border.width: 1
+                    border.color: langCollapsedBtn.hovered ? Theme.borderStrong : "transparent"
+                }
+                contentItem: MonoText {
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                    text: settingsVM.uiLanguage === "uk" ? "UA" : "EN"
+                    color: Theme.blue300
+                    font.pixelSize: Typography.micro
+                    font.weight: Typography.bold
+                }
+            }
+        }
+
+        // ------------------------------- Readiness indicator ("Готово до роботи") above hr
+        AbstractButton {
+            id: modelIndicator
+            Layout.fillWidth: true
+            implicitHeight: backendVM.systemFullyReady ? 28 : 34
+            hoverEnabled: true
+            onClicked: sidebar.openModelSettings()
+            HoverHandler { cursorShape: Qt.PointingHandCursor }
+            AppToolTip {
+                side: sidebar.expanded ? "top" : "right"
+                delay: 200
+                visible: modelIndicator.hovered
+                text: {
+                    if (backendVM.systemFullyReady)
+                        return I18n.t("Готово до роботи", "Ready to work")
+                    if (backendVM.readinessStage === "llm_missing")
+                        return I18n.t("Оберіть модель у налаштуваннях профілю", "Select a model in Profile settings")
+                    if (backendVM.readinessStage === "error")
+                        return I18n.t("Помилка підготовки моделі", "Model preparation error")
+                    return I18n.t("Підготовка системи · %1%", "Preparing system · %1%").arg(backendVM.readinessPercent)
+                }
+            }
+
+            background: Rectangle {
+                radius: Theme.radiusSm
+                color: modelIndicator.hovered ? Qt.rgba(1, 1, 1, 0.05) : "transparent"
+            }
+            contentItem: Item {
+                clip: true
+                PulseDot {
+                    id: modelDot
+                    x: 20.5
+                    y: backendVM.systemFullyReady ? (parent.height - height) / 2 : 9
+                    size: 7
+                    color: backendVM.systemFullyReady
+                        ? Theme.emerald500
+                        : (backendVM.readinessStage === "error"
+                            ? Theme.red400
+                            : (backendVM.readinessStage === "llm_missing" ? Theme.amber500 : Theme.blue400))
+                    pingColor: backendVM.systemFullyReady ? Theme.emerald400 : Theme.blue400
+                    pinging: !backendVM.systemFullyReady
+                        && backendVM.readinessStage !== "llm_missing"
+                        && backendVM.readinessStage !== "error"
+                }
+                MonoText {
+                    id: readinessLabelText
+                    x: 46
+                    width: Math.max(0, parent.width - 52)
+                    anchors.verticalCenter: modelDot.verticalCenter
+                    opacity: sidebar.expanded ? 1 : 0
+                    Behavior on opacity { NumberAnimation { duration: sidebar.expanded ? 190 : 100; easing.type: Easing.OutCubic } }
+                    elide: Text.ElideRight
+                    text: {
+                        if (backendVM.systemFullyReady)
+                            return I18n.t("Готово до роботи", "Ready to work")
+                        const pct = backendVM.readinessPercent
+                        switch (backendVM.readinessStage) {
+                        case "api":
+                            return I18n.t("Запуск системи · %1%", "Starting system · %1%").arg(pct)
+                        case "llm_download":
+                            return I18n.t("Модель %1% · %2%", "Model %1% · %2%").arg(backendVM.modelDownloadProgress).arg(pct)
+                        case "llm_missing":
+                            return I18n.t("Обрати модель", "Select model")
+                        case "llm_warmup":
+                            return I18n.t("Підготовка · %1%", "Preparing · %1%").arg(pct)
+                        case "stt_download":
+                            return I18n.t("Голос %1% · %2%", "Voice %1% · %2%").arg(backendVM.sttDownloadProgress).arg(pct)
+                        case "stt_init":
+                            return I18n.t("Підготовка голосу · %1%", "Preparing voice · %1%").arg(pct)
+                        case "error":
+                            return I18n.t("Помилка моделі", "Model error")
+                        default:
+                            return I18n.t("Підготовка · %1%", "Preparing · %1%").arg(pct)
+                        }
+                    }
+                    color: backendVM.systemFullyReady
+                        ? Theme.emerald400
+                        : (backendVM.readinessStage === "error"
+                            ? Theme.red400
+                            : (backendVM.readinessStage === "llm_missing" ? Theme.amber300 : Theme.blue300))
+                    font.pixelSize: Typography.micro
+                }
+
+                Rectangle {
+                    visible: sidebar.expanded && !backendVM.systemFullyReady
+                        && backendVM.readinessStage !== "llm_missing"
+                        && backendVM.readinessStage !== "error"
+                    anchors.left: parent.left
+                    anchors.leftMargin: 14
+                    anchors.right: parent.right
+                    anchors.rightMargin: 10
+                    anchors.bottom: parent.bottom
+                    anchors.bottomMargin: 4
+                    height: 2
+                    radius: 1
+                    color: Qt.rgba(1, 1, 1, 0.08)
+
+                    Rectangle {
+                        width: parent.width * Math.max(0.05, Math.min(1.0, backendVM.readinessPercent / 100.0))
+                        height: parent.height
+                        radius: 1
+                        color: Theme.blue400
+                        Behavior on width { NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }
+                    }
+                }
+            }
+        }
 
         Separator {}
 
@@ -352,43 +432,52 @@ Rectangle {
             onClicked: sidebar.navigate("account")
         }
 
-        // Collapse / expand
+        // Collapse / expand (centered icon + label)
         AbstractButton {
             id: collapse
             Layout.fillWidth: true
-            implicitHeight: 32
+            implicitHeight: 34
             hoverEnabled: true
             onClicked: sidebar.expanded = !sidebar.expanded
-            Accessible.name: sidebar.expanded ? qsTr("Collapse sidebar") : qsTr("Expand sidebar")
+            Accessible.name: sidebar.expanded
+                ? I18n.t("Згорнути меню", "Collapse sidebar")
+                : I18n.t("Розгорнути меню", "Expand sidebar")
             HoverHandler { cursorShape: Qt.PointingHandCursor }
             AppToolTip {
                 side: sidebar.expanded ? "top" : "right"
                 delay: 300
                 visible: collapse.hovered
-                text: (sidebar.expanded ? qsTr("Collapse sidebar") : qsTr("Expand sidebar")) + "  ·  Ctrl+B"
+                text: (sidebar.expanded
+                    ? I18n.t("Згорнути меню", "Collapse sidebar")
+                    : I18n.t("Розгорнути меню", "Expand sidebar")) + "  ·  Ctrl+B"
             }
 
             background: Rectangle {
                 radius: height / 2
-                color: collapse.hovered ? Qt.rgba(1, 1, 1, 0.04) : "transparent"
+                color: collapse.hovered ? Qt.rgba(1, 1, 1, 0.06) : "transparent"
             }
             contentItem: Item {
+                clip: true
+                // Permanently pinned at center of 48px collapsed rail (16 + 16/2 = 24)
                 Icon {
-                    x: sidebar.expanded ? 16 : (parent.width - width) / 2
+                    x: 16
                     anchors.verticalCenter: parent.verticalCenter
                     name: "chevron-right"
                     size: 16
                     color: collapse.hovered ? Theme.zinc200 : Theme.textMuted
                     rotation: sidebar.expanded ? 180 : 0
-                    Behavior on rotation { NumberAnimation { duration: 220 } }
+                    Behavior on rotation { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
                 }
                 AppText {
-                    x: 44
+                    x: 46
+                    width: Math.max(0, parent.width - 52)
                     anchors.verticalCenter: parent.verticalCenter
-                    visible: sidebar.expanded
-                    text: qsTr("Collapse")
+                    opacity: sidebar.expanded ? 1 : 0
+                    Behavior on opacity { NumberAnimation { duration: sidebar.expanded ? 190 : 100; easing.type: Easing.OutCubic } }
+                    text: I18n.t("Згорнути", "Collapse")
                     color: Theme.textMuted
                     font.pixelSize: Typography.xs
+                    elide: Text.ElideRight
                 }
             }
         }
