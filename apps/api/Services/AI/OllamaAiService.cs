@@ -1879,18 +1879,29 @@ public class OllamaAiService : IAiService
         "бла бла", "бла-бла", "bla bla", "blah", "lol", "лол", "haha", "ахах", "хаха"
     };
 
+    private static readonly Regex ProfanityOrAbuseRegex = new(
+        @"(^|[^\p{L}])(нахуй|нахер|пошел\s+на|іди\s+на|іді\s+на|йди\s+на|пизд|хуй|хує|єба|еба|блять|блядь|сука|курва|мудак|долбо|їба|дебіл|дурень|тупий|fuck|shit|bitch|asshole|idiot|stfu)($|[^\p{L}])",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
     /// <summary>
     /// The introduction is not scored: a short honest story («досвіду немає», «я студент», typos included) is fine.
-    /// Only an empty answer, a keyboard smash or a bare «ок»/«привіт» is asked for again.
+    /// Empty answers, keyboard smashes, refusals, profanity/abuse or bare «ок»/«привіт» are asked for again.
     /// </summary>
     private static AnswerPrecheckKind AssessIntroAnswer(string userAnswer)
     {
         var kind = AssessCandidateAnswerQuality(userAnswer, string.Empty);
-        if (kind is AnswerPrecheckKind.Gibberish or AnswerPrecheckKind.EmptyOrTooShort)
+        if (kind is AnswerPrecheckKind.Gibberish
+            or AnswerPrecheckKind.EmptyOrTooShort
+            or AnswerPrecheckKind.CasualOrJunk
+            or AnswerPrecheckKind.Refusal)
         {
             return kind;
         }
         var normalized = Regex.Replace((userAnswer ?? string.Empty).Trim().ToLowerInvariant(), @"\s+", " ").TrimEnd('.', '!', '?');
+        if (ProfanityOrAbuseRegex.IsMatch(normalized))
+        {
+            return AnswerPrecheckKind.CasualOrJunk;
+        }
         return CasualJunkPhrases.Contains(normalized) ? AnswerPrecheckKind.CasualOrJunk : AnswerPrecheckKind.None;
     }
 
@@ -1907,7 +1918,7 @@ public class OllamaAiService : IAiService
         {
             return AnswerPrecheckKind.Refusal;
         }
-        if (CasualJunkPhrases.Contains(normalized))
+        if (CasualJunkPhrases.Contains(normalized) || ProfanityOrAbuseRegex.IsMatch(normalized))
         {
             return AnswerPrecheckKind.CasualOrJunk;
         }

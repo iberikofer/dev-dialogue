@@ -291,9 +291,9 @@ export const AdminPanel: React.FC = () => {
                     onChange={(e) => setNewLevel(e.target.value as InterviewLevel)}
                     className="w-full rounded-xl border border-zinc-700 bg-zinc-800 p-2.5 text-xs text-white"
                   >
-                    <option value="trainee">Trainee</option>
                     <option value="junior">Junior</option>
                     <option value="middle">Middle</option>
+                    <option value="senior">Senior</option>
                   </select>
                 </div>
               </div>

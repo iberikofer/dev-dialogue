@@ -40,7 +40,7 @@ export const translations = {
       metrics: {
         tracks: 'Спеціалізованих треків',
         levels: '3 Рівні',
-        levelsDesc: 'Trainee • Junior • Middle',
+        levelsDesc: 'Junior • Middle • Senior',
         latency: 'Затримка AI аналізу',
         contracts: 'Типобезпечні API контракти',
       },
@@ -103,10 +103,6 @@ export const translations = {
         },
       },
       levels: {
-        trainee: {
-          title: 'Trainee / Intern',
-          subtitle: 'Базові концепції, синтаксис та алгоритми',
-        },
         junior: {
           title: 'Junior Engineer',
           subtitle: 'Практичний досвід, веб-стандарти та робота з API',
@@ -114,6 +110,10 @@ export const translations = {
         middle: {
           title: 'Middle Engineer',
           subtitle: 'Архітектура, оптимізація, глибинні механізми',
+        },
+        senior: {
+          title: 'Senior Engineer',
+          subtitle: 'Системний дизайн, масштабування та trade-offs',
         },
       },
     },
@@ -302,7 +302,7 @@ export const translations = {
       metrics: {
         tracks: 'Specialized Tracks',
         levels: '3 Levels',
-        levelsDesc: 'Trainee • Junior • Middle',
+        levelsDesc: 'Junior • Middle • Senior',
         latency: 'AI Inference Latency',
         contracts: 'Type-Safe API Contracts',
       },
@@ -365,10 +365,6 @@ export const translations = {
         },
       },
       levels: {
-        trainee: {
-          title: 'Trainee / Intern',
-          subtitle: 'Core principles, language syntax, algorithms',
-        },
         junior: {
           title: 'Junior Engineer',
           subtitle: 'Hands-on development, web standards, and APIs',
@@ -376,6 +372,10 @@ export const translations = {
         middle: {
           title: 'Middle Engineer',
           subtitle: 'System architecture, performance optimization, internals',
+        },
+        senior: {
+          title: 'Senior Engineer',
+          subtitle: 'System design, scaling, and engineering trade-offs',
         },
       },
     },

@@ -29,7 +29,7 @@ const DIRECTION_CONFIGS: DirectionConfig[] = [
   { id: 'pm', icon: Briefcase },
 ];
 
-const LEVEL_IDS: InterviewLevel[] = ['trainee', 'junior', 'middle'];
+const LEVEL_IDS: InterviewLevel[] = ['junior', 'middle', 'senior'];
 
 export const InterviewSetup: React.FC = () => {
   const router = useRouter();
