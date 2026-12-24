@@ -20,6 +20,7 @@ class LeaderboardViewModel : public QObject {
     Q_PROPERTY(bool isLoading READ isLoading NOTIFY stateChanged)
     Q_PROPERTY(QString errorMessage READ errorMessage NOTIFY stateChanged)
 
+    Q_PROPERTY(QString mode READ mode WRITE setMode NOTIFY filtersChanged)
     Q_PROPERTY(QString direction READ direction WRITE setDirection NOTIFY filtersChanged)
     Q_PROPERTY(QString level READ level WRITE setLevel NOTIFY filtersChanged)
     Q_PROPERTY(QString period READ period WRITE setPeriod NOTIFY filtersChanged)
@@ -35,6 +36,8 @@ class LeaderboardViewModel : public QObject {
     Q_PROPERTY(int pageSize READ pageSize CONSTANT)
     Q_PROPERTY(int totalPages READ totalPages NOTIFY stateChanged)
     Q_PROPERTY(int minCompletedInterviews READ minCompletedInterviews NOTIFY stateChanged)
+    Q_PROPERTY(int totalAchievements READ totalAchievements NOTIFY stateChanged)
+    Q_PROPERTY(int maxAchievementPoints READ maxAchievementPoints NOTIFY stateChanged)
 
     // Local 5-question timed blitz quiz mini-game (never sent to server leaderboard)
     Q_PROPERTY(bool blitzActive READ blitzActive NOTIFY blitzChanged)
@@ -68,6 +71,9 @@ public:
     bool isLoading() const { return m_isLoading; }
     QString errorMessage() const { return m_errorMessage; }
 
+    QString mode() const { return m_mode; }
+    void setMode(const QString& mode);
+
     QString direction() const { return m_direction; }
     void setDirection(const QString& direction);
 
@@ -89,6 +95,8 @@ public:
     int pageSize() const { return DefaultPageSize; }
     int totalPages() const { return m_totalPages; }
     int minCompletedInterviews() const { return m_minCompletedInterviews; }
+    int totalAchievements() const { return m_totalAchievements; }
+    int maxAchievementPoints() const { return m_maxAchievementPoints; }
 
     bool blitzActive() const { return m_blitzActive; }
     bool blitzCompleted() const { return m_blitzCompleted; }
@@ -149,6 +157,7 @@ private:
     bool m_isLoading{false};
     QString m_errorMessage;
 
+    QString m_mode{QStringLiteral("overall")};
     QString m_direction;
     QString m_level;
     QString m_period{QStringLiteral("all")};
@@ -169,6 +178,8 @@ private:
     int m_page{1};
     int m_totalPages{0};
     int m_minCompletedInterviews{1};
+    int m_totalAchievements{14};
+    int m_maxAchievementPoints{350};
     bool m_optionsLoaded{false};
 
     bool m_blitzActive{false};

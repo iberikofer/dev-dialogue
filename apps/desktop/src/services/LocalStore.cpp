@@ -142,6 +142,15 @@ void LocalStore::setProfileKey(const QString& profileKey) {
     emit storeChanged();
 }
 
+void LocalStore::clearCurrentProfileData() {
+    resetToDefaults();
+    if (!m_filePath.isEmpty() && QFile::exists(m_filePath)) {
+        QFile::remove(m_filePath);
+    }
+    emit profileChanged();
+    emit storeChanged();
+}
+
 void LocalStore::resetToDefaults() {
     m_knownCardIds.clear();
     m_reviewCardIds.clear();
@@ -166,6 +175,7 @@ void LocalStore::resetToDefaults() {
     m_cloudSyncItems.clear();
     m_cloudSyncOutbox.clear();
     m_cachedLeaderboardJson.clear();
+    m_cachedAchievementStatsJson.clear();
 }
 
 void LocalStore::load() {
@@ -553,6 +563,9 @@ void LocalStore::load() {
         if (root.contains("cachedLeaderboardJson") && root["cachedLeaderboardJson"].is_string()) {
             m_cachedLeaderboardJson = QString::fromStdString(root["cachedLeaderboardJson"].get<std::string>());
         }
+        if (root.contains("cachedAchievementStatsJson") && root["cachedAchievementStatsJson"].is_string()) {
+            m_cachedAchievementStatsJson = QString::fromStdString(root["cachedAchievementStatsJson"].get<std::string>());
+        }
     } catch (const nlohmann::json::exception&) {
         resetToDefaults();
     }
@@ -819,6 +832,9 @@ void LocalStore::save() {
     root["cloudSyncOutbox"] = std::move(outboxJson);
     if (!m_cachedLeaderboardJson.isEmpty()) {
         root["cachedLeaderboardJson"] = m_cachedLeaderboardJson.toStdString();
+    }
+    if (!m_cachedAchievementStatsJson.isEmpty()) {
+        root["cachedAchievementStatsJson"] = m_cachedAchievementStatsJson.toStdString();
     }
 
     QSaveFile file(m_filePath);
@@ -1219,6 +1235,14 @@ void LocalStore::setCachedLeaderboardJson(const QString& json) {
         return;
     }
     m_cachedLeaderboardJson = json;
+    save();
+}
+
+void LocalStore::setCachedAchievementStatsJson(const QString& json) {
+    if (m_cachedAchievementStatsJson == json) {
+        return;
+    }
+    m_cachedAchievementStatsJson = json;
     save();
 }
 

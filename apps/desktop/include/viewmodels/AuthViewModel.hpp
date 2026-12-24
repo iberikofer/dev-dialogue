@@ -11,6 +11,8 @@ namespace devdialogue::viewmodels {
 class AuthViewModel : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool isAuthenticated READ isAuthenticated NOTIFY authStateChanged)
+    Q_PROPERTY(bool isMockUser READ isMockUser NOTIFY authStateChanged)
+    Q_PROPERTY(bool hasCloudSession READ hasCloudSession NOTIFY authStateChanged)
     Q_PROPERTY(bool isOfflineGuest READ isOfflineGuest NOTIFY authStateChanged)
     Q_PROPERTY(bool requiresAuth READ requiresAuth NOTIFY authStateChanged)
     Q_PROPERTY(bool isAdmin READ isAdmin NOTIFY authStateChanged)
@@ -38,6 +40,8 @@ public:
     ~AuthViewModel() override = default;
 
     bool isAuthenticated() const;
+    bool isMockUser() const;
+    bool hasCloudSession() const;
     bool isOfflineGuest() const { return m_isOfflineGuest; }
     bool requiresAuth() const;
     bool isAdmin() const;
