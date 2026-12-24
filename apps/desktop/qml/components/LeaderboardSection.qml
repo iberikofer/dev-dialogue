@@ -299,6 +299,52 @@ ColumnLayout {
         }
     }
 
+    // ------------------------------------------------------ Opt-in reminder banner for signed-in users without nickname/opt-in
+    DarkCard {
+        visible: root.cloudReady && (!authVM.leaderboardOptIn || authVM.userNickname === "")
+        Layout.fillWidth: true
+        padding: 16
+        fillColor: Theme.alpha(Theme.amber500, 0.08)
+        strokeColor: Theme.alpha(Theme.amber400, 0.40)
+
+        RowLayout {
+            anchors.left: parent.left
+            anchors.right: parent.right
+            spacing: 12
+
+            Icon { name: "user"; size: 18; color: Theme.amber300 }
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 2
+                AppText {
+                    text: I18n.t("Вас ще немає в таблиці лідерів", "You're not on the leaderboard yet")
+                    font.weight: Typography.semibold
+                    font.pixelSize: Typography.sm
+                }
+                AppText {
+                    Layout.fillWidth: true
+                    text: I18n.t("Задайте публічний нікнейм та увімкніть участь у профілі, щоб відображатися в рейтингу.",
+                                 "Set a public nickname and enable participation in Profile to appear in rankings.")
+                    color: Theme.zinc400
+                    font.pixelSize: Typography.xs
+                    wrapMode: Text.WordWrap
+                }
+            }
+
+            TactileButton {
+                variant: "secondary"
+                text: I18n.t("У профіль", "Open Profile")
+                fontSize: Typography.xs
+                implicitHeight: 32
+                onClicked: {
+                    if (typeof rootWindow !== "undefined")
+                        rootWindow.openProfileTab(0)
+                }
+            }
+        }
+    }
+
     // ------------------------------------------------------ Pinned "My position"
     DarkCard {
         visible: root.cloudReady && leaderboardVM.hasMyEntry
