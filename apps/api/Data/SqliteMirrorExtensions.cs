@@ -457,6 +457,25 @@ public static class SqliteMirrorExtensions
         await AddColumnIfMissingAsync(conn, "interviews", "adaptive_mode", "INTEGER NULL DEFAULT 0", cancellationToken);
         await AddColumnIfMissingAsync(conn, "interviews", "is_archived", "INTEGER NOT NULL DEFAULT 0", cancellationToken);
         await AddColumnIfMissingAsync(conn, "interviews", "archived_at", "TEXT NULL", cancellationToken);
+        await AddColumnIfMissingAsync(conn, "users", "quiz_current_streak", "INTEGER NOT NULL DEFAULT 0", cancellationToken);
+        await AddColumnIfMissingAsync(conn, "users", "quiz_best_streak", "INTEGER NOT NULL DEFAULT 0", cancellationToken);
+        await AddColumnIfMissingAsync(conn, "users", "quiz_total_answers", "INTEGER NOT NULL DEFAULT 0", cancellationToken);
+        await AddColumnIfMissingAsync(conn, "users", "quiz_last_answered_date", "TEXT NULL", cancellationToken);
+
+        await using (var achCmd = conn.CreateCommand())
+        {
+            achCmd.CommandText = @"
+                CREATE TABLE IF NOT EXISTS ""user_achievements"" (
+                    ""user_id"" TEXT NOT NULL,
+                    ""achievement_id"" TEXT NOT NULL,
+                    ""unlocked_at"" TEXT NOT NULL,
+                    PRIMARY KEY (""user_id"", ""achievement_id""),
+                    FOREIGN KEY (""user_id"") REFERENCES ""users"" (""id"") ON DELETE CASCADE
+                );
+                CREATE INDEX IF NOT EXISTS ""idx_user_achievements_id""
+                    ON ""user_achievements"" (""achievement_id"");";
+            await achCmd.ExecuteNonQueryAsync(cancellationToken);
+        }
     }
 
     private static async Task AddColumnIfMissingAsync(

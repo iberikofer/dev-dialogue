@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using DevDialogue.Api.Data;
 using DevDialogue.Api.Models;
 using DevDialogue.Api.Security;
@@ -32,7 +31,13 @@ public class LeaderboardController : ControllerBase
         string Nickname,
         double AverageScore,
         int CompletedInterviews,
-        int BestScore
+        int BestScore,
+        double PrimaryScore,
+        int AchievementsCount,
+        int AchievementPoints,
+        int CurrentStreak,
+        int BestStreak,
+        int QuizTotalAnswers
     );
 
     public sealed record LeaderboardEntryDto(
@@ -40,7 +45,13 @@ public class LeaderboardController : ControllerBase
         string Nickname,
         double AverageScore,
         int CompletedInterviews,
-        int BestScore
+        int BestScore,
+        double PrimaryScore,
+        int AchievementsCount,
+        int AchievementPoints,
+        int CurrentStreak,
+        int BestStreak,
+        int QuizTotalAnswers
     );
 
     public sealed record LeaderboardResponseDto(
@@ -50,7 +61,10 @@ public class LeaderboardController : ControllerBase
         int Page,
         int PageSize,
         int TotalPages,
-        int MinCompletedInterviews
+        int MinCompletedInterviews,
+        string Mode,
+        int TotalAchievements,
+        int MaxAchievementPoints
     );
 
     private readonly AppDbContext _context;
@@ -72,6 +86,7 @@ public class LeaderboardController : ControllerBase
 
     [HttpGet]
     public async Task<ActionResult<LeaderboardResponseDto>> GetLeaderboard(
+        [FromQuery] string? mode = "overall",
         [FromQuery] string? direction = null,
         [FromQuery] string? level = null,
         [FromQuery] string? period = "all",
@@ -79,6 +94,15 @@ public class LeaderboardController : ControllerBase
         [FromQuery] int pageSize = 20,
         CancellationToken cancellationToken = default)
     {
+        var normalizedMode = string.IsNullOrWhiteSpace(mode)
+            ? "overall"
+            : mode.Trim().ToLowerInvariant();
+        if (normalizedMode != "overall" && normalizedMode != "interviews" &&
+            normalizedMode != "streaks" && normalizedMode != "achievements")
+        {
+            return BadRequest(new { error = "Invalid mode filter. Use 'overall', 'interviews', 'streaks', or 'achievements'.", code = "INVALID_FILTER" });
+        }
+
         var normalizedDirection = (direction ?? string.Empty).Trim().ToLowerInvariant();
         if (!string.IsNullOrEmpty(normalizedDirection) &&
             !SupportedOptions.Directions.Contains(normalizedDirection, StringComparer.OrdinalIgnoreCase))
@@ -108,91 +132,211 @@ public class LeaderboardController : ControllerBase
         var minPassingScore = Math.Clamp(_configuration.GetValue<int?>("Leaderboard:MinPassingScore") ?? 50, 0, 100);
         var cacheSeconds = Math.Clamp(_configuration.GetValue<int?>("Leaderboard:CacheSeconds") ?? 45, 30, 60);
 
-        var cacheKey = $"lb:v{_cacheState.Version}:{normalizedDirection}:{normalizedLevel}:{normalizedPeriod}:{minCompleted}:{minPassingScore}";
-        if (!_cache.TryGetValue(cacheKey, out List<CachedLeaderboardEntry>? rankedList) || rankedList == null)
+        var cacheKey = $"lb:v{_cacheState.Version}:{normalizedMode}:{normalizedDirection}:{normalizedLevel}:{normalizedPeriod}:{minCompleted}:{minPassingScore}";
+        if (!_cache.TryGetValue(cacheKey, out (List<CachedLeaderboardEntry> Ranked, int MaxPoints) cachedPayload))
         {
-            var query = _context.Interviews
+            // 1. Dynamic rarity weights from all active synced achievement holders
+            var totalActiveUsers = await _context.UserAchievements
+                .AsNoTracking()
+                .Select(a => a.UserId)
+                .Distinct()
+                .CountAsync(cancellationToken);
+
+            var rawAchCounts = await _context.UserAchievements
+                .AsNoTracking()
+                .GroupBy(a => a.AchievementId)
+                .Select(g => new { Id = g.Key, Count = g.Count() })
+                .ToListAsync(cancellationToken);
+            var countsById = rawAchCounts.ToDictionary(x => x.Id, x => x.Count, StringComparer.OrdinalIgnoreCase);
+            var (_, pointsMap, _, _, maxPossiblePoints) =
+                AchievementCatalog.ComputeStats(countsById, totalActiveUsers);
+
+            // 2. Opted-in users with public nicknames
+            var optedInUsers = await _context.Users
+                .AsNoTracking()
+                .Where(u => u.LeaderboardOptIn && u.Nickname != null && u.Nickname != string.Empty)
+                .Select(u => new
+                {
+                    u.Id,
+                    Nickname = u.Nickname!,
+                    u.QuizCurrentStreak,
+                    u.QuizBestStreak,
+                    u.QuizTotalAnswers
+                })
+                .ToListAsync(cancellationToken);
+
+            var optedInIds = optedInUsers.Select(u => u.Id).ToHashSet();
+
+            // 3. Aggregated passing interviews
+            var ivQuery = _context.Interviews
                 .AsNoTracking()
                 .Where(i => i.Status == "completed"
                             && i.Score != null
                             && i.Score >= minPassingScore
-                            && i.User != null
-                            && i.User.LeaderboardOptIn
-                            && i.User.Nickname != null
-                            && i.User.Nickname != string.Empty);
+                            && optedInIds.Contains(i.UserId));
 
-            if (!string.IsNullOrEmpty(normalizedDirection))
+            if (normalizedMode == "interviews" || normalizedMode == "overall")
             {
-                query = query.Where(i => i.Direction == normalizedDirection);
+                if (!string.IsNullOrEmpty(normalizedDirection))
+                {
+                    ivQuery = ivQuery.Where(i => i.Direction == normalizedDirection);
+                }
+                if (!string.IsNullOrEmpty(normalizedLevel))
+                {
+                    ivQuery = ivQuery.Where(i => i.Level == normalizedLevel);
+                }
+                if (normalizedPeriod == "week")
+                {
+                    var cutoffUtc = DateTime.UtcNow.AddDays(-7);
+                    ivQuery = ivQuery.Where(i => i.CreatedAt >= cutoffUtc);
+                }
             }
 
-            if (!string.IsNullOrEmpty(normalizedLevel))
-            {
-                query = query.Where(i => i.Level == normalizedLevel);
-            }
-
-            if (normalizedPeriod == "week")
-            {
-                var cutoffUtc = DateTime.UtcNow.AddDays(-7);
-                query = query.Where(i => i.CreatedAt >= cutoffUtc);
-            }
-
-            // Single aggregated query without N+1 calls
-            var aggregated = await query
-                .GroupBy(i => new { i.UserId, i.User!.Nickname })
+            var ivByUser = (await ivQuery
+                .GroupBy(i => i.UserId)
                 .Select(g => new
                 {
-                    g.Key.UserId,
-                    Nickname = g.Key.Nickname!,
+                    UserId = g.Key,
                     AverageScore = g.Average(x => (double)x.Score!.Value),
                     CompletedInterviews = g.Count(),
                     BestScore = g.Max(x => x.Score!.Value)
                 })
-                .Where(x => x.CompletedInterviews >= minCompleted)
-                .OrderByDescending(x => x.AverageScore)
-                .ThenByDescending(x => x.CompletedInterviews)
-                .ThenBy(x => x.UserId)
+                .ToListAsync(cancellationToken))
+                .ToDictionary(x => x.UserId);
+
+            // 4. Achievements unlocked per opted-in user
+            var userAchievements = await _context.UserAchievements
+                .AsNoTracking()
+                .Where(a => optedInIds.Contains(a.UserId))
+                .Select(a => new { a.UserId, a.AchievementId })
                 .ToListAsync(cancellationToken);
 
-            rankedList = aggregated
-                .Select((row, index) => new CachedLeaderboardEntry(
-                    row.UserId,
-                    index + 1,
-                    row.Nickname,
-                    Math.Round(row.AverageScore, 1, MidpointRounding.AwayFromZero),
-                    row.CompletedInterviews,
-                    row.BestScore))
+            var achStatsByUser = userAchievements
+                .GroupBy(a => a.UserId)
+                .ToDictionary(
+                    g => g.Key,
+                    g =>
+                    {
+                        var distinctIds = g.Select(x => x.AchievementId).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                        var pts = distinctIds.Sum(id => pointsMap.TryGetValue(id, out var p) ? p : 0);
+                        return (Count: distinctIds.Count, Points: pts);
+                    });
+
+            // 5. Build rows per requested mode
+            var rows = new List<CachedLeaderboardEntry>(optedInUsers.Count);
+            foreach (var u in optedInUsers)
+            {
+                ivByUser.TryGetValue(u.Id, out var iv);
+                achStatsByUser.TryGetValue(u.Id, out var ach);
+
+                var avg = iv != null ? Math.Round(iv.AverageScore, 1, MidpointRounding.AwayFromZero) : 0.0;
+                var completed = iv?.CompletedInterviews ?? 0;
+                var best = iv?.BestScore ?? 0;
+                var achCount = ach.Count;
+                var achPts = ach.Points;
+                var achNormalized = maxPossiblePoints > 0
+                    ? Math.Clamp(achPts * 100.0 / maxPossiblePoints, 0.0, 100.0)
+                    : 0.0;
+
+                double primaryScore;
+                bool include;
+
+                switch (normalizedMode)
+                {
+                    case "interviews":
+                        include = completed >= minCompleted;
+                        primaryScore = avg;
+                        break;
+                    case "streaks":
+                        include = u.QuizBestStreak > 0 || u.QuizCurrentStreak > 0 || u.QuizTotalAnswers > 0;
+                        primaryScore = u.QuizBestStreak;
+                        break;
+                    case "achievements":
+                        include = achCount > 0;
+                        primaryScore = achPts;
+                        break;
+                    default: // "overall" = 70% interviews + 30% rarity-weighted achievements
+                        include = completed >= minCompleted || achCount > 0 || u.QuizBestStreak > 0;
+                        primaryScore = Math.Round(avg * 0.7 + achNormalized * 0.3, 1, MidpointRounding.AwayFromZero);
+                        break;
+                }
+
+                if (!include)
+                {
+                    continue;
+                }
+
+                rows.Add(new CachedLeaderboardEntry(
+                    u.Id,
+                    0,
+                    u.Nickname,
+                    avg,
+                    completed,
+                    best,
+                    primaryScore,
+                    achCount,
+                    achPts,
+                    u.QuizCurrentStreak,
+                    u.QuizBestStreak,
+                    u.QuizTotalAnswers));
+            }
+
+            IOrderedEnumerable<CachedLeaderboardEntry> ordered = normalizedMode switch
+            {
+                "interviews" => rows
+                    .OrderByDescending(r => r.AverageScore)
+                    .ThenByDescending(r => r.CompletedInterviews)
+                    .ThenByDescending(r => r.BestScore),
+                "streaks" => rows
+                    .OrderByDescending(r => r.BestStreak)
+                    .ThenByDescending(r => r.CurrentStreak)
+                    .ThenByDescending(r => r.QuizTotalAnswers),
+                "achievements" => rows
+                    .OrderByDescending(r => r.AchievementPoints)
+                    .ThenByDescending(r => r.AchievementsCount)
+                    .ThenByDescending(r => r.AverageScore),
+                _ => rows
+                    .OrderByDescending(r => r.PrimaryScore)
+                    .ThenByDescending(r => r.AverageScore)
+                    .ThenByDescending(r => r.AchievementPoints)
+            };
+
+            var ranked = ordered
+                .ThenBy(r => r.UserId)
+                .Select((r, idx) => r with { Rank = idx + 1 })
                 .ToList();
 
-            _cache.Set(cacheKey, rankedList, TimeSpan.FromSeconds(cacheSeconds));
+            cachedPayload = (ranked, maxPossiblePoints);
+            _cache.Set(cacheKey, cachedPayload, TimeSpan.FromSeconds(cacheSeconds));
         }
 
+        var rankedList = cachedPayload.Ranked;
+        var maxPoints = cachedPayload.MaxPoints;
         var totalCount = rankedList.Count;
         var totalPages = totalCount == 0 ? 0 : (int)Math.Ceiling(totalCount / (double)pageSize);
+
+        static LeaderboardEntryDto ToDto(CachedLeaderboardEntry e) => new(
+            e.Rank,
+            e.Nickname,
+            e.AverageScore,
+            e.CompletedInterviews,
+            e.BestScore,
+            e.PrimaryScore,
+            e.AchievementsCount,
+            e.AchievementPoints,
+            e.CurrentStreak,
+            e.BestStreak,
+            e.QuizTotalAnswers);
 
         var items = rankedList
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
-            .Select(e => new LeaderboardEntryDto(
-                e.Rank,
-                e.Nickname,
-                e.AverageScore,
-                e.CompletedInterviews,
-                e.BestScore))
+            .Select(ToDto)
             .ToList();
 
-        LeaderboardEntryDto? myEntry = null;
         var currentUserId = User.GetUserId();
         var myRow = rankedList.FirstOrDefault(e => e.UserId == currentUserId);
-        if (myRow != null)
-        {
-            myEntry = new LeaderboardEntryDto(
-                myRow.Rank,
-                myRow.Nickname,
-                myRow.AverageScore,
-                myRow.CompletedInterviews,
-                myRow.BestScore);
-        }
+        var myEntry = myRow != null ? ToDto(myRow) : null;
 
         return Ok(new LeaderboardResponseDto(
             items,
@@ -201,6 +345,9 @@ public class LeaderboardController : ControllerBase
             page,
             pageSize,
             totalPages,
-            minCompleted));
+            minCompleted,
+            normalizedMode,
+            AchievementCatalog.All.Count,
+            maxPoints));
     }
 }

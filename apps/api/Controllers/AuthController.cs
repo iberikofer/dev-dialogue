@@ -85,7 +85,7 @@ public class AuthController : ControllerBase
         {
             return BadRequest(new
             {
-                error = "Nickname must be 3 to 20 characters using English letters, digits, '_' or '-'.",
+                error = "Nickname must be 3 to 20 characters using English letters, digits, '_' or '-' (no spaces allowed).",
                 code = "INVALID_NICKNAME"
             });
         }
