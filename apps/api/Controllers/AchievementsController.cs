@@ -100,12 +100,18 @@ public class AchievementsController : ControllerBase
         string? LastAnsweredDate = null
     );
 
+    public sealed record AchievementHolderDto(
+        string Nickname,
+        string UnlockedAt
+    );
+
     public sealed record AchievementStatItem(
         string Id,
         int UnlockedCount,
         double Percent,
         int Points,
-        string Tier
+        string Tier,
+        IReadOnlyList<AchievementHolderDto> Holders
     );
 
     public sealed record AchievementStatsResponse(
@@ -142,12 +148,11 @@ public class AchievementsController : ControllerBase
             return Ok(cached);
         }
 
-        // Smart denominator: distinct users who have actually synced at least 1 achievement
-        // so inactive signups never artificially crush rarity down to 0.1%.
-        var totalActiveUsers = await _context.UserAchievements
+        // Smart denominator: ALL real registered users (excluding any demo emails),
+        // even if they haven't unlocked any achievement yet.
+        var totalActiveUsers = await _context.Users
             .AsNoTracking()
-            .Select(a => a.UserId)
-            .Distinct()
+            .Where(u => u.Email != "admin@devdialogue.local" && u.Email != "candidate@devdialogue.local")
             .CountAsync(cancellationToken);
 
         var rawCounts = await _context.UserAchievements
@@ -160,16 +165,46 @@ public class AchievementsController : ControllerBase
         var (percentages, points, tiers, activeBase, maxPossible) =
             AchievementCatalog.ComputeStats(countsById, totalActiveUsers);
 
+        // Public holders (only opted-in users with a public nickname — never expose emails/IDs)
+        var rawHolders = await _context.UserAchievements
+            .AsNoTracking()
+            .Where(a => a.User != null
+                        && a.User.LeaderboardOptIn
+                        && a.User.Nickname != null
+                        && a.User.Nickname != string.Empty)
+            .OrderByDescending(a => a.UnlockedAt)
+            .Select(a => new
+            {
+                a.AchievementId,
+                Nickname = a.User!.Nickname!,
+                a.UnlockedAt
+            })
+            .ToListAsync(cancellationToken);
+
+        var holdersById = rawHolders
+            .GroupBy(h => h.AchievementId, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(
+                g => g.Key,
+                g => (IReadOnlyList<AchievementHolderDto>)g
+                    .Take(25)
+                    .Select(h => new AchievementHolderDto(
+                        h.Nickname,
+                        h.UnlockedAt.ToString("yyyy-MM-dd")))
+                    .ToList(),
+                StringComparer.OrdinalIgnoreCase);
+
         var items = AchievementCatalog.All
             .Select(def =>
             {
                 countsById.TryGetValue(def.Id, out var c);
+                holdersById.TryGetValue(def.Id, out var hList);
                 return new AchievementStatItem(
                     def.Id,
                     c,
                     percentages[def.Id],
                     points[def.Id],
-                    tiers[def.Id]);
+                    tiers[def.Id],
+                    hList ?? Array.Empty<AchievementHolderDto>());
             })
             .ToList();
 

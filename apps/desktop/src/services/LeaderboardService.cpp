@@ -17,7 +17,8 @@ void LeaderboardService::fetchLeaderboard(
     const QString& period,
     int page,
     int pageSize,
-    std::function<void(bool success, const models::LeaderboardResponseDto& response, const QString& error)> callback
+    std::function<void(bool success, const models::LeaderboardResponseDto& response, const QString& error)> callback,
+    bool anonymousReadOnly
 ) {
     if (!m_apiClient) {
         if (callback) callback(false, {}, QStringLiteral("Client not initialized"));
@@ -46,6 +47,34 @@ void LeaderboardService::fetchLeaderboard(
     query.addQueryItem(QStringLiteral("pageSize"), QString::number(std::clamp(pageSize, 1, 100)));
 
     const QString endpoint = endpoints::api::Leaderboard + QLatin1Char('?') + query.toString(QUrl::FullyEncoded);
+    if (anonymousReadOnly) {
+        // Read-only public fetch for Demo accounts: never sends auth tokens and never triggers 401 logout.
+        m_apiClient->sendCloudSilentWithBody(
+            endpoint,
+            "GET",
+            QByteArray(),
+            false,
+            [callback](bool ok, int statusCode, const QByteArray& body) {
+                if (!callback) return;
+                if (!ok || body.isEmpty()) {
+                    const QString msg = statusCode == 401
+                        ? QStringLiteral("SERVER_UPDATE_REQUIRED")
+                        : QStringLiteral("HTTP %1").arg(statusCode);
+                    callback(false, {}, msg);
+                    return;
+                }
+                try {
+                    const auto j = nlohmann::json::parse(body.constData(), body.constData() + body.size());
+                    models::LeaderboardResponseDto dto;
+                    models::from_json(j, dto);
+                    callback(true, dto, QString());
+                } catch (...) {
+                    callback(false, {}, QStringLiteral("Invalid leaderboard response"));
+                }
+            });
+        return;
+    }
+
     m_apiClient->get<models::LeaderboardResponseDto>(endpoint,
         [callback](const std::variant<models::LeaderboardResponseDto, models::ApiError>& res) {
             if (!callback) {

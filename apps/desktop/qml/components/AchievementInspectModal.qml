@@ -1300,7 +1300,7 @@ Item {
                     enabled: !modal.animationLocked
                     onClicked: modal.instantCloseAndNavigate(() => {
                         if (typeof rootWindow !== "undefined")
-                            rootWindow.go("achievements")
+                            rootWindow.openLeaderboardTab("achievements")
                     })
                 }
             }

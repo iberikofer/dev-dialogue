@@ -69,12 +69,7 @@ AppPage {
                         font.weight: Typography.semibold
                     }
                     MonoText {
-                        text: achievementsVM.totalActiveUsers > 0
-                            ? I18n.t("%1 / %2 очк · %3%", "%1 / %2 pts · %3%")
-                                .arg(achievementsVM.totalAchievementPoints)
-                                .arg(achievementsVM.maxAchievementPoints)
-                                .arg(achievementsVM.completionPercent)
-                            : (achievementsVM.completionPercent + "%")
+                        text: achievementsVM.completionPercent + "%"
                         color: Theme.amber400
                         font.weight: Typography.semibold
                     }
@@ -280,12 +275,11 @@ AppPage {
                             AppToolTip {
                                 visible: gridRarityHover.hovered
                                 text: badgeCard.modelData.hasRarityData === true
-                                    ? I18n.t("Це досягнення є у %1% активних користувачів. Дає +%2 очок у таблиці лідерів.",
-                                             "%1% of active users have this badge. Worth +%2 leaderboard pts.")
+                                    ? I18n.t("Це досягнення є у %1% активних користувачів.",
+                                             "%1% of active users have this achievement.")
                                         .arg(Number(badgeCard.modelData.rarityPercent || 0).toFixed(1))
-                                        .arg(badgeCard.modelData.rarityPoints || 10)
-                                    : I18n.t("Відсоток користувачів з'явиться після синхронізації з оновленим сервером (очки впливають на рейтинг у «Таблиці лідерів»).",
-                                             "User rarity % will appear once the updated server is synced (points count toward the Leaderboard).")
+                                    : I18n.t("Відсоток користувачів з'явиться після синхронізації з сервером.",
+                                             "User rarity % will appear once synced with the server.")
                             }
                         }
                     }

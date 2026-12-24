@@ -230,6 +230,34 @@ void AchievementsViewModel::applyStatsJson(const QByteArray& jsonBytes, bool per
         m_rarityTiers.insert(it.key().toLower(), it.value().toString(QStringLiteral("common")));
     }
 
+    m_rarityHolders.clear();
+    const QJsonArray itemsArr = obj.value(QStringLiteral("items")).toArray();
+    for (const auto& itemVal : itemsArr) {
+        if (!itemVal.isObject()) continue;
+        const QJsonObject itemObj = itemVal.toObject();
+        const QString idKey = itemObj.value(QStringLiteral("id")).toString().toLower();
+        if (idKey.isEmpty()) continue;
+
+        QVariantList holdersList;
+        const QJsonArray holdersArr = itemObj.value(QStringLiteral("holders")).toArray();
+        for (const auto& hVal : holdersArr) {
+            if (!hVal.isObject()) continue;
+            const QJsonObject hObj = hVal.toObject();
+            const QString nick = hObj.value(QStringLiteral("nickname")).toString().trimmed();
+            if (nick.isEmpty()) continue;
+            const QString rawDate = hObj.value(QStringLiteral("unlockedAt")).toString();
+            const QDate parsed = QDate::fromString(rawDate.left(10), Qt::ISODate);
+            const QString dateText = parsed.isValid()
+                ? parsed.toString(QStringLiteral("dd.MM.yyyy"))
+                : rawDate;
+            holdersList.append(QVariantMap{
+                {QStringLiteral("nickname"), nick},
+                {QStringLiteral("dateText"), dateText}
+            });
+        }
+        m_rarityHolders.insert(idKey, holdersList);
+    }
+
     if (persistToCache && m_store) {
         m_store->setCachedAchievementStatsJson(QString::fromUtf8(doc.toJson(QJsonDocument::Compact)));
     }
@@ -410,6 +438,9 @@ void AchievementsViewModel::rebuild() {
         map[QStringLiteral("rarityPercent")] = hasRarity ? m_rarityPercentages.value(idKey) : -1.0;
         map[QStringLiteral("rarityPoints")] = pts;
         map[QStringLiteral("rarityTier")] = tier;
+        const QVariantList holders = m_rarityHolders.value(idKey);
+        map[QStringLiteral("holders")] = holders;
+        map[QStringLiteral("holdersCount")] = static_cast<int>(holders.size());
 
         QString dateDisplay;
         if (entry.unlocked && !entry.unlockedDate.isEmpty()) {

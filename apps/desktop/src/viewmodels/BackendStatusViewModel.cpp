@@ -374,7 +374,7 @@ QVariantList BackendStatusViewModel::modelCatalog() const {
     list.append(makeTier(
         QStringLiteral("qwen2.5:1.5b"),
         QStringLiteral("lite"),
-        QStringLiteral("Легка (Lite)"),
+        QStringLiteral("Легка (Швидкий CPU)"),
         QStringLiteral("Lite (Fast CPU)"),
         QStringLiteral("~1.0 GB"),
         QStringLiteral("6–8 GB RAM · CPU"),
@@ -385,7 +385,7 @@ QVariantList BackendStatusViewModel::modelCatalog() const {
     list.append(makeTier(
         QStringLiteral("gemma3:4b"),
         QStringLiteral("balanced"),
-        QStringLiteral("Оптимальна (Balanced)"),
+        QStringLiteral("Збалансована"),
         QStringLiteral("Balanced"),
         QStringLiteral("~3.3 GB"),
         QStringLiteral("12–16 GB RAM або 4–6 GB VRAM"),
@@ -396,7 +396,7 @@ QVariantList BackendStatusViewModel::modelCatalog() const {
     list.append(makeTier(
         QStringLiteral("gemma4:e4b"),
         QStringLiteral("pro"),
-        QStringLiteral("Максимальна (Pro)"),
+        QStringLiteral("Максимальна (Найвища якість)"),
         QStringLiteral("Pro (Max Quality)"),
         QStringLiteral("~5.5 GB"),
         QStringLiteral("16+ GB RAM або 8+ GB VRAM"),
@@ -1159,7 +1159,24 @@ void BackendStatusViewModel::applyStatusJson(const nlohmann::json& json) {
     if (downloaded && !installedList.contains(model, Qt::CaseInsensitive)) {
         installedList.append(model);
     }
+    // Always merge with Ollama manifests on disk so switching accounts or transient API restarts
+    // never flip an already-downloaded model back to "Download".
+    for (const QString& tag : {QStringLiteral("qwen2.5:1.5b"), QStringLiteral("gemma3:4b"), QStringLiteral("gemma4:e4b")}) {
+        const QStringList parts = tag.split(QLatin1Char(':'));
+        const QString repo = parts.value(0);
+        const QString tagPart = parts.size() > 1 ? parts.value(1) : QStringLiteral("latest");
+        const QString manifestPath = QDir::homePath()
+            + QStringLiteral("/.ollama/models/manifests/registry.ollama.ai/library/")
+            + repo + QLatin1Char('/') + tagPart;
+        if (QFileInfo::exists(manifestPath) && !installedList.contains(tag, Qt::CaseInsensitive)) {
+            installedList.append(tag);
+        }
+    }
     m_installedModels = installedList;
+    if (!installedList.isEmpty() && !installedList.contains(m_localModelName, Qt::CaseInsensitive)
+        && !installedList.contains(model, Qt::CaseInsensitive)) {
+        m_localModelName = installedList.first();
+    }
     m_downloadingModel = downloading ? downloadingModel : QString();
 
     m_aiProvider = provider;
@@ -2083,6 +2100,12 @@ void BackendStatusViewModel::checkDirectOllamaStatus() {
                         }
                     }
                 } catch (...) {
+                }
+                // Also union with known catalog manifests on disk in case Ollama hasn't indexed yet.
+                for (const QString& tag : {QStringLiteral("qwen2.5:1.5b"), QStringLiteral("gemma3:4b"), QStringLiteral("gemma4:e4b")}) {
+                    if (hasManifestOnDisk(tag) && !installedList.contains(tag, Qt::CaseInsensitive)) {
+                        installedList.append(tag);
+                    }
                 }
                 self->m_installedModels = installedList;
             } else {

@@ -21,6 +21,22 @@ Item {
     property real colorMix: 1.0 // 0.0 = matte monochrome, 1.0 = full vibrant colors (smoothly animated!)
     property bool unlocked: true
     property int size: 56
+    property real sheenProgress: -1.0 // -1 = off, 0..1 = diagonal top-left -> bottom-right gloss sweep
+
+    function triggerReturnSheen() {
+        sheenAnim.restart()
+    }
+
+    NumberAnimation {
+        id: sheenAnim
+        target: root
+        property: "sheenProgress"
+        from: 0.0
+        to: 1.0
+        duration: 520
+        easing.type: Easing.OutCubic
+        onFinished: root.sheenProgress = -1.0
+    }
 
     implicitWidth: size
     implicitHeight: size
@@ -33,6 +49,7 @@ Item {
     onColorMixChanged: canvas.requestPaint()
     onUnlockedChanged: canvas.requestPaint()
     onSizeChanged: canvas.requestPaint()
+    onSheenProgressChanged: canvas.requestPaint()
 
     Canvas {
         id: canvas
@@ -205,6 +222,30 @@ Item {
             ctx.beginPath()
             ctx.ellipse(cx - r * 0.12, cy - r * 0.34, r * 0.56, r * 0.28, -0.32, 0, Math.PI * 2)
             ctx.fill()
+
+            // Optional diagonal return sheen sweeping top-left -> bottom-right inside badge circle
+            if (root.sheenProgress >= 0.0 && root.sheenProgress <= 1.0) {
+                ctx.save()
+                ctx.beginPath()
+                ctx.arc(cx, cy, r, 0, Math.PI * 2)
+                ctx.clip()
+
+                const p = root.sheenProgress
+                const offset = -r * 1.9 + p * r * 3.8
+                const band = r * 0.52
+                const fade = Math.sin(p * Math.PI)
+                const sheenGrad = ctx.createLinearGradient(
+                    cx + offset - band, cy + offset - band,
+                    cx + offset + band, cy + offset + band
+                )
+                sheenGrad.addColorStop(0.0, "rgba(255,255,255,0.0)")
+                sheenGrad.addColorStop(0.45, "rgba(255,255,255," + (0.62 * fade) + ")")
+                sheenGrad.addColorStop(0.55, "rgba(255,255,255," + (0.62 * fade) + ")")
+                sheenGrad.addColorStop(1.0, "rgba(255,255,255,0.0)")
+                ctx.fillStyle = sheenGrad
+                ctx.fillRect(cx - r * 1.1, cy - r * 1.1, r * 2.2, r * 2.2)
+                ctx.restore()
+            }
         }
     }
 }

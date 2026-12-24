@@ -22,7 +22,7 @@ AppPage {
 
         LeaderboardSection {
             id: lbContent
-            width: Math.min(parent.width, 860)
+            width: Math.min(parent.width, leaderboardVM.mode === "achievements" ? 1060 : 860)
             anchors.horizontalCenter: parent.horizontalCenter
             activeSection: page.active
             onOpenSignInRequested: authVM.isLoginModalOpen = true

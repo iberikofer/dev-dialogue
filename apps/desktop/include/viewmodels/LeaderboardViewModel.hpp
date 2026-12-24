@@ -18,6 +18,7 @@ class LeaderboardViewModel : public QObject {
     Q_OBJECT
     Q_PROPERTY(QString uiLanguage READ uiLanguage WRITE setUiLanguage NOTIFY uiLanguageChanged)
     Q_PROPERTY(bool isLoading READ isLoading NOTIFY stateChanged)
+    Q_PROPERTY(bool isRefreshing READ isRefreshing NOTIFY stateChanged)
     Q_PROPERTY(QString errorMessage READ errorMessage NOTIFY stateChanged)
 
     Q_PROPERTY(QString mode READ mode WRITE setMode NOTIFY filtersChanged)
@@ -69,6 +70,7 @@ public:
     void setUiLanguage(const QString& language);
 
     bool isLoading() const { return m_isLoading; }
+    bool isRefreshing() const { return m_isRefreshing; }
     QString errorMessage() const { return m_errorMessage; }
 
     QString mode() const { return m_mode; }
@@ -155,6 +157,7 @@ private:
 
     QString m_uiLanguage{QStringLiteral("uk")};
     bool m_isLoading{false};
+    bool m_isRefreshing{false};
     QString m_errorMessage;
 
     QString m_mode{QStringLiteral("overall")};

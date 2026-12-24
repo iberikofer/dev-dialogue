@@ -3,27 +3,38 @@ import QtQuick
 import QtQuick.Layouts
 import DevDialogue.App
 
-// Leaderboard screen section: 4-tab switcher (Overall / Interviews / Streaks / Achievements),
-// top-3 podium, animated score count-up, pinned "My position", filters, pagination,
-// and the local 5-round timed "Term Debug" mini-game.
+// Leaderboard screen section: 4-tab switcher (Overall / Interviews / Streaks / Achievements).
+// On the Achievements tab, renders the full wide 2-column catalog of all achievements
+// with live "% of users have" rarity and a hover list of who unlocked each badge and when.
 ColumnLayout {
     id: root
 
     property bool activeSection: false
     signal openSignInRequested()
 
-    readonly property bool cloudReady: authVM.onlineMode && authVM.hasCloudSession
+    readonly property bool cloudReady: authVM.onlineMode && (authVM.hasCloudSession || authVM.isMockUser)
     readonly property bool animationsRunning: visible && activeSection
     readonly property string mode: leaderboardVM.mode
+    readonly property bool isAchievementsMode: mode === "achievements"
     readonly property bool showInterviewFilters: mode === "overall" || mode === "interviews"
+
+    function formatDays(n) {
+        const v = Math.abs(Math.floor(n || 0))
+        if (settingsVM.uiLanguage !== "uk") {
+            return v + (v === 1 ? " day" : " days")
+        }
+        const mod100 = v % 100
+        const mod10 = v % 10
+        if (mod100 >= 11 && mod100 <= 14) return v + " днів"
+        if (mod10 === 1) return v + " день"
+        if (mod10 >= 2 && mod10 <= 4) return v + " дня"
+        return v + " днів"
+    }
 
     function formatPrimaryScore(entry) {
         if (!entry) return "0"
         if (root.mode === "streaks") {
-            return String(entry.bestStreak || 0) + I18n.t(" дн", " d")
-        }
-        if (root.mode === "achievements") {
-            return String(entry.achievementPoints || 0)
+            return root.formatDays(entry.bestStreak || 0)
         }
         const val = (root.mode === "interviews")
             ? Number(entry.averageScore || 0)
@@ -34,7 +45,6 @@ ColumnLayout {
     function primaryNumericValue(entry) {
         if (!entry) return 0
         if (root.mode === "streaks") return Number(entry.bestStreak || 0)
-        if (root.mode === "achievements") return Number(entry.achievementPoints || 0)
         if (root.mode === "interviews") return Number(entry.averageScore || 0)
         return Number(entry.primaryScore || entry.averageScore || 0)
     }
@@ -49,18 +59,14 @@ ColumnLayout {
         const ans = entry.quizTotalAnswers || 0
 
         if (root.mode === "streaks") {
-            return I18n.t("Поточна: %1 дн · Відповідей: %2", "Current: %1 d · Answers: %2")
-                .arg(curStr).arg(ans)
-        }
-        if (root.mode === "achievements") {
-            return I18n.t("Відкрито %1 з %2 досягнень", "Unlocked %1 of %2 achievements")
-                .arg(ach).arg(totalAch)
+            return I18n.t("Поточна: %1 · Відповідей: %2", "Current: %1 · Answers: %2")
+                .arg(root.formatDays(curStr)).arg(ans)
         }
         if (root.mode === "overall") {
-            return I18n.t("%1 інтерв'ю · %2/%3 ачівок · стрік %4", "%1 runs · %2/%3 badges · streak %4")
-                .arg(runs).arg(ach).arg(totalAch).arg(bestStr)
+            return I18n.t("%1 інтерв'ю пройдено · серія %4 · %2/%3 досягнень", "%1 interviews passed · streak %4 · %2/%3 achievements")
+                .arg(runs).arg(ach).arg(totalAch).arg(root.formatDays(bestStr))
         }
-        return I18n.t("Співбесід: %1 · Найкращий: %2", "Interviews: %1 · Best: %2")
+        return I18n.t("Пройдено співбесід: %1 · Найкращий: %2", "Passed interviews: %1 · Best: %2")
             .arg(runs).arg(entry.bestScore || 0)
     }
 
@@ -69,20 +75,13 @@ ColumnLayout {
         if (root.mode === "streaks") {
             return I18n.t("Серія %1", "Streak %1").arg(entry.bestStreak || 0)
         }
-        if (root.mode === "achievements") {
-            return (entry.achievementsCount || 0) + "/" + (leaderboardVM.totalAchievements || 14)
-        }
         if (root.mode === "overall") {
+            const totalAch = leaderboardVM.totalAchievements || 14
             return (entry.completedInterviews || 0) > 0
                 ? I18n.t("Макс %1", "Best %1").arg(entry.bestScore || 0)
-                : ((entry.achievementPoints || 0) + I18n.t(" очк", " pts"))
+                : ((entry.achievementsCount || 0) + "/" + totalAch)
         }
         return I18n.t("Макс %1", "Best %1").arg(entry.bestScore || 0)
-    }
-
-    function primaryUnitSuffix() {
-        if (root.mode === "achievements") return I18n.t(" очк", " pts")
-        return ""
     }
 
     function modeDescription() {
@@ -91,11 +90,11 @@ ColumnLayout {
             return I18n.t("Рейтинг за середнім балом пройдених співбесід (50%+).",
                           "Ranked by average score of passed interviews (50%+).")
         case "streaks":
-            return I18n.t("Рейтинг за найдовшою серією у щоденному квізі.",
-                          "Ranked by longest Daily Quiz streak.")
+            return I18n.t("Рейтинг за найдовшою серією співбесід та щоденного квізу.",
+                          "Ranked by longest interview & Daily Quiz streak.")
         case "achievements":
-            return I18n.t("Рейтинг за очками рідкості відкритих досягнень (рідкісні дають більше балів).",
-                          "Ranked by rarity-weighted achievement points (rarer badges score higher).")
+            return I18n.t("Усі досягнення спільноти: наводь курсор на відсоток, щоб побачити хто й коли отримав кожне.",
+                          "All community achievements: hover over the percentage to see who unlocked each one and when.")
         default:
             return I18n.t("Загальний рейтинг: 70% бал співбесід + 30% рідкість досягнень.",
                           "Combined score: 70% interview average + 30% achievement rarity.")
@@ -107,11 +106,8 @@ ColumnLayout {
         case "streaks":
             return I18n.t("Поки що немає учасників із серіями у щоденному квізі (потрібна увімкнена участь у профілі).",
                           "No participants with Daily Quiz streaks yet (requires leaderboard opt-in in Profile).")
-        case "achievements":
-            return I18n.t("Поки що немає учасників із синхронізованими досягненнями (потрібна увімкнена участь у профілі).",
-                          "No participants with synced achievements yet (requires leaderboard opt-in in Profile).")
         case "overall":
-            return I18n.t("Поки що немає учасників за вибраними фільтрами (пройдіть співбесіду або відкрийте ачівку й увімкніть участь у профілі).",
+            return I18n.t("Поки що немає учасників за вибраними фільтрами (пройдіть співбесіду або відкрийте досягнення й увімкніть участь у профілі).",
                           "No participants match the current filters yet (complete an interview or unlock a badge and opt in via Profile).")
         default:
             return I18n.t("Поки що немає учасників за вибраними фільтрами (потрібно мінімум %1 завершена співбесіда та увімкнена участь у профілі).",
@@ -120,21 +116,522 @@ ColumnLayout {
         }
     }
 
+    function holdersTooltipText(model) {
+        if (!model || model.hasRarityData !== true) {
+            return I18n.t("Відсоток користувачів з'явиться після синхронізації з сервером.",
+                          "User rarity % will appear once synced with the server.")
+        }
+        const pct = Number(model.rarityPercent || 0).toFixed(1)
+        const holders = model.holders || []
+        if (holders.length === 0) {
+            return I18n.t("Є у %1% активних користувачів.\nПоки немає відкритих профілів з цим досягненням.",
+                          "%1% of active users have this achievement.\nNo public profiles unlocked it yet.").arg(pct)
+        }
+        const lines = holders.slice(0, 15).map(h => "• " + h.nickname + " — " + h.dateText)
+        const extra = holders.length > 15
+            ? ("\n" + I18n.t("…та ще %1", "…and %1 more").arg(holders.length - 15))
+            : ""
+        return I18n.t("Є у %1% активних користувачів:\n", "%1% of active users have this achievement:\n").arg(pct)
+            + lines.join("\n") + extra
+    }
+
     Layout.fillWidth: true
-    Layout.maximumWidth: 760
+    Layout.maximumWidth: root.isAchievementsMode ? 1060 : 860
     spacing: 16
 
-    // Refresh automatically when tab becomes visible for a signed-in cloud user.
+    // Refresh stats & rankings automatically when tab becomes visible.
     onActiveSectionChanged: {
-        if (activeSection && cloudReady) {
+        if (activeSection) {
             achievementsVM.syncAndRefreshStats()
-            leaderboardVM.refresh()
+            if (cloudReady && !isAchievementsMode) {
+                leaderboardVM.refresh()
+            }
+        }
+    }
+    onModeChanged: {
+        if (activeSection) {
+            achievementsVM.syncAndRefreshStats()
+            if (cloudReady && !isAchievementsMode) {
+                leaderboardVM.refresh()
+            }
         }
     }
 
-    // ------------------------------------------------------ Cloud / Offline / Demo notice
+    // ------------------------------------------------------ Always-visible Mode Tabs + Filters + Status
     DarkCard {
-        visible: !root.cloudReady
+        Layout.fillWidth: true
+        padding: 18
+
+        ColumnLayout {
+            anchors.left: parent.left
+            anchors.right: parent.right
+            spacing: 12
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 10
+
+                Icon {
+                    name: root.isAchievementsMode ? "medal" : "trophy"
+                    size: 18
+                    color: Theme.amber400
+                }
+                AppText {
+                    Layout.fillWidth: true
+                    text: root.isAchievementsMode
+                        ? I18n.t("Досягнення", "Achievements")
+                        : I18n.t("Таблиця лідерів", "Leaderboard")
+                    font.pixelSize: Typography.base
+                    font.weight: Typography.semibold
+                }
+                Badge {
+                    visible: root.isAchievementsMode
+                    tone: "amber"
+                    text: I18n.t("%1 / %2 відкрито", "%1 / %2 unlocked")
+                        .arg(achievementsVM.unlockedCount)
+                        .arg(achievementsVM.totalCount)
+                    fontSize: Typography.tiny
+                }
+                Badge {
+                    visible: !root.isAchievementsMode && root.cloudReady && leaderboardVM.totalCount > 0
+                    tone: "neutral"
+                    text: I18n.t("%1 учасників", "%1 participants").arg(leaderboardVM.totalCount)
+                    fontSize: Typography.tiny
+                }
+                TactileButton {
+                    visible: root.isAchievementsMode
+                    variant: "secondary"
+                    iconLeft: "chevron-left"
+                    iconSize: 13
+                    text: I18n.t("Мої досягнення", "My achievements")
+                    fontSize: Typography.xs
+                    implicitHeight: 32
+                    onClicked: {
+                        if (typeof rootWindow !== "undefined")
+                            rootWindow.openProfileTab(4)
+                    }
+                }
+                TactileButton {
+                    visible: root.cloudReady || root.isAchievementsMode
+                    variant: "secondary"
+                    iconLeft: "refresh-cw"
+                    iconSize: 13
+                    text: I18n.t("Оновити", "Refresh")
+                    fontSize: Typography.xs
+                    implicitHeight: 32
+                    busy: !root.isAchievementsMode && leaderboardVM.isRefreshing
+                    enabled: root.isAchievementsMode || !leaderboardVM.isRefreshing
+                    onClicked: {
+                        achievementsVM.syncAndRefreshStats()
+                        if (!root.isAchievementsMode && root.cloudReady) {
+                            leaderboardVM.refresh()
+                        }
+                        if (typeof toast !== "undefined") {
+                            toast.show(I18n.t("Оновлюємо дані…", "Refreshing…"), "info")
+                        }
+                    }
+                }
+            }
+
+            // Requested tab order: Overall — Interviews — Streaks — Achievements
+            SegmentedControl {
+                Layout.fillWidth: true
+                glassActive: true
+                model: [
+                    { value: "overall",      label: I18n.t("Загальний", "Overall") },
+                    { value: "interviews",   label: I18n.t("Співбесіди", "Interviews") },
+                    { value: "streaks",      label: I18n.t("Серії", "Streaks") },
+                    { value: "achievements", label: I18n.t("Досягнення", "Achievements") }
+                ]
+                currentValue: leaderboardVM.mode
+                onActivated: (value) => leaderboardVM.mode = value
+            }
+
+            AppText {
+                Layout.fillWidth: true
+                text: root.modeDescription()
+                color: Theme.zinc400
+                font.pixelSize: Typography.tiny
+                wrapMode: Text.WordWrap
+            }
+
+            RowLayout {
+                visible: root.cloudReady && root.showInterviewFilters
+                Layout.fillWidth: true
+                spacing: 10
+
+                SelectBox {
+                    Layout.fillWidth: true
+                    model: leaderboardVM.directionOptions
+                    currentIndex: Math.max(0, indexOfValue(leaderboardVM.direction))
+                    onActivated: (idx) => {
+                        const opt = leaderboardVM.directionOptions[idx]
+                        if (opt) leaderboardVM.direction = opt.value
+                    }
+                }
+
+                SelectBox {
+                    Layout.fillWidth: true
+                    model: leaderboardVM.levelOptions
+                    currentIndex: Math.max(0, indexOfValue(leaderboardVM.level))
+                    onActivated: (idx) => {
+                        const opt = leaderboardVM.levelOptions[idx]
+                        if (opt) leaderboardVM.level = opt.value
+                    }
+                }
+
+                SegmentedControl {
+                    Layout.preferredWidth: 190
+                    model: [
+                        { value: "all", label: I18n.t("Весь час", "All time") },
+                        { value: "week", label: I18n.t("Тиждень", "Week") }
+                    ]
+                    currentValue: leaderboardVM.period
+                    onActivated: (value) => leaderboardVM.period = value
+                }
+            }
+
+            AlertBox {
+                visible: !root.isAchievementsMode && apiClient.isWakingUp
+                Layout.fillWidth: true
+                tone: "info"
+                text: I18n.t("Сервер прокидається після паузи, зачекайте кілька секунд…",
+                             "Server is waking up, please wait a few seconds…")
+            }
+
+            AlertBox {
+                visible: !root.isAchievementsMode && leaderboardVM.errorMessage !== "" && !leaderboardVM.isLoading
+                Layout.fillWidth: true
+                text: leaderboardVM.errorMessage === "AUTH_REQUIRED"
+                    ? I18n.t("Сесія недійсна або завершилася. Увійдіть повторно.", "Session expired. Please sign in again.")
+                    : (leaderboardVM.errorMessage === "SERVER_UPDATE_REQUIRED"
+                        ? I18n.t("Перегляд рейтингу у демо-режимі стане доступним після оновлення сервера.", "Read-only leaderboard preview in Demo mode will be available once the server updates.")
+                        : I18n.t("Не вдалося завантажити рейтинг: %1", "Failed to load leaderboard: %1").arg(leaderboardVM.errorMessage))
+            }
+        }
+    }
+
+    // ====================================================== ACHIEVEMENTS TAB: Full Wide Catalog
+    DarkCard {
+        visible: root.isAchievementsMode
+        Layout.fillWidth: true
+        padding: 18
+
+        RowLayout {
+            anchors.left: parent.left
+            anchors.right: parent.right
+            spacing: 18
+
+            ProgressRing {
+                size: 48
+                thickness: 5
+                value: achievementsVM.totalCount > 0 ? achievementsVM.unlockedCount / achievementsVM.totalCount : 0
+                progressColor: Theme.amber400
+            }
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 8
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    AppText {
+                        Layout.fillWidth: true
+                        text: I18n.t("Відкрито %1 із %2 досягнень", "Unlocked %1 of %2 achievements")
+                            .arg(achievementsVM.unlockedCount)
+                            .arg(achievementsVM.totalCount)
+                        font.pixelSize: Typography.base
+                        font.weight: Typography.semibold
+                    }
+                    MonoText {
+                        text: achievementsVM.completionPercent + "%"
+                        color: Theme.amber400
+                        font.weight: Typography.semibold
+                    }
+                }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    implicitHeight: 6
+                    radius: 3
+                    color: Theme.zinc800
+
+                    Rectangle {
+                        width: parent.width * (achievementsVM.completionPercent / 100.0)
+                        height: parent.height
+                        radius: 3
+                        color: Theme.amber400
+                        Behavior on width { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+                    }
+                }
+            }
+        }
+    }
+
+    GridLayout {
+        visible: root.isAchievementsMode
+        Layout.fillWidth: true
+        columns: root.width >= 760 ? 2 : 1
+        columnSpacing: 14
+        rowSpacing: 14
+
+        Repeater {
+            model: achievementsVM.achievements
+
+            Rectangle {
+                id: badgeCard
+                required property var modelData
+                readonly property bool isUnlocked: modelData.unlocked === true
+                readonly property color accent1: isUnlocked && modelData.accentPrimary
+                    ? modelData.accentPrimary : Theme.amber400
+
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.minimumHeight: 112
+                implicitHeight: Math.max(112, cardRow.implicitHeight + 36)
+                radius: Theme.radiusLg
+                clip: true
+                opacity: isUnlocked ? 1.0 : 0.78
+                color: cardMouse.containsMouse
+                    ? Theme.alpha(Theme.zinc800, 0.85)
+                    : (isUnlocked ? Qt.tint(Theme.zinc900, Theme.alpha(accent1, 0.08)) : Theme.surfaceCard)
+                border.width: 1
+                border.color: cardMouse.containsMouse
+                    ? Theme.alpha(isUnlocked ? accent1 : Theme.blue400, 0.68)
+                    : (isUnlocked ? Theme.alpha(accent1, 0.42) : Theme.borderGlass)
+
+                Behavior on color { ColorAnimation { duration: 140 } }
+                Behavior on border.color { ColorAnimation { duration: 140 } }
+
+                Rectangle {
+                    visible: badgeCard.isUnlocked
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    height: 2
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0.0; color: "transparent" }
+                        GradientStop { position: 0.5; color: badgeCard.accent1 }
+                        GradientStop { position: 1.0; color: "transparent" }
+                    }
+                    opacity: cardMouse.containsMouse ? 0.9 : 0.45
+                }
+
+                RowLayout {
+                    id: cardRow
+                    z: 2
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.margins: 18
+                    spacing: 14
+
+                    Item {
+                        id: gridBadgeSlot
+                        Layout.alignment: Qt.AlignVCenter
+                        width: 56
+                        height: 56
+                        readonly property bool isPopped: rootWindow.poppedBadgeId === (badgeCard.modelData.id || "")
+
+                        // Empty recessed dark socket left behind while the badge flies into the inspect modal
+                        Rectangle {
+                            anchors.centerIn: parent
+                            width: 48
+                            height: 48
+                            radius: 24
+                            visible: gridBadgeSlot.isPopped
+                            color: "#0b0b0e"
+                            border.width: 1.5
+                            border.color: Theme.alpha(badgeCard.accent1, 0.30)
+
+                            Rectangle {
+                                anchors.centerIn: parent
+                                width: 34
+                                height: 34
+                                radius: 17
+                                color: "transparent"
+                                border.width: 1
+                                border.color: Qt.rgba(1, 1, 1, 0.06)
+                            }
+                        }
+
+                        AchievementBadge3D {
+                            id: gridBadge
+                            anchors.centerIn: parent
+                            visible: !gridBadgeSlot.isPopped
+                            size: 54
+                            scale: cardMouse.containsMouse ? 1.08 : 1.0
+                            Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                            shape: badgeCard.modelData.shape || "trophy"
+                            primaryColor: badgeCard.modelData.accentPrimary || "#fbbf24"
+                            secondaryColor: badgeCard.modelData.accentSecondary || "#38bdf8"
+                            unlocked: badgeCard.isUnlocked
+                        }
+
+                        Connections {
+                            target: rootWindow
+                            function onBadgeSheenTickChanged() {
+                                if (rootWindow.badgeSheenId === (badgeCard.modelData.id || "")) {
+                                    gridBadge.triggerReturnSheen()
+                                }
+                            }
+                        }
+                    }
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Layout.alignment: Qt.AlignVCenter
+                        spacing: 6
+
+                        AppText {
+                            Layout.fillWidth: true
+                            text: badgeCard.modelData.title || ""
+                            font.pixelSize: Typography.base
+                            font.weight: Typography.semibold
+                            elide: Text.ElideRight
+                        }
+
+                        AppText {
+                            Layout.fillWidth: true
+                            text: badgeCard.modelData.description || ""
+                            color: Theme.zinc400
+                            font.pixelSize: Typography.xs
+                            lineHeight: Typography.leadingNormal
+                            wrapMode: Text.WordWrap
+                        }
+
+                        Rectangle {
+                            visible: !badgeCard.isUnlocked && badgeCard.modelData.targetCount > 1
+                            Layout.fillWidth: true
+                            implicitHeight: 4
+                            radius: 2
+                            color: Theme.zinc800
+
+                            Rectangle {
+                                readonly property real ratio: badgeCard.modelData.targetCount > 0
+                                    ? Math.min(1.0, badgeCard.modelData.currentCount / badgeCard.modelData.targetCount)
+                                    : 0.0
+                                width: parent.width * ratio
+                                height: parent.height
+                                radius: 2
+                                color: Theme.blue400
+                            }
+                        }
+                    }
+
+                    ColumnLayout {
+                        Layout.alignment: Qt.AlignVCenter
+                        spacing: 5
+
+                        Rectangle {
+                            visible: badgeCard.isUnlocked
+                            Layout.alignment: Qt.AlignHCenter
+                            implicitWidth: gridDateRow.implicitWidth + 20
+                            implicitHeight: Math.max(26, gridDateRow.implicitHeight + 10)
+                            radius: height / 2
+                            color: Theme.alpha(Theme.emerald500, 0.16)
+                            border.width: 1
+                            border.color: Theme.alpha(Theme.emerald400, 0.45)
+
+                            RowLayout {
+                                id: gridDateRow
+                                anchors.centerIn: parent
+                                spacing: 5
+                                Icon {
+                                    Layout.alignment: Qt.AlignVCenter
+                                    name: "check"
+                                    size: 11
+                                    color: Theme.emerald300
+                                }
+                                MonoText {
+                                    Layout.alignment: Qt.AlignVCenter
+                                    verticalAlignment: Text.AlignVCenter
+                                    text: badgeCard.modelData.unlockedDateText !== ""
+                                        ? badgeCard.modelData.unlockedDateText
+                                        : I18n.t("Отримано", "Unlocked")
+                                    color: Theme.emerald300
+                                    font.pixelSize: Typography.tiny
+                                    font.weight: Typography.semibold
+                                }
+                            }
+                        }
+
+                        Badge {
+                            visible: !badgeCard.isUnlocked
+                            Layout.alignment: Qt.AlignHCenter
+                            tone: "neutral"
+                            text: badgeCard.modelData.currentCount + " / " + badgeCard.modelData.targetCount
+                        }
+
+                        // Rarity % pill — hover shows exactly WHO unlocked it and WHEN!
+                        Item {
+                            id: gridRarityItem
+                            Layout.alignment: Qt.AlignHCenter
+                            implicitWidth: gridRarityPill.implicitWidth
+                            implicitHeight: gridRarityPill.implicitHeight
+
+                            Rectangle {
+                                id: gridRarityPill
+                                implicitWidth: gridRarityLabel.implicitWidth + 14
+                                implicitHeight: gridRarityLabel.implicitHeight + 6
+                                radius: height / 2
+                                color: gridRarityMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.08) : "transparent"
+                                border.width: gridRarityMouse.containsMouse ? 1 : 0
+                                border.color: Theme.borderStrong
+
+                                MonoText {
+                                    id: gridRarityLabel
+                                    anchors.centerIn: parent
+                                    text: badgeCard.modelData.hasRarityData === true
+                                        ? I18n.t("%1% користувачів мають", "%1% of users have")
+                                            .arg(Number(badgeCard.modelData.rarityPercent || 0).toFixed(1))
+                                        : I18n.t("—% користувачів мають", "—% of users have")
+                                    font.pixelSize: Typography.micro
+                                    color: {
+                                        if (badgeCard.modelData.hasRarityData !== true) return Theme.zinc500
+                                        const tier = badgeCard.modelData.rarityTier || "common"
+                                        if (tier === "epic") return Theme.amber300
+                                        if (tier === "rare") return "#c084fc"
+                                        if (tier === "uncommon") return Theme.blue300
+                                        return Theme.zinc400
+                                    }
+                                }
+                            }
+
+                            MouseArea {
+                                id: gridRarityMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                acceptedButtons: Qt.NoButton
+                                propagateComposedEvents: true
+                                cursorShape: Qt.PointingHandCursor
+                            }
+
+                            AppToolTip {
+                                side: "top"
+                                delay: 120
+                                visible: gridRarityMouse.containsMouse
+                                text: root.holdersTooltipText(badgeCard.modelData)
+                            }
+                        }
+                    }
+                }
+
+                MouseArea {
+                    id: cardMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: rootWindow.inspectAchievement(badgeCard.modelData, gridBadge)
+                }
+            }
+        }
+    }
+
+    // ====================================================== RANKING TABS (Overall / Interviews / Streaks)
+    DarkCard {
+        visible: !root.isAchievementsMode && !root.cloudReady
         Layout.fillWidth: true
         padding: 20
 
@@ -179,129 +676,20 @@ ColumnLayout {
         }
     }
 
-    // ------------------------------------------------------ Mode Tabs + Filters + Status
-    DarkCard {
-        visible: root.cloudReady
+    // Subtle info notice in Demo mode (read-only view, demo account never enters rankings/stats)
+    AlertBox {
+        visible: !root.isAchievementsMode && authVM.onlineMode && authVM.isMockUser
         Layout.fillWidth: true
-        padding: 18
-
-        ColumnLayout {
-            anchors.left: parent.left
-            anchors.right: parent.right
-            spacing: 12
-
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 10
-
-                Icon { name: "trophy"; size: 18; color: Theme.amber400 }
-                AppText {
-                    Layout.fillWidth: true
-                    text: I18n.t("Таблиця лідерів", "Leaderboard")
-                    font.pixelSize: Typography.base
-                    font.weight: Typography.semibold
-                }
-                Badge {
-                    visible: leaderboardVM.totalCount > 0
-                    tone: "neutral"
-                    text: I18n.t("%1 учасників", "%1 participants").arg(leaderboardVM.totalCount)
-                    fontSize: Typography.tiny
-                }
-                TactileButton {
-                    variant: "secondary"
-                    iconLeft: "refresh-cw"
-                    iconSize: 13
-                    text: I18n.t("Оновити", "Refresh")
-                    fontSize: Typography.xs
-                    implicitHeight: 32
-                    busy: leaderboardVM.isLoading
-                    enabled: !leaderboardVM.isLoading
-                    onClicked: {
-                        achievementsVM.syncAndRefreshStats()
-                        leaderboardVM.refresh()
-                    }
-                }
-            }
-
-            // Requested tab order: Overall — Interviews — Streaks — Achievements
-            SegmentedControl {
-                Layout.fillWidth: true
-                glassActive: true
-                model: [
-                    { value: "overall",      label: I18n.t("Загальний", "Overall") },
-                    { value: "interviews",   label: I18n.t("Співбесіди", "Interviews") },
-                    { value: "streaks",      label: I18n.t("Серії", "Streaks") },
-                    { value: "achievements", label: I18n.t("Ачівки", "Achievements") }
-                ]
-                currentValue: leaderboardVM.mode
-                onActivated: (value) => leaderboardVM.mode = value
-            }
-
-            AppText {
-                Layout.fillWidth: true
-                text: root.modeDescription()
-                color: Theme.zinc400
-                font.pixelSize: Typography.tiny
-                wrapMode: Text.WordWrap
-            }
-
-            RowLayout {
-                visible: root.showInterviewFilters
-                Layout.fillWidth: true
-                spacing: 10
-
-                SelectBox {
-                    Layout.fillWidth: true
-                    model: leaderboardVM.directionOptions
-                    currentIndex: Math.max(0, indexOfValue(leaderboardVM.direction))
-                    onActivated: (idx) => {
-                        const opt = leaderboardVM.directionOptions[idx]
-                        if (opt) leaderboardVM.direction = opt.value
-                    }
-                }
-
-                SelectBox {
-                    Layout.fillWidth: true
-                    model: leaderboardVM.levelOptions
-                    currentIndex: Math.max(0, indexOfValue(leaderboardVM.level))
-                    onActivated: (idx) => {
-                        const opt = leaderboardVM.levelOptions[idx]
-                        if (opt) leaderboardVM.level = opt.value
-                    }
-                }
-
-                SegmentedControl {
-                    Layout.preferredWidth: 190
-                    model: [
-                        { value: "all", label: I18n.t("Весь час", "All time") },
-                        { value: "week", label: I18n.t("Тиждень", "Week") }
-                    ]
-                    currentValue: leaderboardVM.period
-                    onActivated: (value) => leaderboardVM.period = value
-                }
-            }
-
-            AlertBox {
-                visible: apiClient.isWakingUp
-                Layout.fillWidth: true
-                tone: "info"
-                text: I18n.t("Сервер прокидається після паузи, зачекайте кілька секунд…",
-                             "Server is waking up, please wait a few seconds…")
-            }
-
-            AlertBox {
-                visible: leaderboardVM.errorMessage !== "" && !leaderboardVM.isLoading
-                Layout.fillWidth: true
-                text: leaderboardVM.errorMessage === "AUTH_REQUIRED"
-                    ? I18n.t("Сесія недійсна або завершилася. Увійдіть повторно.", "Session expired. Please sign in again.")
-                    : I18n.t("Не вдалося завантажити рейтинг: %1", "Failed to load leaderboard: %1").arg(leaderboardVM.errorMessage)
-            }
-        }
+        tone: "info"
+        text: I18n.t(
+            "Демо-режим: ви переглядаєте реальний рейтинг у режимі лише читання (демо-акаунт не додається в таблицю й не впливає на статистику).",
+            "Demo mode: viewing the live public leaderboard in read-only mode (demo accounts are excluded from all rankings and statistics)."
+        )
     }
 
-    // ------------------------------------------------------ Opt-in reminder banner for signed-in users without nickname/opt-in
+    // Opt-in reminder banner for signed-in users without nickname/opt-in
     DarkCard {
-        visible: root.cloudReady && (!authVM.leaderboardOptIn || authVM.userNickname === "")
+        visible: !root.isAchievementsMode && authVM.onlineMode && authVM.hasCloudSession && (!authVM.leaderboardOptIn || authVM.userNickname === "")
         Layout.fillWidth: true
         padding: 16
         fillColor: Theme.alpha(Theme.amber500, 0.08)
@@ -345,9 +733,9 @@ ColumnLayout {
         }
     }
 
-    // ------------------------------------------------------ Pinned "My position"
+    // Pinned "My position"
     DarkCard {
-        visible: root.cloudReady && leaderboardVM.hasMyEntry
+        visible: !root.isAchievementsMode && root.cloudReady && leaderboardVM.hasMyEntry
         Layout.fillWidth: true
         padding: 16
         fillColor: Theme.alpha(Theme.blue500, 0.10)
@@ -381,7 +769,7 @@ ColumnLayout {
             }
 
             MonoText {
-                text: root.formatPrimaryScore(leaderboardVM.myEntry) + root.primaryUnitSuffix()
+                text: root.formatPrimaryScore(leaderboardVM.myEntry)
                 font.pixelSize: Typography.xl
                 font.weight: Typography.bold
                 color: Theme.blue400
@@ -389,9 +777,9 @@ ColumnLayout {
         }
     }
 
-    // ------------------------------------------------------ Top-3 Podium + Lightweight Sparkles
+    // Top-3 Podium + Lightweight Sparkles
     DarkCard {
-        visible: root.cloudReady && leaderboardVM.topThree.length > 0 && !leaderboardVM.isLoading
+        visible: !root.isAchievementsMode && root.cloudReady && leaderboardVM.topThree.length > 0 && !leaderboardVM.isLoading
         Layout.fillWidth: true
         padding: 20
 
@@ -399,7 +787,7 @@ ColumnLayout {
             id: podiumContainer
             anchors.left: parent.left
             anchors.right: parent.right
-            implicitHeight: podiumRow.implicitHeight
+            implicitHeight: podiumLayout.implicitHeight
 
             Canvas {
                 id: sparkleCanvas
@@ -435,96 +823,171 @@ ColumnLayout {
                 }
             }
 
-            RowLayout {
-                id: podiumRow
+            ColumnLayout {
+                id: podiumLayout
                 anchors.left: parent.left
                 anchors.right: parent.right
                 spacing: 12
 
-                Repeater {
-                    model: leaderboardVM.topThree
+                // Row 1: Full-width #1 champion card with generous inner padding
+                Rectangle {
+                    id: top1Card
+                    readonly property var entry: leaderboardVM.topThree.length > 0 ? leaderboardVM.topThree[0] : null
+                    property real animatedVal: 0
+                    visible: entry !== null
+                    onEntryChanged: animatedVal = root.primaryNumericValue(entry)
+                    Component.onCompleted: animatedVal = root.primaryNumericValue(entry)
+                    Behavior on animatedVal {
+                        NumberAnimation { duration: 650; easing.type: Easing.OutCubic }
+                    }
 
-                    Rectangle {
-                        id: podiumCard
-                        required property var modelData
-                        required property int index
+                    Layout.fillWidth: true
+                    implicitHeight: top1Col.implicitHeight + 44
+                    radius: Theme.radiusLg
+                    color: Theme.alpha(Theme.amber400, 0.13)
+                    border.width: 1
+                    border.color: Theme.alpha(Theme.amber400, 0.48)
 
-                        readonly property int rankNum: modelData.rank || (index + 1)
-                        readonly property color accentColor: rankNum === 1
-                            ? Theme.amber400
-                            : (rankNum === 2 ? Theme.zinc300 : "#fb923c")
+                    ColumnLayout {
+                        id: top1Col
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.leftMargin: 22
+                        anchors.rightMargin: 22
+                        spacing: 8
 
-                        property real animatedVal: 0
-                        Component.onCompleted: animatedVal = root.primaryNumericValue(modelData)
-                        onModelDataChanged: animatedVal = root.primaryNumericValue(modelData)
-                        Behavior on animatedVal {
-                            NumberAnimation { duration: 650; easing.type: Easing.OutCubic }
-                        }
-
-                        opacity: root.animationsRunning ? 1.0 : 0.9
-                        Behavior on opacity {
-                            NumberAnimation { duration: 300 }
-                        }
-
-                        Layout.fillWidth: true
-                        Layout.preferredWidth: 1
-                        implicitHeight: podiumCol.implicitHeight + 24
-                        radius: Theme.radiusMd
-                        color: Theme.alpha(accentColor, rankNum === 1 ? 0.12 : 0.06)
-                        border.width: 1
-                        border.color: Theme.alpha(accentColor, rankNum === 1 ? 0.45 : 0.25)
-
-                        ColumnLayout {
-                            id: podiumCol
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.top: parent.top
-                            anchors.margins: 12
-                            spacing: 6
-
-                            RowLayout {
-                                Layout.fillWidth: true
-                                Badge {
-                                    tone: podiumCard.rankNum === 1 ? "amber" : "neutral"
-                                    mono: true
-                                    text: "#" + podiumCard.rankNum
-                                    fontSize: Typography.xs
-                                }
-                                Item { Layout.fillWidth: true }
-                                Icon {
-                                    name: root.mode === "streaks"
-                                        ? "trending-up"
-                                        : (root.mode === "achievements" ? "medal" : "trophy")
-                                    size: podiumCard.rankNum === 1 ? 18 : 14
-                                    color: podiumCard.accentColor
-                                }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Badge {
+                                tone: "amber"
+                                mono: true
+                                text: "#1"
+                                fontSize: Typography.sm
                             }
+                            Item { Layout.fillWidth: true }
+                            Icon {
+                                name: root.mode === "streaks" ? "trending-up" : "trophy"
+                                size: 22
+                                color: Theme.amber400
+                            }
+                        }
 
-                            AppText {
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 16
+
+                            ColumnLayout {
                                 Layout.fillWidth: true
-                                text: podiumCard.modelData.nickname || ""
-                                font.pixelSize: Typography.sm
-                                font.weight: Typography.semibold
-                                elide: Text.ElideRight
+                                spacing: 4
+                                AppText {
+                                    Layout.fillWidth: true
+                                    text: top1Card.entry ? (top1Card.entry.nickname || "") : ""
+                                    font.pixelSize: Typography.lg
+                                    font.weight: Typography.bold
+                                    elide: Text.ElideRight
+                                }
+                                AppText {
+                                    Layout.fillWidth: true
+                                    text: root.entrySubtitle(top1Card.entry)
+                                    color: Theme.zinc300
+                                    font.pixelSize: Typography.xs
+                                    elide: Text.ElideRight
+                                }
                             }
 
                             MonoText {
                                 text: (root.mode === "streaks")
-                                    ? (Math.round(podiumCard.animatedVal) + I18n.t(" дн", " d"))
-                                    : (root.mode === "achievements"
-                                        ? (Math.round(podiumCard.animatedVal) + I18n.t(" очк", " pts"))
-                                        : podiumCard.animatedVal.toFixed(1))
-                                font.pixelSize: Typography.xxl
+                                    ? root.formatDays(Math.round(top1Card.animatedVal))
+                                    : top1Card.animatedVal.toFixed(1)
+                                font.pixelSize: 34
                                 font.weight: Typography.bold
-                                color: podiumCard.accentColor
+                                color: Theme.amber400
+                            }
+                        }
+                    }
+                }
+
+                // Row 2: #2 and #3 sharing width 50/50
+                RowLayout {
+                    visible: leaderboardVM.topThree.length > 1
+                    Layout.fillWidth: true
+                    spacing: 12
+
+                    Repeater {
+                        model: leaderboardVM.topThree.slice(1, 3)
+
+                        Rectangle {
+                            id: podiumCard
+                            required property var modelData
+                            required property int index
+
+                            readonly property int rankNum: modelData.rank || (index + 2)
+                            readonly property color accentColor: rankNum === 2 ? Theme.zinc300 : "#fb923c"
+
+                            property real animatedVal: 0
+                            Component.onCompleted: animatedVal = root.primaryNumericValue(modelData)
+                            onModelDataChanged: animatedVal = root.primaryNumericValue(modelData)
+                            Behavior on animatedVal {
+                                NumberAnimation { duration: 650; easing.type: Easing.OutCubic }
                             }
 
-                            AppText {
-                                Layout.fillWidth: true
-                                text: root.entrySubtitle(podiumCard.modelData)
-                                color: Theme.zinc400
-                                font.pixelSize: Typography.tiny
-                                elide: Text.ElideRight
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: 1
+                            implicitHeight: podiumCol.implicitHeight + 28
+                            radius: Theme.radiusMd
+                            color: Theme.alpha(accentColor, 0.07)
+                            border.width: 1
+                            border.color: Theme.alpha(accentColor, 0.28)
+
+                            ColumnLayout {
+                                id: podiumCol
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.verticalCenter: parent.verticalCenter
+                                anchors.margins: 14
+                                spacing: 6
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Badge {
+                                        tone: "neutral"
+                                        mono: true
+                                        text: "#" + podiumCard.rankNum
+                                        fontSize: Typography.xs
+                                    }
+                                    Item { Layout.fillWidth: true }
+                                    Icon {
+                                        name: root.mode === "streaks" ? "trending-up" : "trophy"
+                                        size: 15
+                                        color: podiumCard.accentColor
+                                    }
+                                }
+
+                                AppText {
+                                    Layout.fillWidth: true
+                                    text: podiumCard.modelData.nickname || ""
+                                    font.pixelSize: Typography.sm
+                                    font.weight: Typography.semibold
+                                    elide: Text.ElideRight
+                                }
+
+                                MonoText {
+                                    text: (root.mode === "streaks")
+                                        ? root.formatDays(Math.round(podiumCard.animatedVal))
+                                        : podiumCard.animatedVal.toFixed(1)
+                                    font.pixelSize: Typography.xxl
+                                    font.weight: Typography.bold
+                                    color: podiumCard.accentColor
+                                }
+
+                                AppText {
+                                    Layout.fillWidth: true
+                                    text: root.entrySubtitle(podiumCard.modelData)
+                                    color: Theme.zinc400
+                                    font.pixelSize: Typography.tiny
+                                    elide: Text.ElideRight
+                                }
                             }
                         }
                     }
@@ -533,9 +996,10 @@ ColumnLayout {
         }
     }
 
-    // ------------------------------------------------------ Loading / Empty / List + Pagination
+    // Loading / Empty / List + Pagination
     DarkCard {
-        visible: root.cloudReady
+        visible: !root.isAchievementsMode && root.cloudReady
+                 && (leaderboardVM.isLoading || leaderboardVM.items.length > 0 || leaderboardVM.errorMessage === "")
         Layout.fillWidth: true
         padding: 18
 
@@ -623,7 +1087,7 @@ ColumnLayout {
                         MonoText {
                             Layout.preferredWidth: 68
                             horizontalAlignment: Text.AlignRight
-                            text: root.formatPrimaryScore(rowCard.modelData) + root.primaryUnitSuffix()
+                            text: root.formatPrimaryScore(rowCard.modelData)
                             font.weight: Typography.bold
                             color: Theme.zinc100
                         }
@@ -670,6 +1134,7 @@ ColumnLayout {
 
     // ------------------------------------------------------ Local "Term Debug" Word-Puzzle Mini-Game
     DarkCard {
+        visible: !root.isAchievementsMode
         Layout.fillWidth: true
         padding: 20
 

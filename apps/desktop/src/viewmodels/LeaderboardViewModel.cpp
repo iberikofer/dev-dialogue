@@ -361,19 +361,22 @@ void LeaderboardViewModel::goToPage(int page) {
 }
 
 void LeaderboardViewModel::refresh() {
-    if (!m_service || !m_authService || !m_authService->hasCloudSession()) {
+    const bool hasCloud = m_authService && m_authService->hasCloudSession();
+    const bool isDemoReadOnly = m_authService && m_authService->isMockUser();
+    if (!m_service || (!hasCloud && !isDemoReadOnly)) {
         m_items.clear();
         m_topThree.clear();
         m_myEntry.clear();
         m_totalCount = 0;
         m_totalPages = 0;
         m_isLoading = false;
+        m_isRefreshing = false;
         m_errorMessage.clear();
         emit stateChanged();
         return;
     }
 
-    if (!m_optionsLoaded) {
+    if (hasCloud && !m_optionsLoaded) {
         loadOptions();
     }
 
@@ -402,6 +405,7 @@ void LeaderboardViewModel::refresh() {
     }
 
     m_isLoading = m_items.isEmpty();
+    m_isRefreshing = true;
     m_errorMessage.clear();
     emit stateChanged();
 
@@ -419,6 +423,7 @@ void LeaderboardViewModel::refresh() {
                 return;
             }
             guard->m_isLoading = false;
+            guard->m_isRefreshing = false;
             if (!success) {
                 // Keep cached leaderboard visible if cloud is temporarily sleeping/unreachable
                 if (guard->m_items.isEmpty()) {
@@ -467,7 +472,8 @@ void LeaderboardViewModel::refresh() {
                     QString::fromUtf8(QJsonDocument(snap).toJson(QJsonDocument::Compact)));
             }
             emit guard->stateChanged();
-        });
+        },
+        isDemoReadOnly);
 }
 
 void LeaderboardViewModel::startBlitz() {

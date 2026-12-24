@@ -24,7 +24,8 @@ public:
         const QString& period,
         int page,
         int pageSize,
-        std::function<void(bool success, const models::LeaderboardResponseDto& response, const QString& error)> callback
+        std::function<void(bool success, const models::LeaderboardResponseDto& response, const QString& error)> callback,
+        bool anonymousReadOnly = false
     );
 
     void fetchOptions(
