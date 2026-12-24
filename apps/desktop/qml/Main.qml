@@ -804,6 +804,7 @@ ApplicationWindow {
                 current: rootWindow.sidebarSection
                 onNavigate: (target) => rootWindow.go(target)
                 onOpenModelSettings: rootWindow.openProfileTab(2)
+                onQuitRequested: rootWindow.close()
             }
 
             // Centered resize handle sitting right inside the gap between Sidebar and contentPanel

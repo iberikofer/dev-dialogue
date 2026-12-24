@@ -19,6 +19,7 @@ Rectangle {
     property string current
     signal navigate(string target)
     signal openModelSettings()
+    signal quitRequested()
 
     readonly property bool showAdmin: authVM.isAdmin && authVM.isAdminViewActive
 
@@ -74,7 +75,7 @@ Rectangle {
         case "session": return sessionItem.visible ? sessionItem : null
         case "admin": return adminItem.visible ? adminItem : null
         case "account":
-        case "achievements": return accountItem
+        case "achievements": return profileRow
         default: return null
         }
     }
@@ -433,17 +434,104 @@ Rectangle {
 
         Separator {}
 
-        // ------------------------------------------------------- Profile
-        SidebarItem {
-            id: accountItem
+        // ------------------------------------------------------- Profile + inline Sign out icon
+        Item {
+            id: profileRow
             Layout.fillWidth: true
             implicitHeight: 52
-            expanded: sidebar.expanded
-            text: settingsVM.isGuest ? I18n.t("Гість", "Guest") : settingsVM.displayName
-            iconName: "user"
-            shortcutHint: "Ctrl+,"
-            active: sidebar.current === "account" || sidebar.current === "achievements"
-            onClicked: sidebar.navigate("account")
+
+            SidebarItem {
+                id: accountItem
+                anchors.fill: parent
+                expanded: sidebar.expanded
+                text: settingsVM.isGuest ? I18n.t("Гість", "Guest") : settingsVM.displayName
+                iconName: "user"
+                shortcutHint: "Ctrl+,"
+                trailingReserve: (sidebar.expanded && !settingsVM.isGuest) ? 44 : 0
+                active: sidebar.current === "account" || sidebar.current === "achievements"
+                onClicked: sidebar.navigate("account")
+            }
+
+            AbstractButton {
+                id: signOutIconBtn
+                z: 2
+                visible: sidebar.expanded && !settingsVM.isGuest
+                anchors.right: parent.right
+                anchors.rightMargin: 10
+                anchors.verticalCenter: parent.verticalCenter
+                width: 28
+                height: 28
+                hoverEnabled: true
+                Accessible.name: I18n.t("Вийти з акаунту", "Sign out")
+                onClicked: authVM.logout()
+                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                AppToolTip {
+                    side: "top"
+                    delay: 200
+                    visible: signOutIconBtn.hovered
+                    text: I18n.t("Вийти з акаунту", "Sign out")
+                }
+                background: Rectangle {
+                    radius: width / 2
+                    color: signOutIconBtn.hovered ? Theme.alpha(Theme.amber400, 0.16) : "transparent"
+                    border.width: signOutIconBtn.hovered ? 1 : 0
+                    border.color: Theme.alpha(Theme.amber400, 0.35)
+                    Behavior on color { ColorAnimation { duration: Theme.durationFast } }
+                }
+                contentItem: Item {
+                    Icon {
+                        anchors.centerIn: parent
+                        name: "log-out"
+                        size: 15
+                        color: signOutIconBtn.hovered ? Theme.amber300 : Theme.zinc400
+                    }
+                }
+            }
+        }
+
+        // Quit application (distinct power icon + subtle rose hover, clearly separated from account sign-out)
+        AbstractButton {
+            id: quitAppBtn
+            Layout.fillWidth: true
+            implicitHeight: 34
+            hoverEnabled: true
+            Accessible.name: I18n.t("Вийти з застосунку", "Quit app")
+            onClicked: sidebar.quitRequested()
+            HoverHandler { cursorShape: Qt.PointingHandCursor }
+            AppToolTip {
+                side: sidebar.expanded ? "top" : "right"
+                delay: 300
+                visible: quitAppBtn.hovered
+                text: I18n.t("Закрити застосунок", "Quit application") + "  ·  Alt+F4"
+            }
+
+            background: Rectangle {
+                radius: height / 2
+                color: quitAppBtn.hovered ? Theme.alpha(Theme.red500, 0.12) : "transparent"
+                Behavior on color { ColorAnimation { duration: Theme.durationFast } }
+            }
+            contentItem: Item {
+                clip: true
+                // Permanently pinned at center of 48px collapsed rail (16 + 16/2 = 24)
+                Icon {
+                    x: 16
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: "power"
+                    size: 16
+                    color: quitAppBtn.hovered ? Theme.red300 : Theme.textMuted
+                }
+                AppText {
+                    x: 46
+                    width: Math.max(0, parent.width - 52)
+                    anchors.verticalCenter: parent.verticalCenter
+                    opacity: sidebar.expanded ? 1 : 0
+                    Behavior on opacity { NumberAnimation { duration: sidebar.expanded ? 190 : 100; easing.type: Easing.OutCubic } }
+                    text: I18n.t("Вийти з застосунку", "Quit app")
+                    color: quitAppBtn.hovered ? Theme.red300 : Theme.textMuted
+                    font.pixelSize: Typography.xs
+                    elide: Text.ElideRight
+                }
+            }
         }
 
         // Collapse / expand (centered icon + label)
