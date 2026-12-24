@@ -20,7 +20,7 @@ export interface AuthMeResponse {
 }
 
 export type InterviewDirection = 'frontend' | 'backend' | 'devops' | 'pm' | 'qa';
-export type InterviewLevel = 'trainee' | 'junior' | 'middle';
+export type InterviewLevel = 'junior' | 'middle' | 'senior';
 export type InterviewLanguage = 'uk' | 'en';
 export type InterviewStage = 'hard_skills' | 'soft_skills' | 'english';
 export type InterviewStatus = 'active' | 'completed' | 'abandoned';
