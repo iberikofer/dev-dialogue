@@ -34,6 +34,8 @@ public:
 
     QString profileKey() const { return m_profileKey; }
     void setProfileKey(const QString& profileKey);
+    // Clears all persisted learning/achievement state for the active profile (used for fresh demo sessions).
+    void clearCurrentProfileData();
 
     QString storageFilePath() const { return m_filePath; }
 
@@ -131,6 +133,10 @@ public:
     QString cachedLeaderboardJson() const { return m_cachedLeaderboardJson; }
     void setCachedLeaderboardJson(const QString& json);
 
+    // Cached global achievement rarity stats JSON for instant offline display
+    QString cachedAchievementStatsJson() const { return m_cachedAchievementStatsJson; }
+    void setCachedAchievementStatsJson(const QString& json);
+
 signals:
     void profileChanged();
     void storeChanged();
@@ -168,6 +174,7 @@ private:
     QVector<models::CloudSyncQueueItem> m_cloudSyncItems;
     QVector<CloudSyncItem> m_cloudSyncOutbox;
     QString m_cachedLeaderboardJson;
+    QString m_cachedAchievementStatsJson;
 };
 
 } // namespace devdialogue::services

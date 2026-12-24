@@ -145,7 +145,7 @@ AppPage {
             onClicked: navVM.navigateToSetup()
             AppToolTip {
                 visible: newInterviewButton.hovered
-                text: "Ctrl+N"
+                text: "Ctrl+2"
             }
         }
     ]

@@ -56,7 +56,8 @@ namespace {
 
 bool isCloudOnlyEndpoint(const QString& path) {
     return path.startsWith(QLatin1String("/api/auth/"), Qt::CaseInsensitive)
-        || path.startsWith(QLatin1String("/api/leaderboard"), Qt::CaseInsensitive);
+        || path.startsWith(QLatin1String("/api/leaderboard"), Qt::CaseInsensitive)
+        || path.startsWith(QLatin1String("/api/achievements"), Qt::CaseInsensitive);
 }
 
 } // namespace
@@ -93,6 +94,45 @@ QNetworkRequest ApiClient::createApiRequest(const QString& endpoint) {
 
     req.setAttribute(QNetworkRequest::Http2AllowedAttribute, true);
     return req;
+}
+
+void ApiClient::sendCloudSilentWithBody(
+    const QString& endpoint,
+    const QByteArray& verb,
+    const QByteArray& jsonPayload,
+    bool requireAuth,
+    std::function<void(bool ok, int statusCode, const QByteArray& responseData)> callback
+) {
+    if (!m_config || !m_config->onlineMode() || m_config->cloudApiBaseUrl().empty()) {
+        if (callback) callback(false, 0, {});
+        return;
+    }
+    if (requireAuth && m_accessToken.empty()) {
+        if (callback) callback(false, 0, {});
+        return;
+    }
+
+    QString baseUrl = QString::fromStdString(m_config->cloudApiBaseUrl());
+    if (baseUrl.endsWith('/')) {
+        baseUrl.chop(1);
+    }
+    const QString path = endpoint.startsWith('/') ? endpoint : "/" + endpoint;
+
+    QNetworkRequest req{QUrl(baseUrl + path)};
+    req.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
+    req.setRawHeader("Accept", "application/json");
+    req.setRawHeader("User-Agent", "DevDialogue-Desktop/1.0");
+    if (!m_accessToken.empty()) {
+        const QString bearer = QString("Bearer %1").arg(QString::fromStdString(m_accessToken));
+        req.setRawHeader("Authorization", bearer.toUtf8());
+    }
+    req.setAttribute(QNetworkRequest::Http2AllowedAttribute, true);
+
+    executeRawRequest(req, verb, jsonPayload, 15000,
+        [callback](int statusCode, const QByteArray& body, const QString& netErr) {
+            const bool ok = netErr.isEmpty() && statusCode >= 200 && statusCode < 300;
+            if (callback) callback(ok, statusCode, body);
+        });
 }
 
 void ApiClient::sendCloudSilent(
@@ -370,7 +410,7 @@ void ApiClient::onRefreshSucceeded(const std::string& newAccessToken, const std:
     }
 }
 
-void ApiClient::onRefreshFailed(const models::ApiError& error) {
+void ApiClient::clearRefreshQueue(const models::ApiError& error) {
     clearTokens();
 
     std::queue<PendingRequest> queuedRequests;
@@ -386,6 +426,10 @@ void ApiClient::onRefreshFailed(const models::ApiError& error) {
 
         item.handler(error.statusCode, QByteArray(), &error);
     }
+}
+
+void ApiClient::onRefreshFailed(const models::ApiError& error) {
+    clearRefreshQueue(error);
 
     m_lastError = QString::fromStdString(error.message);
     emit errorOccurred(m_lastError);

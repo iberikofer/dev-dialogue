@@ -19,6 +19,7 @@ Rectangle {
     property string current
     signal navigate(string target)
     signal openModelSettings()
+    signal quitRequested()
 
     readonly property bool showAdmin: authVM.isAdmin && authVM.isAdminViewActive
 
@@ -68,12 +69,13 @@ Rectangle {
         case "training": return trainingItem
         case "study_plan": return studyPlanItem
         case "daily": return dailyItem
-        case "achievements": return achievementsItem
         case "leaderboard": return leaderboardItem
+        case "settings": return settingsItem
         case "library": return libraryItem
         case "session": return sessionItem.visible ? sessionItem : null
         case "admin": return adminItem.visible ? adminItem : null
-        case "account": return accountItem
+        case "account":
+        case "achievements": return profileRow
         default: return null
         }
     }
@@ -156,7 +158,7 @@ Rectangle {
             expanded: sidebar.expanded
             text: I18n.t("Нова співбесіда", "New interview")
             iconName: "circle-plus"
-            shortcutHint: "Ctrl+N"
+            shortcutHint: "Ctrl+2"
             active: sidebar.current === "setup"
             onClicked: sidebar.navigate("setup")
         }
@@ -166,7 +168,7 @@ Rectangle {
             expanded: sidebar.expanded
             text: I18n.t("Тренування", "Practice")
             iconName: "refresh-cw"
-            shortcutHint: "Ctrl+4"
+            shortcutHint: "Ctrl+3"
             active: sidebar.current === "training"
             onClicked: sidebar.navigate("training")
         }
@@ -176,7 +178,7 @@ Rectangle {
             expanded: sidebar.expanded
             text: I18n.t("План навчання", "Study plan")
             iconName: "circle-check-big"
-            shortcutHint: "Ctrl+5"
+            shortcutHint: "Ctrl+4"
             badgeCount: studyPlanVM.studyPlansCount > 0
                 ? studyPlanVM.studyPlansCount
                 : (studyPlanVM.totalCount - studyPlanVM.completedCount)
@@ -189,20 +191,10 @@ Rectangle {
             expanded: sidebar.expanded
             text: I18n.t("Щоденний квіз", "Daily quiz")
             iconName: "trending-up"
-            shortcutHint: "Ctrl+6"
+            shortcutHint: "Ctrl+5"
             live: !dailyVM.hasAnsweredToday
             active: sidebar.current === "daily"
             onClicked: sidebar.navigate("daily")
-        }
-        SidebarItem {
-            id: achievementsItem
-            Layout.fillWidth: true
-            expanded: sidebar.expanded
-            text: I18n.t("Досягнення", "Achievements")
-            iconName: "medal"
-            shortcutHint: "Ctrl+7"
-            active: sidebar.current === "achievements"
-            onClicked: sidebar.navigate("achievements")
         }
         SidebarItem {
             id: libraryItem
@@ -210,7 +202,7 @@ Rectangle {
             expanded: sidebar.expanded
             text: I18n.t("Бібліотека", "Library")
             iconName: "library"
-            shortcutHint: "Ctrl+9"
+            shortcutHint: "Ctrl+6"
             active: sidebar.current === "library"
             onClicked: sidebar.navigate("library")
         }
@@ -220,9 +212,19 @@ Rectangle {
             expanded: sidebar.expanded
             text: I18n.t("Таблиця лідерів", "Leaderboard")
             iconName: "trophy"
-            shortcutHint: "Ctrl+8"
+            shortcutHint: "Ctrl+7"
             active: sidebar.current === "leaderboard"
             onClicked: sidebar.navigate("leaderboard")
+        }
+        SidebarItem {
+            id: settingsItem
+            Layout.fillWidth: true
+            expanded: sidebar.expanded
+            text: I18n.t("Налаштування", "Settings")
+            iconName: "sliders-horizontal"
+            shortcutHint: "Ctrl+8"
+            active: sidebar.current === "settings"
+            onClicked: sidebar.navigate("settings")
         }
         SidebarItem {
             id: sessionItem
@@ -231,7 +233,7 @@ Rectangle {
             expanded: sidebar.expanded
             text: I18n.t("Поточне інтерв'ю", "Current interview")
             iconName: "bot"
-            shortcutHint: "Ctrl+3"
+            shortcutHint: "Ctrl+9"
             live: true
             badgeCount: chatVM.candidateAnswersCount
             active: sidebar.current === "session"
@@ -266,6 +268,7 @@ Rectangle {
             SegmentedControl {
                 anchors.fill: parent
                 glassActive: true
+                quietInactiveHover: true
                 opacity: sidebar.expanded ? 1 : 0
                 enabled: sidebar.expanded
                 Behavior on opacity { NumberAnimation { duration: sidebar.expanded ? 180 : 100; easing.type: Easing.OutCubic } }
@@ -318,17 +321,29 @@ Rectangle {
             onClicked: sidebar.openModelSettings()
             HoverHandler { cursorShape: Qt.PointingHandCursor }
             AppToolTip {
-                side: sidebar.expanded ? "top" : "right"
+                side: "right"
                 delay: 200
                 visible: modelIndicator.hovered
                 text: {
                     if (backendVM.systemFullyReady)
-                        return I18n.t("Готово до роботи", "Ready to work")
+                        return I18n.t(
+                            "Готово до роботи\nІндикатор готовності локального AI-стека:\n• Бекенд (API)\n• Локальна LLM-модель (Ollama)\n• Розпізнавання мовлення (STT Parakeet)\n\nУсе піднято — можна запускати співбесіду.\nКлік відкриває налаштування Моделі.",
+                            "Ready to work\nLive local AI-stack status:\n• Backend API\n• Local LLM model (Ollama)\n• Speech-to-text (STT Parakeet)\n\nEverything is up and ready for an interview.\nClick to open Model settings."
+                        )
                     if (backendVM.readinessStage === "llm_missing")
-                        return I18n.t("Оберіть модель у налаштуваннях профілю", "Select a model in Profile settings")
+                        return I18n.t(
+                            "Локальна модель ще не обрана.\nВідстежує: API · LLM (Ollama) · Голос (STT Parakeet).\nКлік відкриває налаштування Моделі.",
+                            "Local model not selected yet.\nTracks: API · LLM (Ollama) · Voice (STT Parakeet).\nClick to open Model settings."
+                        )
                     if (backendVM.readinessStage === "error")
-                        return I18n.t("Помилка підготовки моделі", "Model preparation error")
-                    return I18n.t("Підготовка системи · %1%", "Preparing system · %1%").arg(backendVM.readinessPercent)
+                        return I18n.t(
+                            "Помилка підготовки локальної моделі.\nВідстежує: API · LLM (Ollama) · Голос (STT Parakeet).\nКлік відкриває налаштування Моделі.",
+                            "Local model preparation error.\nTracks: API · LLM (Ollama) · Voice (STT Parakeet).\nClick to open Model settings."
+                        )
+                    return I18n.t(
+                        "Підготовка системи · %1%\nВідстежує: API · LLM (Ollama) · Голос (STT Parakeet).\nКлік відкриває налаштування Моделі.",
+                        "Preparing system · %1%\nTracks: API · LLM (Ollama) · Voice (STT Parakeet).\nClick to open Model settings."
+                    ).arg(backendVM.readinessPercent)
                 }
             }
 
@@ -419,17 +434,104 @@ Rectangle {
 
         Separator {}
 
-        // ------------------------------------------------------- Profile
-        SidebarItem {
-            id: accountItem
+        // ------------------------------------------------------- Profile + inline Sign out icon
+        Item {
+            id: profileRow
             Layout.fillWidth: true
             implicitHeight: 52
-            expanded: sidebar.expanded
-            text: settingsVM.isGuest ? I18n.t("Гість", "Guest") : settingsVM.displayName
-            iconName: "user"
-            shortcutHint: "Ctrl+,"
-            active: sidebar.current === "account"
-            onClicked: sidebar.navigate("account")
+
+            SidebarItem {
+                id: accountItem
+                anchors.fill: parent
+                expanded: sidebar.expanded
+                text: settingsVM.isGuest ? I18n.t("Гість", "Guest") : settingsVM.displayName
+                iconName: "user"
+                shortcutHint: "Ctrl+,"
+                trailingReserve: (sidebar.expanded && !settingsVM.isGuest) ? 44 : 0
+                active: sidebar.current === "account" || sidebar.current === "achievements"
+                onClicked: sidebar.navigate("account")
+            }
+
+            AbstractButton {
+                id: signOutIconBtn
+                z: 2
+                visible: sidebar.expanded && !settingsVM.isGuest
+                anchors.right: parent.right
+                anchors.rightMargin: 10
+                anchors.verticalCenter: parent.verticalCenter
+                width: 28
+                height: 28
+                hoverEnabled: true
+                Accessible.name: I18n.t("Вийти з акаунту", "Sign out")
+                onClicked: authVM.logout()
+                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                AppToolTip {
+                    side: "top"
+                    delay: 200
+                    visible: signOutIconBtn.hovered
+                    text: I18n.t("Вийти з акаунту", "Sign out")
+                }
+                background: Rectangle {
+                    radius: width / 2
+                    color: signOutIconBtn.hovered ? Theme.alpha(Theme.amber400, 0.16) : "transparent"
+                    border.width: signOutIconBtn.hovered ? 1 : 0
+                    border.color: Theme.alpha(Theme.amber400, 0.35)
+                    Behavior on color { ColorAnimation { duration: Theme.durationFast } }
+                }
+                contentItem: Item {
+                    Icon {
+                        anchors.centerIn: parent
+                        name: "log-out"
+                        size: 15
+                        color: signOutIconBtn.hovered ? Theme.amber300 : Theme.zinc400
+                    }
+                }
+            }
+        }
+
+        // Quit application (distinct power icon + subtle rose hover, clearly separated from account sign-out)
+        AbstractButton {
+            id: quitAppBtn
+            Layout.fillWidth: true
+            implicitHeight: 34
+            hoverEnabled: true
+            Accessible.name: I18n.t("Вийти з застосунку", "Quit app")
+            onClicked: sidebar.quitRequested()
+            HoverHandler { cursorShape: Qt.PointingHandCursor }
+            AppToolTip {
+                side: sidebar.expanded ? "top" : "right"
+                delay: 300
+                visible: quitAppBtn.hovered
+                text: I18n.t("Закрити застосунок", "Quit application") + "  ·  Alt+F4"
+            }
+
+            background: Rectangle {
+                radius: height / 2
+                color: quitAppBtn.hovered ? Theme.alpha(Theme.red500, 0.12) : "transparent"
+                Behavior on color { ColorAnimation { duration: Theme.durationFast } }
+            }
+            contentItem: Item {
+                clip: true
+                // Permanently pinned at center of 48px collapsed rail (16 + 16/2 = 24)
+                Icon {
+                    x: 16
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: "power"
+                    size: 16
+                    color: quitAppBtn.hovered ? Theme.red300 : Theme.textMuted
+                }
+                AppText {
+                    x: 46
+                    width: Math.max(0, parent.width - 52)
+                    anchors.verticalCenter: parent.verticalCenter
+                    opacity: sidebar.expanded ? 1 : 0
+                    Behavior on opacity { NumberAnimation { duration: sidebar.expanded ? 190 : 100; easing.type: Easing.OutCubic } }
+                    text: I18n.t("Вийти з застосунку", "Quit app")
+                    color: quitAppBtn.hovered ? Theme.red300 : Theme.textMuted
+                    font.pixelSize: Typography.xs
+                    elide: Text.ElideRight
+                }
+            }
         }
 
         // Collapse / expand (centered icon + label)

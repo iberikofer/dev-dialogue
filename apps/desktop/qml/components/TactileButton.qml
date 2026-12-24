@@ -23,6 +23,7 @@ Button {
     property real iconSize: 16
     property bool busy: false
     property bool glow: false
+    property bool animateColors: true
     property int buttonRadius: Theme.radiusMd
     property int fontSize: Typography.sm
     property int fontWeight: Typography.semibold
@@ -86,24 +87,6 @@ Button {
     Keys.onReturnPressed: clicked()
     Keys.onEnterPressed: clicked()
 
-    transform: [
-        Translate {
-            y: control.hovered && control.enabled && !control.down ? -1 : 0
-            Behavior on y {
-                NumberAnimation { duration: Theme.durationFast; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeSpring }
-            }
-        },
-        Scale {
-            origin.x: control.width / 2
-            origin.y: control.height / 2
-            xScale: control.down ? 0.97 : 1.0
-            yScale: xScale
-            Behavior on xScale {
-                NumberAnimation { duration: Theme.durationFast; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeSpring }
-            }
-        }
-    ]
-
     HoverHandler {
         cursorShape: control.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
     }
@@ -111,6 +94,24 @@ Button {
     contentItem: Item {
         implicitWidth: row.implicitWidth
         implicitHeight: row.implicitHeight
+
+        transform: [
+            Translate {
+                y: control.hovered && control.enabled && !control.down ? -1 : 0
+                Behavior on y {
+                    NumberAnimation { duration: Theme.durationFast; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeSpring }
+                }
+            },
+            Scale {
+                origin.x: width / 2
+                origin.y: height / 2
+                xScale: control.down ? 0.97 : 1.0
+                yScale: xScale
+                Behavior on xScale {
+                    NumberAnimation { duration: Theme.durationFast; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeSpring }
+                }
+            }
+        ]
 
         RowLayout {
             id: row
@@ -130,7 +131,7 @@ Button {
                 color: control.foreground
                 font.pixelSize: control.fontSize
                 font.weight: control.fontWeight
-                Behavior on color { ColorAnimation { duration: Theme.durationFast } }
+                Behavior on color { enabled: control.animateColors; ColorAnimation { duration: Theme.durationFast } }
             }
             Icon {
                 visible: control.iconRight !== ""
@@ -151,6 +152,24 @@ Button {
     background: Item {
         implicitHeight: 40
 
+        transform: [
+            Translate {
+                y: control.hovered && control.enabled && !control.down ? -1 : 0
+                Behavior on y {
+                    NumberAnimation { duration: Theme.durationFast; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeSpring }
+                }
+            },
+            Scale {
+                origin.x: width / 2
+                origin.y: height / 2
+                xScale: control.down ? 0.97 : 1.0
+                yScale: xScale
+                Behavior on xScale {
+                    NumberAnimation { duration: Theme.durationFast; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeSpring }
+                }
+            }
+        ]
+
         SoftGlow {
             anchors.fill: parent
             visible: control.glow && control.enabled
@@ -169,8 +188,8 @@ Button {
             border.width: 1
             border.color: control.hovered && control.enabled ? control.colors.borderHover : control.colors.border
             visible: !control.hasCustomGradient
-            Behavior on color { ColorAnimation { duration: Theme.durationFast } }
-            Behavior on border.color { ColorAnimation { duration: Theme.durationFast } }
+            Behavior on color { enabled: control.animateColors; ColorAnimation { duration: Theme.durationFast } }
+            Behavior on border.color { enabled: control.animateColors; ColorAnimation { duration: Theme.durationFast } }
         }
 
         // The spec's custom gradient fill.

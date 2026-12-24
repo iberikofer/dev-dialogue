@@ -9,6 +9,16 @@ Item {
     property string shape: "trophy"
     property color primaryColor: "#fbbf24"
     property color secondaryColor: "#38bdf8"
+    property color tertiaryColor: "transparent"
+    readonly property color effectiveTertiaryColor: tertiaryColor.a > 0
+        ? tertiaryColor
+        : Qt.rgba(
+            Math.min(1, primaryColor.r * 0.55 + secondaryColor.r * 0.45 + 0.18),
+            Math.min(1, primaryColor.g * 0.25 + secondaryColor.g * 0.35 + 0.05),
+            Math.min(1, primaryColor.b * 0.45 + secondaryColor.b * 0.55 + 0.22),
+            1.0)
+    property real glowStrength: 0.42
+    property real colorMix: 1.0 // 0.0 = matte monochrome, 1.0 = full vibrant colors (smoothly animated!)
     property bool unlocked: true
     property int size: 56
 
@@ -18,6 +28,9 @@ Item {
     onShapeChanged: canvas.requestPaint()
     onPrimaryColorChanged: canvas.requestPaint()
     onSecondaryColorChanged: canvas.requestPaint()
+    onTertiaryColorChanged: canvas.requestPaint()
+    onGlowStrengthChanged: canvas.requestPaint()
+    onColorMixChanged: canvas.requestPaint()
     onUnlockedChanged: canvas.requestPaint()
     onSizeChanged: canvas.requestPaint()
 
@@ -37,53 +50,49 @@ Item {
             const cy = h / 2
             const r = Math.min(w, h) * 0.44
 
-            const c1 = root.unlocked ? root.primaryColor.toString() : "#3f3f46"
-            const c2 = root.unlocked ? root.secondaryColor.toString() : "#27272a"
+            const mix = root.unlocked ? Math.max(0.0, Math.min(1.0, root.colorMix)) : 0.0
+            const lerpCol = (cA, cB, t) => Qt.rgba(
+                cA.r + (cB.r - cA.r) * t,
+                cA.g + (cB.g - cA.g) * t,
+                cA.b + (cB.b - cA.b) * t,
+                1.0
+            ).toString()
 
-            // Soft outer halo for unlocked badges
-            if (root.unlocked) {
-                const halo = ctx.createRadialGradient(cx, cy, r * 0.35, cx, cy, r * 1.15)
-                halo.addColorStop(0, Qt.rgba(root.primaryColor.r, root.primaryColor.g, root.primaryColor.b, 0.32).toString())
-                halo.addColorStop(1, "rgba(0,0,0,0)")
+            const c1 = lerpCol(Qt.color("#3f3f46"), root.primaryColor, mix)
+            const c2 = lerpCol(Qt.color("#27272a"), root.secondaryColor, mix)
+            const c3 = lerpCol(Qt.color("#27272a"), root.effectiveTertiaryColor, mix)
+
+            // Clean blue/primary outer halo fading in smoothly with colorMix
+            const effGlow = root.glowStrength * mix
+            if (effGlow > 0.005) {
+                const halo = ctx.createRadialGradient(cx, cy, r * 0.30, cx, cy, r * 1.20)
+                halo.addColorStop(0.0, Qt.rgba(root.primaryColor.r, root.primaryColor.g, root.primaryColor.b, Math.min(0.45, effGlow)).toString())
+                halo.addColorStop(0.55, Qt.rgba(root.secondaryColor.r, root.secondaryColor.g, root.secondaryColor.b, Math.min(0.24, effGlow * 0.45)).toString())
+                halo.addColorStop(1.0, "rgba(0,0,0,0)")
                 ctx.fillStyle = halo
                 ctx.beginPath()
-                ctx.arc(cx, cy, r * 1.15, 0, Math.PI * 2)
+                ctx.arc(cx, cy, r * 1.24, 0, Math.PI * 2)
                 ctx.fill()
             }
 
-            // 3D extruded shadow rim (bottom-right offset)
-            ctx.fillStyle = root.unlocked ? "#0f172a" : "#18181b"
-            ctx.beginPath()
-            ctx.arc(cx, cy + r * 0.09, r, 0, Math.PI * 2)
-            ctx.fill()
-
-            // Metallic outer ring bevel
+            // Metallic outer ring bevel smoothly blending from matte gray to vibrant colors
             const rimGrad = ctx.createLinearGradient(cx - r, cy - r, cx + r, cy + r)
-            if (root.unlocked) {
-                rimGrad.addColorStop(0.0, "#ffffff")
-                rimGrad.addColorStop(0.28, c1)
-                rimGrad.addColorStop(0.72, c2)
-                rimGrad.addColorStop(1.0, "#0f172a")
-            } else {
-                rimGrad.addColorStop(0.0, "#52525b")
-                rimGrad.addColorStop(1.0, "#18181b")
-            }
+            rimGrad.addColorStop(0.0, lerpCol(Qt.color("#52525b"), Qt.color("#ffffff"), mix))
+            rimGrad.addColorStop(0.28, lerpCol(Qt.color("#3f3f46"), root.primaryColor, mix))
+            rimGrad.addColorStop(0.62, c3)
+            rimGrad.addColorStop(1.0, c2)
             ctx.fillStyle = rimGrad
             ctx.beginPath()
             ctx.arc(cx, cy, r, 0, Math.PI * 2)
             ctx.fill()
 
-            // Inner recessed jewel disc
+            // Inner recessed jewel disc with crisp dark inner halo rim for depth (smoothly blended!)
             const innerR = r * 0.80
-            const discGrad = ctx.createRadialGradient(cx - innerR * 0.28, cy - innerR * 0.28, innerR * 0.08, cx, cy, innerR)
-            if (root.unlocked) {
-                discGrad.addColorStop(0.0, c1)
-                discGrad.addColorStop(0.65, c2)
-                discGrad.addColorStop(1.0, "#09090b")
-            } else {
-                discGrad.addColorStop(0.0, "#27272a")
-                discGrad.addColorStop(1.0, "#121215")
-            }
+            const discGrad = ctx.createRadialGradient(cx, cy, innerR * 0.14, cx, cy, innerR)
+            discGrad.addColorStop(0.0, lerpCol(Qt.color("#27272a"), root.primaryColor, mix))
+            discGrad.addColorStop(0.56, lerpCol(Qt.color("#1e1e24"), root.secondaryColor, mix))
+            discGrad.addColorStop(0.84, lerpCol(Qt.color("#18181d"), root.effectiveTertiaryColor, mix))
+            discGrad.addColorStop(1.0, lerpCol(Qt.color("#121215"), Qt.color("#09090b"), mix))
             ctx.fillStyle = discGrad
             ctx.beginPath()
             ctx.arc(cx, cy, innerR, 0, Math.PI * 2)
@@ -175,33 +184,22 @@ Item {
                 drawStar(5, er, er * 0.44)
             }
 
-            // Emboss shadow + bright foreground fill
-            ctx.fillStyle = "rgba(0,0,0,0.45)"
-            ctx.save()
-            ctx.translate(0, er * 0.1)
-            ctx.fill()
-            ctx.restore()
-
+            // Clean foreground emblem fill (smoothly lerped with zero pop!)
             const embGrad = ctx.createLinearGradient(-er, -er, er, er)
-            if (root.unlocked) {
-                embGrad.addColorStop(0.0, "#ffffff")
-                embGrad.addColorStop(0.55, c1)
-                embGrad.addColorStop(1.0, c2)
-            } else {
-                embGrad.addColorStop(0.0, "#71717a")
-                embGrad.addColorStop(1.0, "#3f3f46")
-            }
+            embGrad.addColorStop(0.0, lerpCol(Qt.color("#71717a"), Qt.color("#ffffff"), mix))
+            embGrad.addColorStop(0.55, lerpCol(Qt.color("#52525b"), root.primaryColor, mix))
+            embGrad.addColorStop(1.0, lerpCol(Qt.color("#3f3f46"), root.secondaryColor, mix))
             ctx.fillStyle = embGrad
             ctx.fill()
 
             ctx.lineWidth = Math.max(1, r * 0.05)
-            ctx.strokeStyle = root.unlocked ? "rgba(255,255,255,0.75)" : "rgba(255,255,255,0.16)"
+            ctx.strokeStyle = "rgba(255,255,255," + (0.16 + 0.59 * mix) + ")"
             ctx.stroke()
             ctx.restore()
 
-            // Specular glass highlight arc on top-left
-            const shineGrad = ctx.createLinearGradient(cx - r * 0.6, cy - r * 0.8, cx, cy)
-            shineGrad.addColorStop(0.0, root.unlocked ? "rgba(255,255,255,0.48)" : "rgba(255,255,255,0.10)")
+            // Subtle top gloss sheen smoothly fading in
+            const shineGrad = ctx.createLinearGradient(cx - r * 0.55, cy - r * 0.78, cx, cy)
+            shineGrad.addColorStop(0.0, "rgba(255,255,255," + (0.08 + 0.14 * mix) + ")")
             shineGrad.addColorStop(1.0, "rgba(255,255,255,0.0)")
             ctx.fillStyle = shineGrad
             ctx.beginPath()

@@ -11,8 +11,8 @@ AppPage {
     active: StackLayout.isCurrentItem
     title: I18n.t("Таблиця лідерів", "Leaderboard")
     subtitle: I18n.t(
-        "Рейтинг кандидатів із принаймні однією успішно пройденою співбесідою (50%+), та міні-гра «Дебаг термінів».",
-        "Ranking of candidates with at least one passed interview (50%+), plus the Term Debug mini-game."
+        "Загальний рейтинг, співбесіди, серії щоденного квізу, досягнення та міні-гра «Дебаг термінів».",
+        "Overall score, interviews, Daily Quiz streaks, achievements, and the Term Debug mini-game."
     )
     scrollable: true
 

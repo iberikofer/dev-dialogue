@@ -219,6 +219,27 @@ void LeaderboardViewModel::setUiLanguage(const QString& language) {
     emit blitzChanged();
 }
 
+void LeaderboardViewModel::setMode(const QString& mode) {
+    QString next = mode.trimmed().toLower();
+    if (next != QLatin1String("overall") && next != QLatin1String("interviews") &&
+        next != QLatin1String("streaks") && next != QLatin1String("achievements")) {
+        next = QStringLiteral("overall");
+    }
+    if (m_mode == next) {
+        return;
+    }
+    m_mode = next;
+    m_page = 1;
+    // Clear previous mode's rows immediately so tabs never flash stale columns/numbers.
+    m_items.clear();
+    m_topThree.clear();
+    m_myEntry.clear();
+    m_totalCount = 0;
+    m_totalPages = 0;
+    emit filtersChanged();
+    refresh();
+}
+
 void LeaderboardViewModel::setDirection(const QString& direction) {
     const QString next = direction.trimmed().toLower();
     if (m_direction == next) {
@@ -292,7 +313,13 @@ QVariantMap LeaderboardViewModel::mapEntry(const models::LeaderboardEntryDto& en
         {QStringLiteral("nickname"), QString::fromStdString(entry.nickname)},
         {QStringLiteral("averageScore"), entry.averageScore},
         {QStringLiteral("completedInterviews"), entry.completedInterviews},
-        {QStringLiteral("bestScore"), entry.bestScore}
+        {QStringLiteral("bestScore"), entry.bestScore},
+        {QStringLiteral("primaryScore"), entry.primaryScore},
+        {QStringLiteral("achievementsCount"), entry.achievementsCount},
+        {QStringLiteral("achievementPoints"), entry.achievementPoints},
+        {QStringLiteral("currentStreak"), entry.currentStreak},
+        {QStringLiteral("bestStreak"), entry.bestStreak},
+        {QStringLiteral("quizTotalAnswers"), entry.quizTotalAnswers}
     };
 }
 
@@ -334,7 +361,7 @@ void LeaderboardViewModel::goToPage(int page) {
 }
 
 void LeaderboardViewModel::refresh() {
-    if (!m_service || !m_authService || !m_authService->isAuthenticated()) {
+    if (!m_service || !m_authService || !m_authService->hasCloudSession()) {
         m_items.clear();
         m_topThree.clear();
         m_myEntry.clear();
@@ -350,21 +377,26 @@ void LeaderboardViewModel::refresh() {
         loadOptions();
     }
 
-    // Local-First: hydrate immediately from cached snapshot if available while refreshing in background
+    // Local-First: hydrate immediately from cached snapshot if it matches current mode
     if (m_items.isEmpty() && m_page == 1 && m_store && !m_store->cachedLeaderboardJson().isEmpty()) {
         const QJsonDocument doc = QJsonDocument::fromJson(m_store->cachedLeaderboardJson().toUtf8());
         if (doc.isObject()) {
             const QJsonObject obj = doc.object();
-            const QVariantList cachedItems = obj.value(QStringLiteral("items")).toArray().toVariantList();
-            const QVariantList cachedTop = obj.value(QStringLiteral("topThree")).toArray().toVariantList();
-            const QVariantMap cachedMy = obj.value(QStringLiteral("myEntry")).toObject().toVariantMap();
-            if (!cachedItems.isEmpty()) {
-                m_items = cachedItems;
-                m_topThree = cachedTop;
-                m_myEntry = cachedMy;
-                m_totalCount = obj.value(QStringLiteral("totalCount")).toInt(static_cast<int>(cachedItems.size()));
-                m_totalPages = std::max(1, obj.value(QStringLiteral("totalPages")).toInt(1));
-                m_minCompletedInterviews = std::max(1, obj.value(QStringLiteral("minCompletedInterviews")).toInt(1));
+            const QString cachedMode = obj.value(QStringLiteral("mode")).toString(QStringLiteral("overall"));
+            if (cachedMode == m_mode) {
+                const QVariantList cachedItems = obj.value(QStringLiteral("items")).toArray().toVariantList();
+                const QVariantList cachedTop = obj.value(QStringLiteral("topThree")).toArray().toVariantList();
+                const QVariantMap cachedMy = obj.value(QStringLiteral("myEntry")).toObject().toVariantMap();
+                if (!cachedItems.isEmpty()) {
+                    m_items = cachedItems;
+                    m_topThree = cachedTop;
+                    m_myEntry = cachedMy;
+                    m_totalCount = obj.value(QStringLiteral("totalCount")).toInt(static_cast<int>(cachedItems.size()));
+                    m_totalPages = std::max(1, obj.value(QStringLiteral("totalPages")).toInt(1));
+                    m_minCompletedInterviews = std::max(1, obj.value(QStringLiteral("minCompletedInterviews")).toInt(1));
+                    m_totalAchievements = std::max(1, obj.value(QStringLiteral("totalAchievements")).toInt(14));
+                    m_maxAchievementPoints = std::max(1, obj.value(QStringLiteral("maxAchievementPoints")).toInt(350));
+                }
             }
         }
     }
@@ -373,15 +405,17 @@ void LeaderboardViewModel::refresh() {
     m_errorMessage.clear();
     emit stateChanged();
 
+    const QString requestedMode = m_mode;
     QPointer<LeaderboardViewModel> guard(this);
     m_service->fetchLeaderboard(
+        requestedMode,
         m_direction,
         m_level,
         m_period,
         m_page,
         DefaultPageSize,
-        [guard](bool success, const models::LeaderboardResponseDto& response, const QString& error) {
-            if (!guard) {
+        [guard, requestedMode](bool success, const models::LeaderboardResponseDto& response, const QString& error) {
+            if (!guard || guard->m_mode != requestedMode) {
                 return;
             }
             guard->m_isLoading = false;
@@ -399,6 +433,8 @@ void LeaderboardViewModel::refresh() {
             guard->m_page = std::max(1, response.page);
             guard->m_totalPages = response.totalPages;
             guard->m_minCompletedInterviews = std::max(1, response.minCompletedInterviews);
+            guard->m_totalAchievements = std::max(1, response.totalAchievements);
+            guard->m_maxAchievementPoints = std::max(1, response.maxAchievementPoints);
 
             QVariantList itemsList;
             QVariantList topList;
@@ -418,12 +454,15 @@ void LeaderboardViewModel::refresh() {
 
             if (guard->m_page == 1 && guard->m_store) {
                 QJsonObject snap;
+                snap.insert(QStringLiteral("mode"), requestedMode);
                 snap.insert(QStringLiteral("items"), QJsonArray::fromVariantList(itemsList));
                 snap.insert(QStringLiteral("topThree"), QJsonArray::fromVariantList(topList));
                 snap.insert(QStringLiteral("myEntry"), QJsonObject::fromVariantMap(guard->m_myEntry));
                 snap.insert(QStringLiteral("totalCount"), guard->m_totalCount);
                 snap.insert(QStringLiteral("totalPages"), guard->m_totalPages);
                 snap.insert(QStringLiteral("minCompletedInterviews"), guard->m_minCompletedInterviews);
+                snap.insert(QStringLiteral("totalAchievements"), guard->m_totalAchievements);
+                snap.insert(QStringLiteral("maxAchievementPoints"), guard->m_maxAchievementPoints);
                 guard->m_store->setCachedLeaderboardJson(
                     QString::fromUtf8(QJsonDocument(snap).toJson(QJsonDocument::Compact)));
             }

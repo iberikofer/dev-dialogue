@@ -18,6 +18,7 @@ public:
     ~LeaderboardService() override = default;
 
     void fetchLeaderboard(
+        const QString& mode,
         const QString& direction,
         const QString& level,
         const QString& period,

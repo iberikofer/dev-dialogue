@@ -271,6 +271,12 @@ struct LeaderboardEntryDto {
     double averageScore{0.0};
     int completedInterviews{0};
     int bestScore{0};
+    double primaryScore{0.0};
+    int achievementsCount{0};
+    int achievementPoints{0};
+    int currentStreak{0};
+    int bestStreak{0};
+    int quizTotalAnswers{0};
 };
 
 struct LeaderboardResponseDto {
@@ -281,6 +287,9 @@ struct LeaderboardResponseDto {
     int pageSize{20};
     int totalPages{0};
     int minCompletedInterviews{1};
+    std::string mode{"overall"};
+    int totalAchievements{14};
+    int maxAchievementPoints{350};
 };
 
 // ==========================================
@@ -1010,6 +1019,13 @@ inline void from_json(const nlohmann::json& j, LeaderboardEntryDto& e) {
     if (j.contains("averageScore") && j["averageScore"].is_number()) e.averageScore = j["averageScore"].get<double>();
     if (j.contains("completedInterviews") && j["completedInterviews"].is_number_integer()) e.completedInterviews = j["completedInterviews"].get<int>();
     if (j.contains("bestScore") && j["bestScore"].is_number_integer()) e.bestScore = j["bestScore"].get<int>();
+    if (j.contains("primaryScore") && j["primaryScore"].is_number()) e.primaryScore = j["primaryScore"].get<double>();
+    else e.primaryScore = e.averageScore;
+    if (j.contains("achievementsCount") && j["achievementsCount"].is_number_integer()) e.achievementsCount = j["achievementsCount"].get<int>();
+    if (j.contains("achievementPoints") && j["achievementPoints"].is_number_integer()) e.achievementPoints = j["achievementPoints"].get<int>();
+    if (j.contains("currentStreak") && j["currentStreak"].is_number_integer()) e.currentStreak = j["currentStreak"].get<int>();
+    if (j.contains("bestStreak") && j["bestStreak"].is_number_integer()) e.bestStreak = j["bestStreak"].get<int>();
+    if (j.contains("quizTotalAnswers") && j["quizTotalAnswers"].is_number_integer()) e.quizTotalAnswers = j["quizTotalAnswers"].get<int>();
 }
 
 inline void from_json(const nlohmann::json& j, LeaderboardResponseDto& r) {
@@ -1028,6 +1044,9 @@ inline void from_json(const nlohmann::json& j, LeaderboardResponseDto& r) {
     if (j.contains("minCompletedInterviews") && j["minCompletedInterviews"].is_number_integer()) {
         r.minCompletedInterviews = j["minCompletedInterviews"].get<int>();
     }
+    if (j.contains("mode") && j["mode"].is_string()) r.mode = j["mode"].get<std::string>();
+    if (j.contains("totalAchievements") && j["totalAchievements"].is_number_integer()) r.totalAchievements = j["totalAchievements"].get<int>();
+    if (j.contains("maxAchievementPoints") && j["maxAchievementPoints"].is_number_integer()) r.maxAchievementPoints = j["maxAchievementPoints"].get<int>();
 }
 
 struct DbModeStatus {

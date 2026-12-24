@@ -233,9 +233,15 @@ execute_process(
 if(NOT DEVDIALOGUE_GIT_COMMIT)
     set(DEVDIALOGUE_GIT_COMMIT "dev")
 endif()
+option(DEVDIALOGUE_PACKAGED_RELEASE "Mark build as an official packaged installer release" OFF)
+set(DEVDIALOGUE_PACKAGED_RELEASE_INT 0)
+if(DEVDIALOGUE_PACKAGED_RELEASE)
+    set(DEVDIALOGUE_PACKAGED_RELEASE_INT 1)
+endif()
 target_compile_definitions(DevDialogue PRIVATE
     DEVDIALOGUE_GIT_COMMIT="${DEVDIALOGUE_GIT_COMMIT}"
     DEVDIALOGUE_APP_VERSION="${DEVDIALOGUE_APP_VERSION}"
+    DEVDIALOGUE_PACKAGED_RELEASE=${DEVDIALOGUE_PACKAGED_RELEASE_INT}
     DEVDIALOGUE_ONLINE_MODE=${DEVDIALOGUE_ONLINE_MODE}
     DEV_DIALOGUE_ONLINE_MODE=${DEVDIALOGUE_ONLINE_MODE}
     DEV_DIALOGUE_DEFAULT_API_URL="${DEV_DIALOGUE_DEFAULT_API_URL}"
@@ -275,6 +281,13 @@ file(GLOB DESKTOP_ICON_FILES
     RELATIVE ${CMAKE_CURRENT_SOURCE_DIR}
     CONFIGURE_DEPENDS
     resources/icons/*.svg
+)
+
+# Bundled UI sound effects (achievement unlock & confetti pop).
+file(GLOB DESKTOP_SOUND_FILES
+    RELATIVE ${CMAKE_CURRENT_SOURCE_DIR}
+    CONFIGURE_DEPENDS
+    resources/sounds/*.mp3
 )
 
 qt_add_qml_module(DevDialogue
@@ -354,6 +367,7 @@ qt_add_qml_module(DevDialogue
         resources/app/app-icon.svg
         resources/app/app-icon.png
         ${DESKTOP_ICON_FILES}
+        ${DESKTOP_SOUND_FILES}
 )
 
 # ==========================================
@@ -462,7 +476,7 @@ if(GTest_FOUND)
     endif()
 
     if(WIN32)
-        target_link_libraries(DevDialogueTests PRIVATE Crypt32 Advapi32)
+        target_link_libraries(DevDialogueTests PRIVATE Crypt32 Advapi32 winmm)
     endif()
 
     include(GoogleTest)

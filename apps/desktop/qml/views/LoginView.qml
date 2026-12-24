@@ -12,6 +12,7 @@ Item {
 
     signal notify(string message, string tone)
 
+    property bool blobMotionAllowed: true
     property string mode: "signin"          // Drives the SegmentedControl immediately
     property string displayMode: "signin"   // Swaps mid-fade so the whole form morphs smoothly
     property string pendingMode: "signin"
@@ -76,7 +77,10 @@ Item {
         if (signUp) {
             const nickname = nicknameField.text.trim()
             if (!validators.isValidNickname(nickname)) {
-                localError = I18n.t("Нікнейм: 3–20 символів (латиниця, цифри, _ або -).", "Nickname must be 3–20 characters: English letters, digits, _ or -.")
+                localError = I18n.t(
+                    "Нікнейм: 3–20 символів — латиниця, цифри, _ або - (без пробілів).",
+                    "Nickname must be 3–20 characters: English letters, digits, _ or - (no spaces allowed)."
+                )
                 return
             }
             const pwdErr = validators.passwordError(password, settingsVM.uiLanguage === "uk")
@@ -119,12 +123,112 @@ Item {
     Rectangle { anchors.fill: parent; color: Theme.zinc950 }
 
     GlowBlob {
-        width: 760
+        id: ambientBlob
+        width: 720
         height: 520
-        x: -160
-        y: -140
+        x: (view.width - width) / 2
+        y: (view.height - height) / 2 - 40
         color: Theme.blue600
-        strength: 0.14
+        strength: 0.18
+
+        property real vx: 250.0
+        property real vy: 195.0
+        property bool motionStarted: false
+
+        function resetToCenter() {
+            ambientBlob.motionStarted = false
+            ambientBlob.x = (view.width - ambientBlob.width) / 2
+            ambientBlob.y = (view.height - ambientBlob.height) / 2 - 40
+            const dirX = Math.random() < 0.5 ? 1 : -1
+            const dirY = Math.random() < 0.5 ? 1 : -1
+            ambientBlob.vx = dirX * (220 + Math.random() * 80)
+            ambientBlob.vy = dirY * (170 + Math.random() * 70)
+        }
+
+        Component.onCompleted: resetToCenter()
+
+        Connections {
+            target: view
+            function onVisibleChanged() {
+                if (view.visible) {
+                    ambientBlob.resetToCenter()
+                    if (view.blobMotionAllowed)
+                        blobStartDelay.restart()
+                } else {
+                    blobStartDelay.stop()
+                    ambientBlob.motionStarted = false
+                }
+            }
+            function onBlobMotionAllowedChanged() {
+                if (view.blobMotionAllowed && view.visible) {
+                    ambientBlob.resetToCenter()
+                    blobStartDelay.restart()
+                } else {
+                    blobStartDelay.stop()
+                    ambientBlob.motionStarted = false
+                }
+            }
+        }
+
+        Timer {
+            id: blobStartDelay
+            interval: 450
+            repeat: false
+            running: view.visible && view.blobMotionAllowed && !ambientBlob.motionStarted
+            onTriggered: {
+                ambientBlob.x = (view.width - ambientBlob.width) / 2
+                ambientBlob.y = (view.height - ambientBlob.height) / 2 - 40
+                ambientBlob.motionStarted = true
+            }
+        }
+
+        Timer {
+            interval: 16
+            repeat: true
+            running: view.visible && view.blobMotionAllowed && ambientBlob.motionStarted && view.width > 0 && view.height > 0
+            onTriggered: {
+                const dt = 0.016
+                const minX = -ambientBlob.width * 0.42
+                const maxX = view.width - ambientBlob.width * 0.58
+                const minY = -ambientBlob.height * 0.42
+                const maxY = view.height - ambientBlob.height * 0.58
+
+                let nx = ambientBlob.x + ambientBlob.vx * dt
+                let ny = ambientBlob.y + ambientBlob.vy * dt
+
+                if (nx <= minX) {
+                    nx = minX
+                    ambientBlob.vx = Math.abs(ambientBlob.vx) * (0.94 + Math.random() * 0.12)
+                    ambientBlob.vy += (Math.random() - 0.5) * 32
+                } else if (nx >= maxX) {
+                    nx = maxX
+                    ambientBlob.vx = -Math.abs(ambientBlob.vx) * (0.94 + Math.random() * 0.12)
+                    ambientBlob.vy += (Math.random() - 0.5) * 32
+                }
+
+                if (ny <= minY) {
+                    ny = minY
+                    ambientBlob.vy = Math.abs(ambientBlob.vy) * (0.94 + Math.random() * 0.12)
+                    ambientBlob.vx += (Math.random() - 0.5) * 32
+                } else if (ny >= maxY) {
+                    ny = maxY
+                    ambientBlob.vy = -Math.abs(ambientBlob.vy) * (0.94 + Math.random() * 0.12)
+                    ambientBlob.vx += (Math.random() - 0.5) * 32
+                }
+
+                // Keep DVD bounce brisk and lively
+                const clampSpeed = (v, minS, maxS) => {
+                    const s = v < 0 ? -1 : 1
+                    const m = Math.max(minS, Math.min(maxS, Math.abs(v)))
+                    return s * m
+                }
+                ambientBlob.vx = clampSpeed(ambientBlob.vx, 200, 320)
+                ambientBlob.vy = clampSpeed(ambientBlob.vy, 155, 255)
+
+                ambientBlob.x = nx
+                ambientBlob.y = ny
+            }
+        }
     }
 
     MouseArea {
@@ -143,6 +247,7 @@ Item {
         width: 116
         height: 40
         glassActive: true
+        quietInactiveHover: true
         model: [
             { value: "uk", label: "UA" },
             { value: "en", label: "EN" }
@@ -459,7 +564,7 @@ Item {
                                     visible: view.signUp
                                     Layout.fillWidth: true
                                     leadingIcon: "user"
-                                    placeholderText: I18n.t("3–20 символів: латиниця, цифри, _ або -", "3–20 characters: English letters, digits, _ or -")
+                                    placeholderText: I18n.t("3–20 символів: латиниця, цифри, _ або - (без пробілів)", "3–20 chars: English letters, digits, _ or - (no spaces)")
                                     onAccepted: emailField.forceActiveFocus()
                                 }
 

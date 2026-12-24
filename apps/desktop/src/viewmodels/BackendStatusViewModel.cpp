@@ -14,6 +14,7 @@
 #include <QNetworkRequest>
 #include <QPointer>
 #include <QProcessEnvironment>
+#include <QRegularExpression>
 #include <QSet>
 #include <QSettings>
 #include <QDateTime>
@@ -24,6 +25,8 @@
 #include <QUrl>
 #include <QVersionNumber>
 #include <algorithm>
+#include <functional>
+#include <memory>
 #include <variant>
 
 #ifdef Q_OS_WIN
@@ -52,6 +55,33 @@ bool isTcpPortOpen(const QString& host, quint16 port, int timeoutMs = 150) {
         probe.disconnectFromHost();
     }
     return connected;
+}
+
+// Non-blocking TCP probe so UI animations never freeze when checking localhost ports.
+void probeTcpPortAsync(QObject* context, const QString& host, quint16 port, int timeoutMs,
+                       std::function<void(bool open)> onDone) {
+    if (!context) {
+        return;
+    }
+    auto* sock = new QTcpSocket(context);
+    auto* timer = new QTimer(sock);
+    timer->setSingleShot(true);
+    auto finished = std::make_shared<bool>(false);
+    auto complete = [sock, timer, finished, onDone = std::move(onDone)](bool open) {
+        if (*finished) {
+            return;
+        }
+        *finished = true;
+        timer->stop();
+        sock->abort();
+        sock->deleteLater();
+        onDone(open);
+    };
+    QObject::connect(sock, &QTcpSocket::connected, context, [complete]() { complete(true); });
+    QObject::connect(sock, &QTcpSocket::errorOccurred, context, [complete](QAbstractSocket::SocketError) { complete(false); });
+    QObject::connect(timer, &QTimer::timeout, context, [complete]() { complete(false); });
+    timer->start(timeoutMs);
+    sock->connectToHost(host, port);
 }
 
 QString findOllamaBinaryPath() {
@@ -124,8 +154,9 @@ BackendStatusViewModel::BackendStatusViewModel(std::shared_ptr<network::ApiClien
 }
 
 BackendStatusViewModel::~BackendStatusViewModel() {
-    // Keep local Ollama model warm in VRAM (30m keep_alive handles automatic eviction)
-    // so reopening DevDialogue.exe is instant.
+    // Unload active Ollama models and shut down Ollama processes cleanly on exit.
+    unloadLocalModelSync();
+
     if (m_localBackendProcess) {
         if (m_localBackendProcess->state() != QProcess::NotRunning) {
             m_localBackendProcess->terminate();
@@ -137,6 +168,23 @@ BackendStatusViewModel::~BackendStatusViewModel() {
         m_localBackendProcess->deleteLater();
         m_localBackendProcess = nullptr;
     }
+
+#ifdef Q_OS_WIN
+    const QStringList ollamaImages = {
+        QStringLiteral("ollama app.exe"),
+        QStringLiteral("ollama.exe"),
+        QStringLiteral("ollama_llama_server.exe")
+    };
+    for (const QString& imageName : ollamaImages) {
+        QProcess killer;
+        killer.setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments* args) {
+            args->flags |= CREATE_NO_WINDOW;
+        });
+        killer.start(QStringLiteral("taskkill"),
+                     {QStringLiteral("/F"), QStringLiteral("/T"), QStringLiteral("/IM"), imageName});
+        killer.waitForFinished(1500);
+    }
+#endif
 }
 
 QString BackendStatusViewModel::modelState() const {
@@ -1119,7 +1167,19 @@ void BackendStatusViewModel::applyStatusJson(const nlohmann::json& json) {
     m_bypassLocalModels = bypassLocal;
     m_hasCloudApiKey = hasCloudKey;
 
-    m_ollamaRunning = json.value("ollamaRunning", isTcpPortOpen(QStringLiteral("127.0.0.1"), 11434, 100));
+    // Never call blocking isTcpPortOpen() inside json.value() default arguments —
+    // C++ evaluates default arguments eagerly even when the key exists, freezing the UI thread!
+    if (json.contains("ollamaRunning") && json["ollamaRunning"].is_boolean()) {
+        m_ollamaRunning = json["ollamaRunning"].get<bool>();
+    } else {
+        QPointer<BackendStatusViewModel> self(this);
+        probeTcpPortAsync(this, QStringLiteral("127.0.0.1"), 11434, 150, [self](bool open) {
+            if (self && self->m_ollamaRunning != open) {
+                self->m_ollamaRunning = open;
+                emit self->localModelChanged();
+            }
+        });
+    }
     m_modelLoadedInContext = json.value("modelLoadedInContext", false);
     m_isLoadingModel = json.value("isLoadingModel", false);
     if (!required) {
@@ -1131,8 +1191,28 @@ void BackendStatusViewModel::applyStatusJson(const nlohmann::json& json) {
     }
 
     m_avatarServerReady = json.value("avatarServerReady", true);
-    m_avatarHttp8080Running = json.value("avatarHttp8080Running", isTcpPortOpen(QStringLiteral("127.0.0.1"), 8080, 100));
-    m_avatarTts8085Running = json.value("avatarTts8085Running", isTcpPortOpen(QStringLiteral("127.0.0.1"), 8085, 100));
+    if (json.contains("avatarHttp8080Running") && json["avatarHttp8080Running"].is_boolean()) {
+        m_avatarHttp8080Running = json["avatarHttp8080Running"].get<bool>();
+    } else {
+        QPointer<BackendStatusViewModel> self(this);
+        probeTcpPortAsync(this, QStringLiteral("127.0.0.1"), 8080, 150, [self](bool open) {
+            if (self && self->m_avatarHttp8080Running != open) {
+                self->m_avatarHttp8080Running = open;
+                emit self->localModelChanged();
+            }
+        });
+    }
+    if (json.contains("avatarTts8085Running") && json["avatarTts8085Running"].is_boolean()) {
+        m_avatarTts8085Running = json["avatarTts8085Running"].get<bool>();
+    } else {
+        QPointer<BackendStatusViewModel> self(this);
+        probeTcpPortAsync(this, QStringLiteral("127.0.0.1"), 8085, 150, [self](bool open) {
+            if (self && self->m_avatarTts8085Running != open) {
+                self->m_avatarTts8085Running = open;
+                emit self->localModelChanged();
+            }
+        });
+    }
     m_rhubarbAvailable = json.value("rhubarbAvailable", true);
     if (json.contains("avatarStatusText") && json["avatarStatusText"].is_string()) {
         m_avatarStatusText = QString::fromStdString(json.value("avatarStatusText", ""));
@@ -1645,19 +1725,69 @@ void BackendStatusViewModel::analyzeUserProfile(const QString& paragraph, const 
         return;
     }
     const QString trimmed = paragraph.trimmed();
-    if (trimmed.length() < 10) {
-        m_profileError = tr("Опишіть себе детальніше (щонайменше 10 символів).");
+    const QString langNorm = language.trimmed().isEmpty() ? QStringLiteral("uk") : language.trimmed().toLower();
+    const bool isUk = (langNorm != QLatin1String("en"));
+
+    auto failProfileValidation = [this](const QString& msg) {
+        m_profileError = msg;
         emit userProfileChanged();
         emit userProfileAnalyzed(false, m_profileError);
+    };
+
+    if (trimmed.length() < 20) {
+        failProfileValidation(isUk
+            ? tr("Опишіть себе детальніше (щонайменше 20 символів, 3+ слова): цільову роль, рівень та стек.")
+            : tr("Please describe yourself in more detail (at least 20 characters, 3+ words): target role, level, and stack."));
+        return;
+    }
+
+    const QStringList words = trimmed.split(QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts);
+    if (words.size() < 3) {
+        failProfileValidation(isUk
+            ? tr("Додайте нормальний опис (щонайменше 3 слова): роль, рівень і технології.")
+            : tr("Please enter a meaningful description (at least 3 words): role, level, and technologies."));
+        return;
+    }
+
+    // Heuristic gibberish check (catches keyboard mash like "фщшпіщвптшішптв").
+    int letterCount = 0;
+    int vowelCount = 0;
+    bool hasGibberishToken = false;
+    static const QString kVowels = QStringLiteral("aeiouyаеєиіїоуюяёыэAEIOUYАЕЄИІЇОУЮЯЁЫЭ");
+    static const QRegularExpression kRepeatedRun(QStringLiteral("(.)\\1{4,}"));
+    for (const QString& w : words) {
+        if (kRepeatedRun.match(w).hasMatch()) {
+            hasGibberishToken = true;
+            break;
+        }
+        int tokenLetters = 0;
+        int tokenVowels = 0;
+        for (const QChar ch : w) {
+            if (ch.isLetter()) {
+                ++tokenLetters;
+                ++letterCount;
+                if (kVowels.contains(ch)) {
+                    ++tokenVowels;
+                    ++vowelCount;
+                }
+            }
+        }
+        if (tokenLetters >= 12 && tokenVowels == 0) {
+            hasGibberishToken = true;
+            break;
+        }
+    }
+    const double vowelRatio = letterCount > 0 ? static_cast<double>(vowelCount) / letterCount : 0.0;
+    if (letterCount < 10 || vowelRatio < 0.14 || hasGibberishToken) {
+        failProfileValidation(isUk
+            ? tr("Текст схожий на випадковий набір символів. Напишіть 1 зрозумілий абзац: хто ви, який стек знаєте і яку роль шукаєте.")
+            : tr("This text looks like random characters. Please write 1 clear paragraph about your role, level, and tech stack."));
         return;
     }
 
     m_isAnalyzingProfile = true;
     m_profileError.clear();
     emit userProfileChanged();
-
-    const QString langNorm = language.trimmed().isEmpty() ? QStringLiteral("uk") : language.trimmed().toLower();
-    const bool isUk = (langNorm != QLatin1String("en"));
 
     QPointer<BackendStatusViewModel> self(this);
     auto runDirectOllamaFallback = [self, trimmed, isUk]() {
@@ -1677,11 +1807,16 @@ void BackendStatusViewModel::analyzeUserProfile(const QString& paragraph, const 
         const QString systemPrompt = isUk
             ? QStringLiteral(
                 "Ти — технічний кар'єрний аналітик. Проаналізуй короткий абзац кандидата про себе та поверни структуровану версію профілю.\n"
-                "Обов'язково поверни ТІЛЬКИ JSON із полями:\n"
+                "Якщо текст є беззмістовним набором літер, спамом, жартом або не описує навички/досвід/цільову роль кандидата, НЕ вигадуй профіль — поверни ТІЛЬКИ:\n"
+                "{\"invalid\":true,\"reason\":\"Коротке пояснення українською, що потрібно написати про себе.\"}\n"
+                "Інакше обов'язково поверни ТІЛЬКИ JSON із полями:\n"
                 "{\"targetRole\":\"...\",\"direction\":\"frontend|backend|devops|qa|pm\",\"level\":\"junior|middle|senior\","
                 "\"knownSkills\":[\"...\"],\"unknownSkills\":[\"...\"],\"experienceSummary\":\"...\",\"editedSummary\":\"2-4 речення українською\"}")
             : QStringLiteral(
-                "You are a technical career analyst. Analyze the candidate's short paragraph and return ONLY JSON:\n"
+                "You are a technical career analyst. Analyze the candidate's short paragraph.\n"
+                "If the text is gibberish, random characters, spam, or unrelated to the candidate's skills/role/experience, do NOT invent a profile — return ONLY:\n"
+                "{\"invalid\":true,\"reason\":\"Short explanation of what to write instead.\"}\n"
+                "Otherwise return ONLY JSON:\n"
                 "{\"targetRole\":\"...\",\"direction\":\"frontend|backend|devops|qa|pm\",\"level\":\"junior|middle|senior\","
                 "\"knownSkills\":[\"...\"],\"unknownSkills\":[\"...\"],\"experienceSummary\":\"...\",\"editedSummary\":\"2-4 sentences in English\"}");
 
@@ -1735,6 +1870,17 @@ void BackendStatusViewModel::analyzeUserProfile(const QString& paragraph, const 
                     throw std::runtime_error("Invalid JSON from local model");
                 }
                 auto parsed = nlohmann::json::parse(content.substr(start, end - start + 1));
+                if (parsed.value("invalid", false)) {
+                    const QString reason = QString::fromStdString(parsed.value("reason", "")).trimmed();
+                    self->m_profileError = reason.isEmpty()
+                        ? (isUk
+                            ? tr("Не вдалося розпізнати опис кандидата. Напишіть 1 абзац про свою роль, рівень і стек.")
+                            : tr("Could not recognize a candidate description. Please write 1 paragraph about your role, level, and stack."))
+                        : reason;
+                    emit self->userProfileChanged();
+                    emit self->userProfileAnalyzed(false, self->m_profileError);
+                    return;
+                }
                 parsed["hasProfile"] = true;
                 parsed["adaptiveMode"] = self->m_adaptiveMode;
                 parsed["rawParagraph"] = trimmed.toStdString();
@@ -1951,9 +2097,25 @@ void BackendStatusViewModel::checkDirectOllamaStatus() {
                 self->m_installedModels = diskList;
             }
 
-            self->m_avatarHttp8080Running = isTcpPortOpen(QStringLiteral("127.0.0.1"), 8080, 100);
-            self->m_avatarTts8085Running = isTcpPortOpen(QStringLiteral("127.0.0.1"), 8085, 100);
-            self->m_avatarServerReady = self->m_avatarHttp8080Running || self->m_avatarTts8085Running || !self->isOffline();
+            // Probe avatar helper ports asynchronously so UI animations never stall.
+            probeTcpPortAsync(self.data(), QStringLiteral("127.0.0.1"), 8080, 150, [self](bool open) {
+                if (!self) return;
+                const bool prevReady = self->m_avatarServerReady;
+                self->m_avatarHttp8080Running = open;
+                self->m_avatarServerReady = self->m_avatarHttp8080Running || self->m_avatarTts8085Running || !self->isOffline();
+                if (self->m_avatarServerReady != prevReady) {
+                    emit self->localModelChanged();
+                }
+            });
+            probeTcpPortAsync(self.data(), QStringLiteral("127.0.0.1"), 8085, 150, [self](bool open) {
+                if (!self) return;
+                const bool prevReady = self->m_avatarServerReady;
+                self->m_avatarTts8085Running = open;
+                self->m_avatarServerReady = self->m_avatarHttp8080Running || self->m_avatarTts8085Running || !self->isOffline();
+                if (self->m_avatarServerReady != prevReady) {
+                    emit self->localModelChanged();
+                }
+            });
             if (!self->isLocalApi()) {
                 // Remote API mode does not run a local ASP.NET Parakeet STT service.
                 self->m_sttModelReady = true;
@@ -2095,6 +2257,12 @@ void BackendStatusViewModel::appendConsoleLog(const QString& level, const QStrin
     if (trimmed.isEmpty()) {
         return;
     }
+    // Suppress expected 403 responses from admin-only health endpoints when signed in as a candidate/guest.
+    if (trimmed.contains(QLatin1String("HTTP 403"))
+        && (trimmed.contains(QLatin1String("/api/health/debug-info"))
+            || trimmed.contains(QLatin1String("/api/health/db-mode")))) {
+        return;
+    }
     const QString lvl = level.trimmed().toLower().isEmpty() ? QStringLiteral("info") : level.trimmed().toLower();
     QVariantMap entry;
     entry.insert(QStringLiteral("time"), QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss")));
@@ -2232,6 +2400,17 @@ void BackendStatusViewModel::checkForUpdates(bool silent) {
     if (!m_apiClient || m_isUpdating || m_isCheckingUpdates) {
         return;
     }
+
+#if !defined(DEVDIALOGUE_PACKAGED_RELEASE) || !DEVDIALOGUE_PACKAGED_RELEASE
+    // Never auto-prompt local developer builds (v1.0.0) to downgrade to an older GitHub Release.
+    if (silent) {
+        m_isCheckingUpdates = false;
+        m_updateAvailable = false;
+        emit updateStateChanged();
+        return;
+    }
+#endif
+
     m_isCheckingUpdates = true;
     if (!silent) {
         m_updateStatusText = tr("Перевірка оновлень на GitHub...");

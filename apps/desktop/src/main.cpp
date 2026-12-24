@@ -159,8 +159,13 @@ int main(int argc, char *argv[]) {
   QObject::connect(authService.get(), &services::AuthService::userChanged,
                    localStore.get(), [auth = authService.get(), store = localStore.get()]() {
                      if (auth && store) {
-                       store->setProfileKey(
-                           services::LocalStore::profileKeyForUser(auth->currentUser()));
+                       const QString nextKey =
+                           services::LocalStore::profileKeyForUser(auth->currentUser());
+                       store->setProfileKey(nextKey);
+                       // Reset Demo Candidate on every login so achievements always start fresh.
+                       if (nextKey == QLatin1String("demo:candidate")) {
+                         store->clearCurrentProfileData();
+                       }
                      }
                    });
 
@@ -265,6 +270,8 @@ int main(int argc, char *argv[]) {
       trainingService, localStore, achievementService, apiClient);
   auto achievementsVM = std::make_unique<viewmodels::AchievementsViewModel>(
       achievementService);
+  achievementsVM->setCloudDependencies(apiClient, authService, localStore);
+  achievementsVM->syncAndRefreshStats();
   auto analyticsVM = std::make_unique<viewmodels::AnalyticsViewModel>(
       interviewService, preparationService);
   auto libraryVM = std::make_unique<viewmodels::LibraryViewModel>(

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using DevDialogue.Api.Data;
 using DevDialogue.Api.Models.Dtos;
@@ -26,23 +27,43 @@ public class AuthController : ControllerBase
     }
 
     [HttpGet("me")]
-    public async Task<ActionResult<AuthMeDto>> GetMe()
+    public async Task<ActionResult<AuthMeDto>> GetMe(
+        [FromServices] LeaderboardCacheState leaderboardCache,
+        CancellationToken cancellationToken)
     {
         var userId = User.GetUserId();
         var email = User.GetUserEmail();
 
-        var user = await _context.Users.FirstOrDefaultAsync(u => u.Id == userId);
+        var user = await _context.Users.FirstOrDefaultAsync(u => u.Id == userId, cancellationToken);
 
         if (user == null)
         {
-            // Self-healing: create profile if first login
+            var rawName = ExtractDisplayNameFromClaims();
+            string? initialNickname = null;
+            var initialOptIn = false;
+
+            if (!string.IsNullOrEmpty(rawName) && NicknameRegex.IsMatch(rawName))
+            {
+                var lowerTarget = rawName.ToLowerInvariant();
+                var taken = await _context.Users
+                    .AsNoTracking()
+                    .AnyAsync(u => u.Nickname != null && u.Nickname.ToLower() == lowerTarget, cancellationToken);
+                if (!taken)
+                {
+                    initialNickname = rawName;
+                    initialOptIn = true;
+                }
+            }
+
+            // Self-healing: create profile if first login and seed nickname + leaderboard opt-in
+            // when the user already registered with a valid nickname.
             user = new User
             {
                 Id = userId,
                 Email = string.IsNullOrEmpty(email) ? "user@example.com" : email,
-                FullName = User.FindFirst("name")?.Value,
-                Nickname = null,
-                LeaderboardOptIn = false,
+                FullName = rawName,
+                Nickname = initialNickname,
+                LeaderboardOptIn = initialOptIn,
                 Role = "user",
                 DailyInterviewsCount = 0,
                 CreatedAt = DateTime.UtcNow,
@@ -50,8 +71,12 @@ public class AuthController : ControllerBase
             };
 
             _context.Users.Add(user);
-            await _context.SaveChangesAsync();
-            _logger.LogInformation("Created new user record for {UserId}", userId);
+            await _context.SaveChangesAsync(cancellationToken);
+            if (initialOptIn)
+            {
+                leaderboardCache.Invalidate();
+            }
+            _logger.LogInformation("Created new user record for {UserId} (leaderboardOptIn={OptIn})", userId, initialOptIn);
         }
 
         return Ok(new AuthMeDto(
@@ -63,6 +88,43 @@ public class AuthController : ControllerBase
             user.Role,
             user.LeaderboardOptIn
         ));
+    }
+
+    private string? ExtractDisplayNameFromClaims()
+    {
+        var nameClaim = User.FindFirst("name")?.Value?.Trim();
+        if (!string.IsNullOrEmpty(nameClaim))
+        {
+            return nameClaim;
+        }
+
+        var metaClaim = User.FindFirst("user_metadata")?.Value;
+        if (!string.IsNullOrEmpty(metaClaim))
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(metaClaim);
+                if (doc.RootElement.ValueKind == JsonValueKind.Object)
+                {
+                    if (doc.RootElement.TryGetProperty("full_name", out var fn) && fn.ValueKind == JsonValueKind.String)
+                    {
+                        var val = fn.GetString()?.Trim();
+                        if (!string.IsNullOrEmpty(val)) return val;
+                    }
+                    if (doc.RootElement.TryGetProperty("nickname", out var nick) && nick.ValueKind == JsonValueKind.String)
+                    {
+                        var val = nick.GetString()?.Trim();
+                        if (!string.IsNullOrEmpty(val)) return val;
+                    }
+                }
+            }
+            catch (JsonException)
+            {
+                // Ignore malformed metadata claim
+            }
+        }
+
+        return null;
     }
 
     [HttpPut("profile")]

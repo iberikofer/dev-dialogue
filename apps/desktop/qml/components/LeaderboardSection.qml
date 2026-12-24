@@ -3,30 +3,136 @@ import QtQuick
 import QtQuick.Layouts
 import DevDialogue.App
 
-// Leaderboard tab inside AccountView: podium for top 3, animated score
-// count-up, pinned "My position", filters, pagination, and a lightweight local
-// 5-round timed "Term Debug" fill-in-the-blank word-puzzle mini-game.
+// Leaderboard screen section: 4-tab switcher (Overall / Interviews / Streaks / Achievements),
+// top-3 podium, animated score count-up, pinned "My position", filters, pagination,
+// and the local 5-round timed "Term Debug" mini-game.
 ColumnLayout {
     id: root
 
     property bool activeSection: false
     signal openSignInRequested()
 
-    readonly property bool cloudReady: authVM.onlineMode && authVM.isAuthenticated
+    readonly property bool cloudReady: authVM.onlineMode && authVM.hasCloudSession
     readonly property bool animationsRunning: visible && activeSection
+    readonly property string mode: leaderboardVM.mode
+    readonly property bool showInterviewFilters: mode === "overall" || mode === "interviews"
+
+    function formatPrimaryScore(entry) {
+        if (!entry) return "0"
+        if (root.mode === "streaks") {
+            return String(entry.bestStreak || 0) + I18n.t(" дн", " d")
+        }
+        if (root.mode === "achievements") {
+            return String(entry.achievementPoints || 0)
+        }
+        const val = (root.mode === "interviews")
+            ? Number(entry.averageScore || 0)
+            : Number(entry.primaryScore || entry.averageScore || 0)
+        return val.toFixed(1)
+    }
+
+    function primaryNumericValue(entry) {
+        if (!entry) return 0
+        if (root.mode === "streaks") return Number(entry.bestStreak || 0)
+        if (root.mode === "achievements") return Number(entry.achievementPoints || 0)
+        if (root.mode === "interviews") return Number(entry.averageScore || 0)
+        return Number(entry.primaryScore || entry.averageScore || 0)
+    }
+
+    function entrySubtitle(entry) {
+        if (!entry) return ""
+        const runs = entry.completedInterviews || 0
+        const ach = entry.achievementsCount || 0
+        const totalAch = leaderboardVM.totalAchievements || 14
+        const bestStr = entry.bestStreak || 0
+        const curStr = entry.currentStreak || 0
+        const ans = entry.quizTotalAnswers || 0
+
+        if (root.mode === "streaks") {
+            return I18n.t("Поточна: %1 дн · Відповідей: %2", "Current: %1 d · Answers: %2")
+                .arg(curStr).arg(ans)
+        }
+        if (root.mode === "achievements") {
+            return I18n.t("Відкрито %1 з %2 досягнень", "Unlocked %1 of %2 achievements")
+                .arg(ach).arg(totalAch)
+        }
+        if (root.mode === "overall") {
+            return I18n.t("%1 інтерв'ю · %2/%3 ачівок · стрік %4", "%1 runs · %2/%3 badges · streak %4")
+                .arg(runs).arg(ach).arg(totalAch).arg(bestStr)
+        }
+        return I18n.t("Співбесід: %1 · Найкращий: %2", "Interviews: %1 · Best: %2")
+            .arg(runs).arg(entry.bestScore || 0)
+    }
+
+    function entryBadgeText(entry) {
+        if (!entry) return ""
+        if (root.mode === "streaks") {
+            return I18n.t("Серія %1", "Streak %1").arg(entry.bestStreak || 0)
+        }
+        if (root.mode === "achievements") {
+            return (entry.achievementsCount || 0) + "/" + (leaderboardVM.totalAchievements || 14)
+        }
+        if (root.mode === "overall") {
+            return (entry.completedInterviews || 0) > 0
+                ? I18n.t("Макс %1", "Best %1").arg(entry.bestScore || 0)
+                : ((entry.achievementPoints || 0) + I18n.t(" очк", " pts"))
+        }
+        return I18n.t("Макс %1", "Best %1").arg(entry.bestScore || 0)
+    }
+
+    function primaryUnitSuffix() {
+        if (root.mode === "achievements") return I18n.t(" очк", " pts")
+        return ""
+    }
+
+    function modeDescription() {
+        switch (root.mode) {
+        case "interviews":
+            return I18n.t("Рейтинг за середнім балом пройдених співбесід (50%+).",
+                          "Ranked by average score of passed interviews (50%+).")
+        case "streaks":
+            return I18n.t("Рейтинг за найдовшою серією у щоденному квізі.",
+                          "Ranked by longest Daily Quiz streak.")
+        case "achievements":
+            return I18n.t("Рейтинг за очками рідкості відкритих досягнень (рідкісні дають більше балів).",
+                          "Ranked by rarity-weighted achievement points (rarer badges score higher).")
+        default:
+            return I18n.t("Загальний рейтинг: 70% бал співбесід + 30% рідкість досягнень.",
+                          "Combined score: 70% interview average + 30% achievement rarity.")
+        }
+    }
+
+    function emptyMessage() {
+        switch (root.mode) {
+        case "streaks":
+            return I18n.t("Поки що немає учасників із серіями у щоденному квізі (потрібна увімкнена участь у профілі).",
+                          "No participants with Daily Quiz streaks yet (requires leaderboard opt-in in Profile).")
+        case "achievements":
+            return I18n.t("Поки що немає учасників із синхронізованими досягненнями (потрібна увімкнена участь у профілі).",
+                          "No participants with synced achievements yet (requires leaderboard opt-in in Profile).")
+        case "overall":
+            return I18n.t("Поки що немає учасників за вибраними фільтрами (пройдіть співбесіду або відкрийте ачівку й увімкніть участь у профілі).",
+                          "No participants match the current filters yet (complete an interview or unlock a badge and opt in via Profile).")
+        default:
+            return I18n.t("Поки що немає учасників за вибраними фільтрами (потрібно мінімум %1 завершена співбесіда та увімкнена участь у профілі).",
+                          "No participants match the current filters yet (requires at least %1 completed interview and opt-in enabled in Profile).")
+                .arg(leaderboardVM.minCompletedInterviews)
+        }
+    }
 
     Layout.fillWidth: true
     Layout.maximumWidth: 760
     spacing: 16
 
-    // Refresh automatically when tab becomes visible for a signed-in user.
+    // Refresh automatically when tab becomes visible for a signed-in cloud user.
     onActiveSectionChanged: {
         if (activeSection && cloudReady) {
+            achievementsVM.syncAndRefreshStats()
             leaderboardVM.refresh()
         }
     }
 
-    // ------------------------------------------------------ Cloud / Offline notice
+    // ------------------------------------------------------ Cloud / Offline / Demo notice
     DarkCard {
         visible: !root.cloudReady
         Layout.fillWidth: true
@@ -51,8 +157,11 @@ ColumnLayout {
                     text: !authVM.onlineMode
                         ? I18n.t("Офлайн-режим: хмарний рейтинг вимкнено. Ви можете тренуватися в міні-грі нижче.",
                                  "Offline mode: cloud leaderboard is disabled. You can still play the Term Debug puzzle below.")
-                        : I18n.t("Увійдіть у свій акаунт, щоб переглядати рейтинг кандидатів та змагатися з іншими.",
-                                 "Sign in to your account to view the candidate leaderboard and compare progress.")
+                        : (authVM.isMockUser
+                            ? I18n.t("Демо-акаунт: хмарна таблиця лідерів потребує реального входу. Увійдіть у свій акаунт, щоб переглядати рейтинг.",
+                                     "Demo account: cloud leaderboard requires a real sign-in. Sign in to view the candidate leaderboard.")
+                            : I18n.t("Увійдіть у свій акаунт, щоб переглядати рейтинг кандидатів та змагатися з іншими.",
+                                     "Sign in to your account to view the candidate leaderboard and compare progress."))
                     color: Theme.zinc400
                     font.pixelSize: Typography.xs
                     wrapMode: Text.WordWrap
@@ -60,7 +169,7 @@ ColumnLayout {
             }
 
             TactileButton {
-                visible: authVM.onlineMode && !authVM.isAuthenticated
+                visible: authVM.onlineMode && !authVM.hasCloudSession
                 variant: "primary"
                 text: I18n.t("Увійти", "Sign in")
                 fontSize: Typography.xs
@@ -70,7 +179,7 @@ ColumnLayout {
         }
     }
 
-    // ------------------------------------------------------ Filters + Status
+    // ------------------------------------------------------ Mode Tabs + Filters + Status
     DarkCard {
         visible: root.cloudReady
         Layout.fillWidth: true
@@ -107,11 +216,37 @@ ColumnLayout {
                     implicitHeight: 32
                     busy: leaderboardVM.isLoading
                     enabled: !leaderboardVM.isLoading
-                    onClicked: leaderboardVM.refresh()
+                    onClicked: {
+                        achievementsVM.syncAndRefreshStats()
+                        leaderboardVM.refresh()
+                    }
                 }
             }
 
+            // Requested tab order: Overall — Interviews — Streaks — Achievements
+            SegmentedControl {
+                Layout.fillWidth: true
+                glassActive: true
+                model: [
+                    { value: "overall",      label: I18n.t("Загальний", "Overall") },
+                    { value: "interviews",   label: I18n.t("Співбесіди", "Interviews") },
+                    { value: "streaks",      label: I18n.t("Серії", "Streaks") },
+                    { value: "achievements", label: I18n.t("Ачівки", "Achievements") }
+                ]
+                currentValue: leaderboardVM.mode
+                onActivated: (value) => leaderboardVM.mode = value
+            }
+
+            AppText {
+                Layout.fillWidth: true
+                text: root.modeDescription()
+                color: Theme.zinc400
+                font.pixelSize: Typography.tiny
+                wrapMode: Text.WordWrap
+            }
+
             RowLayout {
+                visible: root.showInterviewFilters
                 Layout.fillWidth: true
                 spacing: 10
 
@@ -164,6 +299,52 @@ ColumnLayout {
         }
     }
 
+    // ------------------------------------------------------ Opt-in reminder banner for signed-in users without nickname/opt-in
+    DarkCard {
+        visible: root.cloudReady && (!authVM.leaderboardOptIn || authVM.userNickname === "")
+        Layout.fillWidth: true
+        padding: 16
+        fillColor: Theme.alpha(Theme.amber500, 0.08)
+        strokeColor: Theme.alpha(Theme.amber400, 0.40)
+
+        RowLayout {
+            anchors.left: parent.left
+            anchors.right: parent.right
+            spacing: 12
+
+            Icon { name: "user"; size: 18; color: Theme.amber300 }
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 2
+                AppText {
+                    text: I18n.t("Вас ще немає в таблиці лідерів", "You're not on the leaderboard yet")
+                    font.weight: Typography.semibold
+                    font.pixelSize: Typography.sm
+                }
+                AppText {
+                    Layout.fillWidth: true
+                    text: I18n.t("Задайте публічний нікнейм та увімкніть участь у профілі, щоб відображатися в рейтингу.",
+                                 "Set a public nickname and enable participation in Profile to appear in rankings.")
+                    color: Theme.zinc400
+                    font.pixelSize: Typography.xs
+                    wrapMode: Text.WordWrap
+                }
+            }
+
+            TactileButton {
+                variant: "secondary"
+                text: I18n.t("У профіль", "Open Profile")
+                fontSize: Typography.xs
+                implicitHeight: 32
+                onClicked: {
+                    if (typeof rootWindow !== "undefined")
+                        rootWindow.openProfileTab(0)
+                }
+            }
+        }
+    }
+
     // ------------------------------------------------------ Pinned "My position"
     DarkCard {
         visible: root.cloudReady && leaderboardVM.hasMyEntry
@@ -192,16 +373,15 @@ ColumnLayout {
                     font.weight: Typography.semibold
                 }
                 AppText {
-                    text: I18n.t("Співбесід: %1 · Найкращий: %2", "Interviews: %1 · Best: %2")
-                        .arg(leaderboardVM.myEntry.completedInterviews || 0)
-                        .arg(leaderboardVM.myEntry.bestScore || 0)
+                    text: root.entrySubtitle(leaderboardVM.myEntry)
                     color: Theme.zinc400
                     font.pixelSize: Typography.xs
+                    wrapMode: Text.WordWrap
                 }
             }
 
             MonoText {
-                text: Number(leaderboardVM.myEntry.averageScore || 0).toFixed(1)
+                text: root.formatPrimaryScore(leaderboardVM.myEntry) + root.primaryUnitSuffix()
                 font.pixelSize: Typography.xl
                 font.weight: Typography.bold
                 color: Theme.blue400
@@ -221,7 +401,6 @@ ColumnLayout {
             anchors.right: parent.right
             implicitHeight: podiumRow.implicitHeight
 
-            // Subtle Canvas sparkle effect active only while tab is visible
             Canvas {
                 id: sparkleCanvas
                 anchors.fill: parent
@@ -275,10 +454,10 @@ ColumnLayout {
                             ? Theme.amber400
                             : (rankNum === 2 ? Theme.zinc300 : "#fb923c")
 
-                        property real animatedAvg: 0
-                        Component.onCompleted: animatedAvg = Number(modelData.averageScore || 0)
-                        onModelDataChanged: animatedAvg = Number(modelData.averageScore || 0)
-                        Behavior on animatedAvg {
+                        property real animatedVal: 0
+                        Component.onCompleted: animatedVal = root.primaryNumericValue(modelData)
+                        onModelDataChanged: animatedVal = root.primaryNumericValue(modelData)
+                        Behavior on animatedVal {
                             NumberAnimation { duration: 650; easing.type: Easing.OutCubic }
                         }
 
@@ -313,7 +492,9 @@ ColumnLayout {
                                 }
                                 Item { Layout.fillWidth: true }
                                 Icon {
-                                    name: "trophy"
+                                    name: root.mode === "streaks"
+                                        ? "trending-up"
+                                        : (root.mode === "achievements" ? "medal" : "trophy")
                                     size: podiumCard.rankNum === 1 ? 18 : 14
                                     color: podiumCard.accentColor
                                 }
@@ -328,7 +509,11 @@ ColumnLayout {
                             }
 
                             MonoText {
-                                text: podiumCard.animatedAvg.toFixed(1)
+                                text: (root.mode === "streaks")
+                                    ? (Math.round(podiumCard.animatedVal) + I18n.t(" дн", " d"))
+                                    : (root.mode === "achievements"
+                                        ? (Math.round(podiumCard.animatedVal) + I18n.t(" очк", " pts"))
+                                        : podiumCard.animatedVal.toFixed(1))
                                 font.pixelSize: Typography.xxl
                                 font.weight: Typography.bold
                                 color: podiumCard.accentColor
@@ -336,9 +521,7 @@ ColumnLayout {
 
                             AppText {
                                 Layout.fillWidth: true
-                                text: I18n.t("%1 інтерв'ю · макс %2", "%1 runs · best %2")
-                                    .arg(podiumCard.modelData.completedInterviews || 0)
-                                    .arg(podiumCard.modelData.bestScore || 0)
+                                text: root.entrySubtitle(podiumCard.modelData)
                                 color: Theme.zinc400
                                 font.pixelSize: Typography.tiny
                                 elide: Text.ElideRight
@@ -376,9 +559,7 @@ ColumnLayout {
                 visible: !leaderboardVM.isLoading && leaderboardVM.items.length === 0 && leaderboardVM.errorMessage === ""
                 Layout.fillWidth: true
                 horizontalAlignment: Text.AlignHCenter
-                text: I18n.t("Поки що немає учасників за вибраними фільтрами (потрібно мінімум %1 завершена співбесіда та увімкнена участь у профілі).",
-                             "No participants match the current filters yet (requires at least %1 completed interview and opt-in enabled in Profile).")
-                    .arg(leaderboardVM.minCompletedInterviews)
+                text: root.emptyMessage()
                 color: Theme.zinc400
                 font.pixelSize: Typography.xs
                 wrapMode: Text.WordWrap
@@ -414,30 +595,35 @@ ColumnLayout {
                             font.weight: Typography.semibold
                         }
 
-                        AppText {
+                        ColumnLayout {
                             Layout.fillWidth: true
-                            text: (rowCard.modelData.nickname || "") + (rowCard.isMe ? I18n.t(" (ви)", " (you)") : "")
-                            font.weight: rowCard.isMe ? Typography.semibold : Typography.medium
-                            elide: Text.ElideRight
-                        }
-
-                        AppText {
-                            text: I18n.t("%1 інтерв'ю", "%1 runs").arg(rowCard.modelData.completedInterviews || 0)
-                            color: Theme.zinc400
-                            font.pixelSize: Typography.xs
+                            spacing: 2
+                            AppText {
+                                Layout.fillWidth: true
+                                text: (rowCard.modelData.nickname || "") + (rowCard.isMe ? I18n.t(" (ви)", " (you)") : "")
+                                font.weight: rowCard.isMe ? Typography.semibold : Typography.medium
+                                elide: Text.ElideRight
+                            }
+                            AppText {
+                                Layout.fillWidth: true
+                                text: root.entrySubtitle(rowCard.modelData)
+                                color: Theme.zinc400
+                                font.pixelSize: Typography.tiny
+                                elide: Text.ElideRight
+                            }
                         }
 
                         Badge {
                             tone: "neutral"
                             mono: true
-                            text: I18n.t("Макс %1", "Best %1").arg(rowCard.modelData.bestScore || 0)
+                            text: root.entryBadgeText(rowCard.modelData)
                             fontSize: Typography.tiny
                         }
 
                         MonoText {
-                            Layout.preferredWidth: 46
+                            Layout.preferredWidth: 68
                             horizontalAlignment: Text.AlignRight
-                            text: Number(rowCard.modelData.averageScore || 0).toFixed(1)
+                            text: root.formatPrimaryScore(rowCard.modelData) + root.primaryUnitSuffix()
                             font.weight: Typography.bold
                             color: Theme.zinc100
                         }
@@ -581,7 +767,6 @@ ColumnLayout {
                     }
                 }
 
-                // Question context
                 AppText {
                     Layout.fillWidth: true
                     text: leaderboardVM.currentBlitzQuestion.prompt || ""
@@ -590,7 +775,6 @@ ColumnLayout {
                     wrapMode: Text.WordWrap
                 }
 
-                // Reference answer with inline interactive slots
                 Rectangle {
                     Layout.fillWidth: true
                     implicitHeight: sentenceFlow.implicitHeight + 24
@@ -675,7 +859,6 @@ ColumnLayout {
                     }
                 }
 
-                // Wrong-answer hint showing the exact expected terms
                 AppText {
                     visible: leaderboardVM.puzzleFeedback === "wrong"
                     Layout.fillWidth: true
@@ -687,7 +870,6 @@ ColumnLayout {
                     wrapMode: Text.WordWrap
                 }
 
-                // Tag pills pool (4-6 short chips)
                 Flow {
                     Layout.fillWidth: true
                     spacing: 8

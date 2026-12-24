@@ -14,11 +14,11 @@ AbstractButton {
     property int badgeCount: 0
     property bool live: false
     property string shortcutHint
+    property real trailingReserve: 0
 
     implicitHeight: 44
     hoverEnabled: true
     focusPolicy: Qt.StrongFocus
-    clip: true
 
     HoverHandler { cursorShape: Qt.PointingHandCursor }
     Keys.onReturnPressed: clicked()
@@ -37,9 +37,9 @@ AbstractButton {
             visible: item.active
             color: Theme.blue500
             radius: pill.radius
-            blur: 18
+            blur: 12
             offsetY: 0
-            strength: 0.35
+            strength: 0.24
         }
 
         Rectangle {
@@ -89,7 +89,7 @@ AbstractButton {
 
         AppText {
             x: 46
-            width: Math.max(0, parent.width - 46 - (badge.visible && item.expanded ? badge.width + 18 : 12))
+            width: Math.max(0, parent.width - 46 - (badge.visible && item.expanded ? badge.width + 18 : (item.trailingReserve > 0 && item.expanded ? item.trailingReserve : 12)))
             anchors.verticalCenter: parent.verticalCenter
             text: item.text
             color: item.active ? Theme.textOnAccent : (item.hovered ? Theme.zinc100 : Theme.zinc300)

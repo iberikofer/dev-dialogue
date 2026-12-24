@@ -16,6 +16,8 @@ Rectangle {
     property bool compact: false
     // Glass blue style matching active SidebarItem pill (gradient + hairline border + subtle glow).
     property bool glassActive: false
+    // When true, hovering an inactive segment keeps it completely borderless & transparent (text highlight only).
+    property bool quietInactiveHover: false
     signal activated(string value)
 
     implicitWidth: row.implicitWidth + padding * 2
@@ -26,6 +28,21 @@ Rectangle {
     color: Theme.surfaceControl
     border.width: 1
     border.color: Theme.borderGlass
+
+    // Track hover anywhere on the tray (e.g. sidebar language slider) so the opposite
+    // inactive label smoothly brightens to crisp white as soon as you point at the slider.
+    HoverHandler {
+        id: trayHover
+        blocking: false
+        cursorShape: Qt.PointingHandCursor
+    }
+    MouseArea {
+        id: trayMouse
+        anchors.fill: parent
+        hoverEnabled: true
+        acceptedButtons: Qt.NoButton
+        cursorShape: Qt.PointingHandCursor
+    }
 
     RowLayout {
         id: row
@@ -49,9 +66,9 @@ Rectangle {
                 radius: control.glassActive ? height / 2 : (control.compact ? Theme.radiusXs : Theme.radiusSm)
                 color: (active && !control.glassActive)
                     ? Theme.primary
-                    : (!active && hover.hovered ? Qt.rgba(1, 1, 1, 0.07) : "transparent")
+                    : (!active && hover.hovered && !control.quietInactiveHover ? Qt.rgba(1, 1, 1, 0.09) : "transparent")
                 gradient: (active && control.glassActive) ? glassFill : null
-                border.width: (active && control.glassActive) ? 1 : (!active && hover.hovered && control.glassActive ? 1 : 0)
+                border.width: (active && control.glassActive) ? 1 : (!active && hover.hovered && control.glassActive && !control.quietInactiveHover ? 1 : 0)
                 border.color: active ? Theme.alpha(Theme.blue400, 0.45) : Theme.alpha(Theme.zinc400, 0.22)
                 scale: tap.pressed ? 0.97 : 1.0
                 activeFocusOnTab: true
@@ -69,9 +86,9 @@ Rectangle {
                     visible: segment.active && control.glassActive
                     color: Theme.blue500
                     radius: segment.radius
-                    blur: 14
+                    blur: 10
                     offsetY: 0
-                    strength: 0.30
+                    strength: 0.25
                 }
 
                 Behavior on color { ColorAnimation { duration: Theme.durationFast } }
@@ -98,7 +115,9 @@ Rectangle {
                         text: segment.modelData.label
                         font.pixelSize: Typography.xs
                         font.weight: control.compact ? Typography.medium : Typography.semibold
-                        color: segment.active ? Theme.textOnAccent : (hover.hovered ? Theme.zinc200 : Theme.zinc400)
+                        color: segment.active
+                            ? Theme.textOnAccent
+                            : ((hover.hovered || (control.glassActive && (trayHover.hovered || trayMouse.containsMouse))) ? Theme.textOnAccent : Theme.zinc400)
                         Behavior on color { ColorAnimation { duration: Theme.durationFast } }
                     }
                 }
@@ -113,13 +132,7 @@ Rectangle {
                     visible: segment.activeFocus
                 }
 
-                HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
-                MouseArea {
-                    anchors.fill: parent
-                    acceptedButtons: Qt.NoButton
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                }
+                HoverHandler { id: hover; blocking: false; cursorShape: Qt.PointingHandCursor }
                 TapHandler {
                     id: tap
                     onTapped: control.activated(segment.modelData.value)

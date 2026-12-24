@@ -4,6 +4,7 @@
 
 #include <QUrl>
 #include <QNetworkRequest>
+#include <QRegularExpression>
 #include <nlohmann/json.hpp>
 
 namespace devdialogue::services {
@@ -125,7 +126,7 @@ void AuthService::registerUser(
     QByteArray payload = QByteArray::fromStdString(body.dump());
 
     m_apiClient->executeRawRequest(req, "POST", payload, core::constants::StandardTimeoutMs,
-        [this, email, callback](int statusCode, const QByteArray& data, const QString& netErr) {
+        [this, email, fullName, callback](int statusCode, const QByteArray& data, const QString& netErr) {
             if (!netErr.isEmpty() && statusCode == 0) {
                 if (callback) callback(false, false, netErr);
                 emit authErrorOccurred(netErr);
@@ -141,7 +142,19 @@ void AuthService::registerUser(
                         std::string refresh = j.value("refresh_token", "");
                         m_apiClient->setTokens(access, refresh);
 
-                        fetchCurrentUserProfile([this, callback](bool ok) {
+                        fetchCurrentUserProfile([this, fullName, callback](bool ok) {
+                            // Ensure newly registered user's nickname is persisted and opted into
+                            // the leaderboard automatically even if the JWT lacks a top-level name claim.
+                            if (ok && m_currentUser.has_value()) {
+                                const QString existingNick = m_currentUser->nickname.has_value()
+                                    ? QString::fromStdString(*m_currentUser->nickname).trimmed()
+                                    : QString();
+                                const QString trimmedName = fullName.trimmed();
+                                static const QRegularExpression kNickRe(QStringLiteral("^[a-zA-Z0-9_-]{3,20}$"));
+                                if (existingNick.isEmpty() && kNickRe.match(trimmedName).hasMatch()) {
+                                    updateCloudProfile(trimmedName, true, nullptr);
+                                }
+                            }
                             const QString err = m_lastProfileError.isEmpty()
                                 ? QStringLiteral("Failed to load user profile")
                                 : QStringLiteral("Failed to load user profile: %1").arg(m_lastProfileError);
@@ -362,6 +375,9 @@ void AuthService::mockLogin(models::UserRole role) {
     mockUser.dailyInterviewsCount = 0;
     mockUser.createdAt = "2026-01-01T00:00:00Z";
 
+    if (m_apiClient) {
+        m_apiClient->clearTokens();
+    }
     m_currentUser = mockUser;
     emit userChanged();
 }
@@ -386,12 +402,10 @@ void AuthService::handleUnauthorizedDetected() {
             }
         });
     } else {
-        if (m_apiClient) {
-            models::ApiError err;
-            err.statusCode = 401;
-            err.message = "Session expired: no refresh token available.";
-            m_apiClient->onRefreshFailed(err);
-        }
+        models::ApiError err;
+        err.statusCode = 401;
+        err.message = "AUTH_REQUIRED";
+        m_apiClient->clearRefreshQueue(err);
         logout();
         emit sessionExpired();
     }
