@@ -30,7 +30,9 @@ public:
     void getInterviews(
         int page,
         int pageSize,
-        network::ApiCallback<models::PagedResult<models::InterviewSummary>> callback
+        network::ApiCallback<models::PagedResult<models::InterviewSummary>> callback,
+        bool includeArchived = false,
+        bool archivedOnly = false
     );
 
     void getInterview(
@@ -51,8 +53,24 @@ public:
         network::ApiCallback<models::CompleteInterviewResponse> callback
     );
 
+    void archiveInterview(
+        const QString& id,
+        network::ApiCallback<models::InterviewSummary> callback
+    );
+
+    void unarchiveInterview(
+        const QString& id,
+        network::ApiCallback<models::InterviewSummary> callback
+    );
+
+    void deleteInterview(
+        const QString& id,
+        std::function<void(bool success, const QString& error)> callback
+    );
+
     void getStats(
-        network::ApiCallback<models::UserDashboardStats> callback
+        network::ApiCallback<models::UserDashboardStats> callback,
+        bool includeArchived = true
     );
 
 private:

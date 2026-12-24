@@ -42,6 +42,8 @@ QVariant InterviewListModel::data(const QModelIndex& index, int role) const {
         return m_cloudSyncService
             ? m_cloudSyncService->errorForInterview(QString::fromStdString(item.id))
             : QString();
+    case IsArchivedRole:
+        return item.isArchived;
     default:
         return {};
     }
@@ -59,6 +61,7 @@ QHash<int, QByteArray> InterviewListModel::roleNames() const {
         {ScoreRole, "score"},
         {SyncStatusRole, "syncStatus"},
         {SyncErrorRole, "syncError"},
+        {IsArchivedRole, "isArchived"},
     };
 }
 

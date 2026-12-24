@@ -23,7 +23,7 @@ public class Interview
 
     [Required]
     [Column("level")]
-    public string Level { get; set; } = "junior"; // 'trainee', 'junior', 'middle'
+    public string Level { get; set; } = "junior"; // 'junior', 'middle', 'senior'
 
     [Required]
     [Column("language")]
@@ -54,6 +54,12 @@ public class Interview
     // and other writers may leave it empty, which means "off".
     [Column("adaptive_mode")]
     public bool? AdaptiveMode { get; set; } = false;
+
+    [Column("is_archived")]
+    public bool IsArchived { get; set; } = false;
+
+    [Column("archived_at")]
+    public DateTime? ArchivedAt { get; set; }
 
     [Column("created_at")]
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;

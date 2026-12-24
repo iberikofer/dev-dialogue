@@ -348,6 +348,10 @@ using (var scope = app.Services.CreateScope())
         {
             await db.Database.ExecuteSqlRawAsync(
                 "ALTER TABLE public.interviews ADD COLUMN IF NOT EXISTS adaptive_mode boolean NULL DEFAULT false;");
+            await db.Database.ExecuteSqlRawAsync(
+                "ALTER TABLE public.interviews ADD COLUMN IF NOT EXISTS is_archived boolean NOT NULL DEFAULT false;");
+            await db.Database.ExecuteSqlRawAsync(
+                "ALTER TABLE public.interviews ADD COLUMN IF NOT EXISTS archived_at timestamptz NULL;");
         }
         catch (Exception ex)
         {
