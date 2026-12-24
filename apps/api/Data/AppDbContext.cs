@@ -14,6 +14,7 @@ public class AppDbContext : DbContext
     public DbSet<User> Users => Set<User>();
     public DbSet<Interview> Interviews => Set<Interview>();
     public DbSet<QuestionBank> QuestionsBank => Set<QuestionBank>();
+    public DbSet<UserAchievement> UserAchievements => Set<UserAchievement>();
 
     // Legacy table for backwards compatibility
     public DbSet<Question> Questions => Set<Question>();
@@ -40,6 +41,23 @@ public class AppDbContext : DbContext
             entity.Property(u => u.Role).HasDefaultValue("user");
             entity.Property(u => u.LeaderboardOptIn).HasDefaultValue(false);
             entity.Property(u => u.DailyInterviewsCount).HasDefaultValue(0);
+            entity.Property(u => u.QuizCurrentStreak).HasDefaultValue(0);
+            entity.Property(u => u.QuizBestStreak).HasDefaultValue(0);
+            entity.Property(u => u.QuizTotalAnswers).HasDefaultValue(0);
+        });
+
+        // UserAchievements mapping
+        modelBuilder.Entity<UserAchievement>(entity =>
+        {
+            entity.ToTable("user_achievements", "public");
+            entity.HasKey(a => new { a.UserId, a.AchievementId });
+            entity.Property(a => a.AchievementId).HasMaxLength(64).IsRequired();
+            entity.HasIndex(a => a.AchievementId).HasDatabaseName("idx_user_achievements_id");
+
+            entity.HasOne(a => a.User)
+                  .WithMany(u => u.Achievements)
+                  .HasForeignKey(a => a.UserId)
+                  .OnDelete(DeleteBehavior.Cascade);
         });
 
         // Interviews mapping

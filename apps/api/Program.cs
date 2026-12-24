@@ -352,6 +352,23 @@ using (var scope = app.Services.CreateScope())
                 "ALTER TABLE public.interviews ADD COLUMN IF NOT EXISTS is_archived boolean NOT NULL DEFAULT false;");
             await db.Database.ExecuteSqlRawAsync(
                 "ALTER TABLE public.interviews ADD COLUMN IF NOT EXISTS archived_at timestamptz NULL;");
+            await db.Database.ExecuteSqlRawAsync(
+                "ALTER TABLE public.users ADD COLUMN IF NOT EXISTS quiz_current_streak integer NOT NULL DEFAULT 0;");
+            await db.Database.ExecuteSqlRawAsync(
+                "ALTER TABLE public.users ADD COLUMN IF NOT EXISTS quiz_best_streak integer NOT NULL DEFAULT 0;");
+            await db.Database.ExecuteSqlRawAsync(
+                "ALTER TABLE public.users ADD COLUMN IF NOT EXISTS quiz_total_answers integer NOT NULL DEFAULT 0;");
+            await db.Database.ExecuteSqlRawAsync(
+                "ALTER TABLE public.users ADD COLUMN IF NOT EXISTS quiz_last_answered_date varchar(16) NULL;");
+            await db.Database.ExecuteSqlRawAsync(@"
+                CREATE TABLE IF NOT EXISTS public.user_achievements (
+                    user_id uuid NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+                    achievement_id varchar(64) NOT NULL,
+                    unlocked_at timestamptz NOT NULL DEFAULT now(),
+                    PRIMARY KEY (user_id, achievement_id)
+                );
+                CREATE INDEX IF NOT EXISTS idx_user_achievements_id
+                    ON public.user_achievements (achievement_id);");
         }
         catch (Exception ex)
         {

@@ -37,6 +37,19 @@ public class User
     [Column("last_interview_date")]
     public DateOnly? LastInterviewDate { get; set; }
 
+    [Column("quiz_current_streak")]
+    public int QuizCurrentStreak { get; set; } = 0;
+
+    [Column("quiz_best_streak")]
+    public int QuizBestStreak { get; set; } = 0;
+
+    [Column("quiz_total_answers")]
+    public int QuizTotalAnswers { get; set; } = 0;
+
+    [MaxLength(16)]
+    [Column("quiz_last_answered_date")]
+    public string? QuizLastAnsweredDate { get; set; }
+
     [Column("created_at")]
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
@@ -45,4 +58,5 @@ public class User
 
     // Navigation
     public ICollection<Interview> Interviews { get; set; } = new List<Interview>();
+    public ICollection<UserAchievement> Achievements { get; set; } = new List<UserAchievement>();
 }
