@@ -303,6 +303,7 @@ struct ApiError {
     std::string rawPayload;
     bool isNetworkDown{false};
     std::unordered_map<std::string, std::vector<std::string>> validationErrors;
+    std::vector<std::pair<std::string, std::string>> validationDetails;
 
     ApiError() = default;
     ApiError(int status, std::string msg, std::string payload = "", bool isDown = false, std::string c = "")
@@ -352,6 +353,17 @@ struct ApiError {
                             if (m.is_string()) list.push_back(m.get<std::string>());
                         }
                         err.validationErrors[field] = list;
+                    }
+                }
+            }
+
+            if (j.contains("details") && j["details"].is_array()) {
+                for (const auto& d : j["details"]) {
+                    if (d.is_object() && d.contains("field") && d["field"].is_string()
+                        && d.contains("rule") && d["rule"].is_string()) {
+                        err.validationDetails.emplace_back(
+                            d["field"].get<std::string>(),
+                            d["rule"].get<std::string>());
                     }
                 }
             }

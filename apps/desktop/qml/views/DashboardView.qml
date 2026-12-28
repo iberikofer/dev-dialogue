@@ -518,10 +518,20 @@ AppPage {
                                 }
                                 Badge {
                                     visible: row.syncStatus !== ""
-                                    tone: row.syncStatus === "synced" ? "emerald" : (row.syncStatus === "failed" ? "red" : "amber")
+                                    tone: row.syncStatus === "synced" ? "emerald"
+                                        : (row.syncStatus === "failed" ? "red"
+                                            : (row.syncStatus === "not_eligible" ? "neutral" : "amber"))
                                     text: row.syncStatus === "synced"
                                         ? I18n.t("Хмара", "Synced")
-                                        : (row.syncStatus === "failed" ? I18n.t("Помилка", "Failed") : I18n.t("Очікує", "Pending"))
+                                        : (row.syncStatus === "failed"
+                                            ? I18n.t("Помилка", "Failed")
+                                            : (row.syncStatus === "not_eligible"
+                                                ? I18n.t("Без синхр.", "Not eligible")
+                                                : I18n.t("Очікує", "Pending")))
+                                    AppToolTip {
+                                        visible: parent.hovered && row.syncError !== ""
+                                        text: row.syncError
+                                    }
                                 }
                             }
                         }

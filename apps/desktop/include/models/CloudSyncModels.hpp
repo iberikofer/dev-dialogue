@@ -12,7 +12,8 @@ namespace devdialogue::models {
 enum class CloudSyncStatus {
     Pending = 0,
     Synced,
-    Failed
+    Failed,
+    NotEligible
 };
 
 inline QString cloudSyncStatusToString(CloudSyncStatus status) {
@@ -21,6 +22,8 @@ inline QString cloudSyncStatusToString(CloudSyncStatus status) {
         return QStringLiteral("synced");
     case CloudSyncStatus::Failed:
         return QStringLiteral("failed");
+    case CloudSyncStatus::NotEligible:
+        return QStringLiteral("not_eligible");
     case CloudSyncStatus::Pending:
     default:
         return QStringLiteral("pending");
@@ -33,6 +36,9 @@ inline CloudSyncStatus cloudSyncStatusFromString(const QString& raw) {
     }
     if (raw == QLatin1String("failed")) {
         return CloudSyncStatus::Failed;
+    }
+    if (raw == QLatin1String("not_eligible")) {
+        return CloudSyncStatus::NotEligible;
     }
     return CloudSyncStatus::Pending;
 }
@@ -68,19 +74,84 @@ struct CloudSyncQueueItem {
     SyncInterviewRequest payload;
 };
 
+inline std::string syncDirectionToString(InterviewDirection d) {
+    switch (d) {
+    case InterviewDirection::Backend: return "backend";
+    case InterviewDirection::DevOps: return "devops";
+    case InterviewDirection::Pm: return "pm";
+    case InterviewDirection::Qa: return "qa";
+    case InterviewDirection::Frontend:
+    default:
+        return "frontend";
+    }
+}
+
+inline std::string syncLevelToString(InterviewLevel l) {
+    switch (l) {
+    case InterviewLevel::Middle: return "middle";
+    case InterviewLevel::Senior: return "senior";
+    case InterviewLevel::Trainee:
+    case InterviewLevel::Junior:
+    default:
+        // Server SupportedOptions allows junior/middle/senior; map trainee -> junior for cloud sync only.
+        return "junior";
+    }
+}
+
+inline std::string syncLanguageToString(InterviewLanguage l) {
+    return l == InterviewLanguage::En ? "en" : "uk";
+}
+
+inline std::string syncStageToString(InterviewStage s) {
+    switch (s) {
+    case InterviewStage::SoftSkills: return "soft_skills";
+    case InterviewStage::English: return "english";
+    case InterviewStage::HardSkills:
+    default:
+        return "hard_skills";
+    }
+}
+
+inline nlohmann::json syncFeedbackToJson(const InterviewFeedbackReport& r, int clampedScore) {
+    nlohmann::json questionScoresArr = nlohmann::json::array();
+    for (const auto& q : r.questionScores) {
+        questionScoresArr.push_back({
+            {"question", q.question},
+            {"score", std::clamp(q.score, 0, 100)},
+            {"comment", q.comment},
+            {"response_seconds", std::max(0, q.responseSeconds)},
+            {"user_answer", q.userAnswer},
+            {"criteria", q.criteria}
+        });
+    }
+    return nlohmann::json{
+        {"summary", r.summary},
+        {"score", clampedScore},
+        {"strengths", r.strengths},
+        {"weaknesses", r.weaknesses},
+        {"recommendations", r.recommendations},
+        {"question_scores", std::move(questionScoresArr)},
+        {"average_response_seconds", std::max(0, r.averageResponseSeconds)},
+        {"total_duration_seconds", std::max(0, r.totalDurationSeconds)},
+        {"timing_analysis", r.timingAnalysis}
+    };
+}
+
 inline void to_json(nlohmann::json& j, const SyncInterviewRequest& r) {
+    const int clampedScore = std::clamp(r.score, 0, 100);
+    const int clampedQuestions = std::clamp(r.questionCount, 1, 50);
     j = nlohmann::json{
         {"clientInterviewId", r.clientInterviewId},
-        {"direction", r.direction},
-        {"level", r.level},
-        {"language", r.language},
-        {"stage", r.stage},
-        {"score", r.score},
-        {"questionCount", r.questionCount},
+        {"direction", syncDirectionToString(r.direction)},
+        {"level", syncLevelToString(r.level)},
+        {"language", syncLanguageToString(r.language)},
+        {"stage", syncStageToString(r.stage)},
+        {"score", clampedScore},
+        {"questionCount", clampedQuestions},
         {"startedAt", r.startedAt},
         {"completedAt", r.completedAt},
         {"transcript", r.transcript},
-        {"feedback", r.feedback}
+        {"feedback", syncFeedbackToJson(r.feedback, clampedScore)}
     };
 }
 

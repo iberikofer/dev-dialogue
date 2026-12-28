@@ -63,12 +63,15 @@ AppPage {
             visible: page.ready && reportVM.syncStatus !== ""
             Layout.alignment: Qt.AlignVCenter
             tone: reportVM.syncStatus === "synced" ? "emerald"
-                : (reportVM.syncStatus === "failed" ? "red" : "amber")
+                : (reportVM.syncStatus === "failed" ? "red"
+                    : (reportVM.syncStatus === "not_eligible" ? "neutral" : "amber"))
             text: reportVM.syncStatus === "synced"
                 ? I18n.t("Синхронізовано з хмарою", "Synced to cloud")
                 : (reportVM.syncStatus === "failed"
                     ? I18n.t("Помилка синхронізації", "Sync failed")
-                    : I18n.t("Очікує синхронізації", "Pending sync"))
+                    : (reportVM.syncStatus === "not_eligible"
+                        ? I18n.t("Не синхронізується", "Not eligible")
+                        : I18n.t("Очікує синхронізації", "Pending sync")))
         },
         TactileButton {
             visible: page.ready && (reportVM.syncStatus === "pending" || reportVM.syncStatus === "failed")
@@ -169,10 +172,14 @@ AppPage {
         }
 
         AlertBox {
-            visible: !reportVM.isUnsyncedDraft && reportVM.syncStatus === "failed" && reportVM.syncError !== ""
+            visible: !reportVM.isUnsyncedDraft
+                     && (reportVM.syncStatus === "failed" || reportVM.syncStatus === "pending" || reportVM.syncStatus === "not_eligible")
+                     && reportVM.syncError !== ""
             Layout.fillWidth: true
-            tone: "error"
-            text: I18n.t("Помилка синхронізації з хмарою: %1", "Cloud sync error: %1").arg(reportVM.syncError)
+            tone: reportVM.syncStatus === "failed" ? "error" : "warning"
+            text: reportVM.syncStatus === "not_eligible"
+                ? reportVM.syncError
+                : I18n.t("Помилка синхронізації з хмарою: %1", "Cloud sync error: %1").arg(reportVM.syncError)
         }
 
         // 1. Minimalistic Hero Overview Card

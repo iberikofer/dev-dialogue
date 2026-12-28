@@ -45,6 +45,7 @@ private:
     QString cloudSyncEndpointUrl() const;
     std::optional<models::CloudSyncQueueItem> nextEligibleItem(const QString& userId, bool includeFailed) const;
     void processNext(const QString& userId, bool includeFailed);
+    void sendSyncPayload(models::CloudSyncQueueItem item, const QString& userId, bool includeFailed);
     void finishSyncRun();
     void scheduleNextRetryTimer(const QString& userId);
     static qint64 backoffSecondsForAttempt(int priorRetries);
