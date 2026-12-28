@@ -10,6 +10,9 @@
 #include <functional>
 #include <memory>
 #include <ostream>
+#include <set>
+#include <string>
+#include <vector>
 
 #include "models/PreparationModels.hpp"
 #include "services/DemoPreparationService.hpp"
@@ -143,6 +146,34 @@ TEST(TestPreparationService, NegationPreventsKnownStatus) {
                     << "Topic " << topic.id.toStdString() << " should NOT be marked Known due to English negation";
             }
         }
+    }
+}
+
+// The analysis judges skills by TopicDefinition::keywords alone. The words and
+// topics that only help the report and the Library must not change its result.
+TEST(TestPreparationService, QuestionTopicsStayOutOfTheAnalysis) {
+    struct Case { const char* direction; const char* text; std::set<std::string> known; };
+    const std::vector<Case> cases = {
+        {"frontend", "I need help with authentication", {}},
+        {"frontend", "I set up CORS, WebSocket, localStorage, a monorepo, debounce and event loop", {}},
+        {"frontend", "TailwindCSS and Redux Toolkit", {"fe-html-css", "fe-state-mgmt"}},
+        {"backend", "I need help with authentication", {"be-security"}},
+        {"backend", "C# services with SQLite and Docker", {"be-csharp", "be-sql-db", "be-docker"}},
+        {"devops", "Linux over OpenSSH, Terraform, Grafana", {"do-linux", "do-iac", "do-monitoring"}},
+        {"qa", "Postman, Playwright and SQLite", {"qa-api", "qa-automation", "qa-sql"}},
+        {"pm", "Scrum, backlog and stakeholders", {"pm-scrum", "pm-planning", "pm-stakeholders"}},
+    };
+    DemoPreparationService service;
+    for (const Case& item : cases) {
+        const auto result = service.evaluateSynchronously(QString::fromUtf8(item.direction), QStringLiteral("junior"),
+                                                          QString::fromUtf8(item.text), QStringLiteral("en"));
+        EXPECT_EQ(result.totalTopics, 8) << item.direction;
+        EXPECT_EQ(result.topics.size(), 8) << item.direction;
+        std::set<std::string> known;
+        for (const auto& topic : result.topics) {
+            if (topic.status == PreparationTopicStatus::Known) known.insert(topic.id.toStdString());
+        }
+        EXPECT_EQ(known, item.known) << item.direction << ": " << item.text;
     }
 }
 

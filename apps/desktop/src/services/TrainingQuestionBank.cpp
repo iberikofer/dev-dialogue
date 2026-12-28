@@ -117,7 +117,7 @@ constexpr RawCard kRawCards[] = {
         "Чому тип unknown безпечніший за any у TypeScript?",
         "any disables type checking for operations on the value, whereas unknown requires narrowing or a type guard before accessing properties or calling methods.",
         "any повністю вимикає перевірку типів, а unknown змушує звузити тип або виконати перевірку (type guard) перед доступом до властивостей чи методів.",
-        "TypeScript Handbook", "Документація TypeScript",
+        "TypeScript Handbook: unknown", "Документація TypeScript: тип unknown",
         "https://www.typescriptlang.org/docs/handbook/2/functions.html#unknown"
     },
     {
@@ -757,7 +757,7 @@ constexpr RawCard kRawCards[] = {
         "Summary, environment/build version, clear steps to reproduce, actual result vs expected result, severity/priority, and supporting evidence (screenshot/logs).",
         "Заголовок, оточення/версія, чіткі кроки відтворення, фактичний та очікуваний результати, критичність/пріоритет і докази (скріншоти або логи).",
         "Bug Reporting Guide", "Посібник із баг-репортів",
-        "https://www.atlassian.com/agile/software-development/bug-tracking"
+        "https://www.softwaretestinghelp.com/how-to-write-good-bug-report/"
     },
     {
         "qa-06", InterviewDirection::Qa, "qa-artifacts",
@@ -768,7 +768,7 @@ constexpr RawCard kRawCards[] = {
         "Severity measures the technical impact of the defect on the system, while Priority defines how urgently the business wants it fixed.",
         "Severity визначає технічний вплив помилки на систему, а Priority — терміновість її виправлення з точки зору бізнесу.",
         "Atlassian Bug Triage", "Пріоритизація дефектів",
-        "https://www.atlassian.com/agile/software-development/bug-tracking"
+        "https://www.atlassian.com/agile/software-development/bug-triage"
     },
     {
         "qa-07", InterviewDirection::Qa, "qa-artifacts",
@@ -1146,7 +1146,7 @@ constexpr RawCard kRawCards[] = {
         "A widening status band indicates work piling up in that stage (for example QA or Code Review), revealing an active workflow bottleneck.",
         "Розширення смуги означає накопичення задач у відповідному статусі (наприклад, Code Review або QA), що вказує на активне вузьке місце у процесі.",
         "Atlassian: Cumulative Flow", "Atlassian: Аналіз потоку CFD",
-        "https://www.atlassian.com/agile/kanban/cumulative-flow"
+        "https://www.atlassian.com/agile/project-management/kanban-metrics"
     },
 };
 

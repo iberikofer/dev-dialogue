@@ -465,6 +465,7 @@ if(GTest_FOUND)
         DEVDIALOGUE_APP_VERSION="${DEVDIALOGUE_APP_VERSION}"
         DEVDIALOGUE_ONLINE_MODE=0
         DEV_DIALOGUE_ONLINE_MODE=0
+        FRONTEND_QUESTION_BANK="${CMAKE_CURRENT_SOURCE_DIR}/../api/Data/QuestionBank/frontend.json"
     )
 
     if(TARGET qt6keychain)

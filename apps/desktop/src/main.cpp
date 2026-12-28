@@ -275,7 +275,7 @@ int main(int argc, char *argv[]) {
   auto analyticsVM = std::make_unique<viewmodels::AnalyticsViewModel>(
       interviewService, preparationService);
   auto libraryVM = std::make_unique<viewmodels::LibraryViewModel>(
-      preparationService, localStore);
+      preparationService, localStore, trainingService);
   auto notesVM = std::make_unique<viewmodels::NotesViewModel>(localStore);
   auto leaderboardService =
       std::make_shared<services::LeaderboardService>(apiClient);

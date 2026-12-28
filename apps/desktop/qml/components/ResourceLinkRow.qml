@@ -27,6 +27,8 @@ Rectangle {
         implicitWidth: buttonRow.implicitWidth + 16
         implicitHeight: 28
         hoverEnabled: true
+        Keys.onReturnPressed: clicked()
+        Keys.onEnterPressed: clicked()
         HoverHandler { cursorShape: Qt.PointingHandCursor }
 
         background: Rectangle {
@@ -34,9 +36,10 @@ Rectangle {
             color: linkButton.done
                 ? Theme.alpha(Theme.emerald500, 0.16)
                 : (linkButton.hovered ? Theme.zinc800 : Theme.alpha(Theme.zinc900, 0.85))
-            border.width: 1
-            border.color: linkButton.done
-                ? Theme.alpha(Theme.emerald500, 0.45)
+            border.width: linkButton.visualFocus ? 2 : 1
+            border.color: linkButton.visualFocus
+                ? Theme.focusRing
+                : linkButton.done ? Theme.alpha(Theme.emerald500, 0.45)
                 : (linkButton.hovered ? Theme.borderHover : Theme.borderFaint)
         }
         contentItem: Item {
@@ -67,10 +70,14 @@ Rectangle {
     implicitHeight: Math.max(44, linkCol.implicitHeight + 14)
     radius: cardRadius
     color: openBtn.hovered ? Theme.zinc900 : Theme.alpha(Theme.zinc950, 0.55)
-    border.width: 1
-    border.color: openBtn.hovered || openLinkBtn.hovered || copyBtn.hovered || bookmarkBtn.hovered
+    border.width: openBtn.visualFocus ? 2 : 1
+    // The focus ring appears at once, only the hover fades.
+    border.color: openBtn.visualFocus ? Theme.focusRing : hoverStroke
+    property color hoverStroke: openBtn.hovered || openLinkBtn.hovered || copyBtn.hovered || bookmarkBtn.hovered
         ? Theme.alpha(Theme.blue500, 0.45)
         : Theme.borderFaint
+    Behavior on color { ColorAnimation { duration: Theme.durationCard } }
+    Behavior on hoverStroke { ColorAnimation { duration: Theme.durationCard } }
 
     Timer {
         id: copiedResetTimer
@@ -90,11 +97,20 @@ Rectangle {
             Layout.fillHeight: true
             hoverEnabled: true
             onClicked: Qt.openUrlExternally(root.url)
+            Keys.onReturnPressed: clicked()
+            Keys.onEnterPressed: clicked()
             HoverHandler { cursorShape: Qt.PointingHandCursor }
             Accessible.name: root.title !== "" ? root.title : root.url
-            AppToolTip {
-                visible: openBtn.hovered
-                text: I18n.t("Відкрити в браузері", "Open in browser")
+            // Created on hover: the Library shows many rows at once.
+            Loader {
+                anchors.fill: parent
+                active: openBtn.hovered
+                sourceComponent: Item {
+                    AppToolTip {
+                        visible: true
+                        text: I18n.t("Відкрити в браузері", "Open in browser")
+                    }
+                }
             }
 
             contentItem: RowLayout {
@@ -138,11 +154,19 @@ Rectangle {
             implicitHeight: 28
             hoverEnabled: true
             onClicked: root.bookmarkToggled()
+            Keys.onReturnPressed: clicked()
+            Keys.onEnterPressed: clicked()
             HoverHandler { cursorShape: Qt.PointingHandCursor }
             Accessible.name: root.bookmarked ? I18n.t("Прибрати зі збережених", "Remove from saved") : I18n.t("Зберегти посилання", "Save link")
-            AppToolTip {
-                visible: bookmarkBtn.hovered
-                text: root.bookmarked ? I18n.t("Прибрати зі збережених", "Remove from saved") : I18n.t("Зберегти посилання", "Save link")
+            Loader {
+                anchors.fill: parent
+                active: bookmarkBtn.hovered
+                sourceComponent: Item {
+                    AppToolTip {
+                        visible: true
+                        text: root.bookmarked ? I18n.t("Прибрати зі збережених", "Remove from saved") : I18n.t("Зберегти посилання", "Save link")
+                    }
+                }
             }
 
             background: Rectangle {
@@ -150,9 +174,10 @@ Rectangle {
                 color: root.bookmarked
                     ? Theme.alpha(Theme.amber500, 0.14)
                     : (bookmarkBtn.hovered ? Theme.zinc800 : Theme.alpha(Theme.zinc900, 0.85))
-                border.width: 1
-                border.color: root.bookmarked
-                    ? Theme.alpha(Theme.amber400, 0.45)
+                border.width: bookmarkBtn.visualFocus ? 2 : 1
+                border.color: bookmarkBtn.visualFocus
+                    ? Theme.focusRing
+                    : root.bookmarked ? Theme.alpha(Theme.amber400, 0.45)
                     : (bookmarkBtn.hovered ? Theme.borderHover : Theme.borderFaint)
             }
             contentItem: Item {
@@ -161,6 +186,7 @@ Rectangle {
                     name: "bookmark"
                     size: 13
                     color: root.bookmarked ? Theme.amber400 : (bookmarkBtn.hovered ? Theme.textPrimary : Theme.zinc400)
+                    Behavior on color { ColorAnimation { duration: Theme.durationFast } }
                 }
             }
         }
