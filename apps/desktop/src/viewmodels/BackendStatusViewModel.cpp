@@ -157,15 +157,16 @@ BackendStatusViewModel::~BackendStatusViewModel() {
     // Unload active Ollama models and shut down Ollama processes cleanly on exit.
     unloadLocalModelSync();
 
-    if (m_localBackendProcess) {
-        if (m_localBackendProcess->state() != QProcess::NotRunning) {
-            m_localBackendProcess->terminate();
-            if (!m_localBackendProcess->waitForFinished(1200)) {
-                m_localBackendProcess->kill();
-                m_localBackendProcess->waitForFinished(500);
+    // waitForFinished() runs the finished handler, which clears m_localBackendProcess.
+    if (QProcess* proc = m_localBackendProcess) {
+        if (proc->state() != QProcess::NotRunning) {
+            proc->terminate();
+            if (!proc->waitForFinished(1200)) {
+                proc->kill();
+                proc->waitForFinished(500);
             }
         }
-        m_localBackendProcess->deleteLater();
+        proc->deleteLater();
         m_localBackendProcess = nullptr;
     }
 
@@ -845,12 +846,14 @@ void BackendStatusViewModel::checkAllServices() {
 void BackendStatusViewModel::restartApiBackend() {
     setManagingServices(true, tr("Перезапуск основного API Backend (:5238)..."));
     if (m_localBackendProcess && m_localBackendProcess->state() != QProcess::NotRunning) {
-        m_localBackendProcess->terminate();
-        if (!m_localBackendProcess->waitForFinished(800)) {
-            m_localBackendProcess->kill();
-            m_localBackendProcess->waitForFinished(400);
+        // waitForFinished() runs the finished handler, which clears m_localBackendProcess.
+        QProcess* proc = m_localBackendProcess;
+        proc->terminate();
+        if (!proc->waitForFinished(800)) {
+            proc->kill();
+            proc->waitForFinished(400);
         }
-        m_localBackendProcess->deleteLater();
+        proc->deleteLater();
         m_localBackendProcess = nullptr;
     }
 #ifdef Q_OS_WIN
