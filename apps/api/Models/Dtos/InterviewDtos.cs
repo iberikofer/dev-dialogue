@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.ComponentModel.DataAnnotations;
 namespace DevDialogue.Api.Models.Dtos;
@@ -152,6 +153,100 @@ public record DashboardStatsDto(
     int ArchivedCount = 0
 );
 
+public class SyncQuestionScoreDto
+{
+    [JsonPropertyName("question")]
+    public string Question { get; set; } = string.Empty;
+
+    [JsonPropertyName("score")]
+    public int Score { get; set; }
+
+    [JsonPropertyName("comment")]
+    public string Comment { get; set; } = string.Empty;
+
+    [JsonPropertyName("response_seconds")]
+    public int? ResponseSecondsSnake { get; set; }
+
+    [JsonPropertyName("responseSeconds")]
+    public int? ResponseSecondsCamel { get; set; }
+
+    [JsonPropertyName("user_answer")]
+    public string? UserAnswerSnake { get; set; }
+
+    [JsonPropertyName("userAnswer")]
+    public string? UserAnswerCamel { get; set; }
+
+    [JsonPropertyName("criteria")]
+    public Dictionary<string, int>? Criteria { get; set; }
+
+    public QuestionScoreDto ToQuestionScoreDto() => new(
+        Question: Question ?? string.Empty,
+        Score: Score,
+        Comment: Comment ?? string.Empty,
+        ResponseSeconds: ResponseSecondsSnake ?? ResponseSecondsCamel ?? 0,
+        UserAnswer: UserAnswerSnake ?? UserAnswerCamel ?? string.Empty,
+        Criteria: Criteria
+    );
+}
+
+public class SyncFeedbackDto
+{
+    [JsonPropertyName("summary")]
+    public string Summary { get; set; } = string.Empty;
+
+    [JsonPropertyName("score")]
+    public int Score { get; set; }
+
+    [JsonPropertyName("strengths")]
+    public List<string>? Strengths { get; set; }
+
+    [JsonPropertyName("weaknesses")]
+    public List<string>? Weaknesses { get; set; }
+
+    [JsonPropertyName("recommendations")]
+    public List<RecommendationDto>? Recommendations { get; set; }
+
+    [JsonPropertyName("question_scores")]
+    public List<SyncQuestionScoreDto>? QuestionScoresSnake { get; set; }
+
+    [JsonPropertyName("questionScores")]
+    public List<SyncQuestionScoreDto>? QuestionScoresCamel { get; set; }
+
+    [JsonPropertyName("average_response_seconds")]
+    public int? AverageResponseSecondsSnake { get; set; }
+
+    [JsonPropertyName("averageResponseSeconds")]
+    public int? AverageResponseSecondsCamel { get; set; }
+
+    [JsonPropertyName("total_duration_seconds")]
+    public int? TotalDurationSecondsSnake { get; set; }
+
+    [JsonPropertyName("totalDurationSeconds")]
+    public int? TotalDurationSecondsCamel { get; set; }
+
+    [JsonPropertyName("timing_analysis")]
+    public string? TimingAnalysisSnake { get; set; }
+
+    [JsonPropertyName("timingAnalysis")]
+    public string? TimingAnalysisCamel { get; set; }
+
+    public InterviewFeedbackDto ToInterviewFeedbackDto()
+    {
+        var rawScores = QuestionScoresSnake ?? QuestionScoresCamel ?? new List<SyncQuestionScoreDto>();
+        return new InterviewFeedbackDto(
+            Summary: Summary ?? string.Empty,
+            Score: Score,
+            Strengths: Strengths ?? new List<string>(),
+            Weaknesses: Weaknesses ?? new List<string>(),
+            Recommendations: Recommendations ?? new List<RecommendationDto>(),
+            QuestionScores: rawScores.Select(q => q.ToQuestionScoreDto()).ToList(),
+            AverageResponseSeconds: AverageResponseSecondsSnake ?? AverageResponseSecondsCamel ?? 0,
+            TotalDurationSeconds: TotalDurationSecondsSnake ?? TotalDurationSecondsCamel ?? 0,
+            TimingAnalysis: TimingAnalysisSnake ?? TimingAnalysisCamel ?? string.Empty
+        );
+    }
+}
+
 public record SyncInterviewDto(
     string ClientInterviewId,
     string Direction,
@@ -163,7 +258,7 @@ public record SyncInterviewDto(
     DateTimeOffset StartedAt,
     DateTimeOffset CompletedAt,
     List<InterviewMessageDto> Transcript,
-    InterviewFeedbackDto Feedback
+    SyncFeedbackDto? Feedback
 );
 
 public record SyncInterviewResponseDto(

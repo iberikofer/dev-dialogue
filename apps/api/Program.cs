@@ -230,11 +230,21 @@ builder.Services.Configure<ApiBehaviorOptions>(options =>
                 kvp => kvp.Value!.Errors.Select(er => er.ErrorMessage).ToArray()
             );
 
+        var details = context.ModelState
+            .Where(e => e.Value?.Errors.Count > 0)
+            .SelectMany(kvp => kvp.Value!.Errors.Select(er => new
+            {
+                field = kvp.Key,
+                rule = string.IsNullOrWhiteSpace(er.ErrorMessage) ? "invalid_value" : er.ErrorMessage
+            }))
+            .ToArray();
+
         return new BadRequestObjectResult(new
         {
             error = "Validation failed",
             code = "VALIDATION_ERROR",
-            errors
+            errors,
+            details
         });
     };
 });
