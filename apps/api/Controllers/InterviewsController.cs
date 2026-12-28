@@ -453,7 +453,7 @@ public class InterviewsController : ControllerBase
         if (interview == null) return NotFound();
 
         if (string.Equals(interview.Status, "active", StringComparison.OrdinalIgnoreCase)
-            && _localModelManager.IsLocalModelRequired
+            && _localModelManager?.IsLocalModelRequired == true
             && !OperatingSystem.IsLinux())
         {
             _ = _localModelManager?.EnsureReadyForInterviewAsync();
@@ -530,7 +530,12 @@ public class InterviewsController : ControllerBase
 
         if (dto is null)
         {
-            return BadRequest(new { error = "Request body is required.", code = "VALIDATION_ERROR" });
+            return BadRequest(new
+            {
+                error = "Request body is required.",
+                code = "VALIDATION_ERROR",
+                details = new[] { new { field = "body", rule = "required" } }
+            });
         }
 
         var userId = User.GetUserId();
@@ -543,10 +548,16 @@ public class InterviewsController : ControllerBase
             });
         }
 
-        var validationError = ValidateSyncRequest(dto);
-        if (validationError is not null)
+        var normalizedInputFeedback = dto.Feedback?.ToInterviewFeedbackDto();
+        var validationDetails = ValidateSyncRequest(dto, normalizedInputFeedback, _logger);
+        if (validationDetails.Count > 0)
         {
-            return BadRequest(new { error = validationError, code = "VALIDATION_ERROR" });
+            return BadRequest(new
+            {
+                error = "Validation failed",
+                code = "VALIDATION_ERROR",
+                details = validationDetails.Select(d => new { field = d.Field, rule = d.Rule }).ToArray()
+            });
         }
 
         var clientId = dto.ClientInterviewId.Trim();
@@ -582,7 +593,7 @@ public class InterviewsController : ControllerBase
 
         var startedUtc = dto.StartedAt.UtcDateTime;
         var completedUtc = dto.CompletedAt.UtcDateTime;
-        var normalizedFeedback = dto.Feedback with { Score = dto.Score };
+        var normalizedFeedback = normalizedInputFeedback! with { Score = dto.Score };
 
         var interview = new Interview
         {
@@ -632,112 +643,124 @@ public class InterviewsController : ControllerBase
         return new Guid(hash.AsSpan(0, 16));
     }
 
-    private static string? ValidateSyncRequest(SyncInterviewDto dto)
+    private sealed record SyncValidationDetail(string Field, string Rule);
+
+    private static List<SyncValidationDetail> ValidateSyncRequest(
+        SyncInterviewDto dto,
+        InterviewFeedbackDto? feedback,
+        ILogger logger)
     {
+        var details = new List<SyncValidationDetail>();
+
         var clientId = dto.ClientInterviewId?.Trim() ?? string.Empty;
         if (clientId.Length is < 1 or > 64)
         {
-            return "clientInterviewId must be between 1 and 64 characters.";
+            details.Add(new SyncValidationDetail("clientInterviewId", "length_1_to_64"));
         }
 
         var direction = dto.Direction?.Trim() ?? string.Empty;
         if (!SupportedOptions.Directions.Contains(direction, StringComparer.OrdinalIgnoreCase))
         {
-            return $"Invalid direction '{dto.Direction}'.";
+            details.Add(new SyncValidationDetail("direction", "unsupported_value"));
         }
 
         var level = dto.Level?.Trim() ?? string.Empty;
         if (!SupportedOptions.Levels.Contains(level, StringComparer.OrdinalIgnoreCase))
         {
-            return $"Invalid level '{dto.Level}'.";
+            details.Add(new SyncValidationDetail("level", "unsupported_value"));
         }
 
         var language = dto.Language?.Trim() ?? string.Empty;
         if (!SupportedOptions.Languages.Contains(language, StringComparer.OrdinalIgnoreCase))
         {
-            return $"Invalid language '{dto.Language}'.";
+            details.Add(new SyncValidationDetail("language", "unsupported_value"));
         }
 
         var stage = dto.Stage?.Trim() ?? string.Empty;
         if (!SupportedOptions.Stages.Contains(stage, StringComparer.OrdinalIgnoreCase))
         {
-            return $"Invalid stage '{dto.Stage}'.";
+            details.Add(new SyncValidationDetail("stage", "unsupported_value"));
         }
 
         if (dto.Score is < 0 or > 100)
         {
-            return "score must be between 0 and 100.";
+            details.Add(new SyncValidationDetail("score", "range_0_to_100"));
         }
 
         if (dto.QuestionCount is < 1 or > 50)
         {
-            return "questionCount must be between 1 and 50.";
+            details.Add(new SyncValidationDetail("questionCount", "range_1_to_50"));
         }
 
         var nowUtc = DateTimeOffset.UtcNow;
         if (dto.StartedAt > dto.CompletedAt)
         {
-            return "startedAt must be less than or equal to completedAt.";
+            details.Add(new SyncValidationDetail("startedAt", "must_not_exceed_completedAt"));
         }
         if (dto.CompletedAt > nowUtc.AddMinutes(5) || dto.CompletedAt < nowUtc.AddDays(-90))
         {
-            return "completedAt must be within the last 90 days and not more than 5 minutes in the future.";
+            details.Add(new SyncValidationDetail("completedAt", "within_last_90_days_and_not_future"));
         }
 
         if (dto.Transcript is null || dto.Transcript.Count > 100)
         {
-            return "transcript is required and must contain at most 100 messages.";
+            details.Add(new SyncValidationDetail("transcript", "required_max_100_items"));
         }
-
-        foreach (var msg in dto.Transcript)
+        else
         {
-            if (msg is null || string.IsNullOrWhiteSpace(msg.Role) || msg.Role.Length > 32)
+            for (var i = 0; i < dto.Transcript.Count; i++)
             {
-                return "Each transcript message must have a valid role (1..32 chars).";
+                var msg = dto.Transcript[i];
+                if (msg is null || string.IsNullOrWhiteSpace(msg.Role) || msg.Role.Length > 32)
+                {
+                    details.Add(new SyncValidationDetail("transcript.role", "length_1_to_32"));
+                    break;
+                }
+                if (msg.Content is null || msg.Content.Length > 8000)
+                {
+                    details.Add(new SyncValidationDetail("transcript.content", "max_length_8000"));
+                    break;
+                }
             }
-            if (msg.Content is null || msg.Content.Length > 8000)
-            {
-                return "Each transcript message content must be at most 8000 characters.";
-            }
         }
 
-        if (dto.Feedback is null)
+        if (feedback is null)
         {
-            return "feedback is required.";
+            details.Add(new SyncValidationDetail("feedback", "required"));
+            return details;
         }
 
-        if (dto.Feedback.Summary is null || dto.Feedback.Summary.Length > 4000)
+        if (feedback.Summary is null || feedback.Summary.Length > 4000)
         {
-            return "feedback.summary must be at most 4000 characters.";
+            details.Add(new SyncValidationDetail("feedback.summary", "max_length_4000"));
         }
 
-        if (dto.Feedback.TimingAnalysis is { Length: > 1000 })
+        if (feedback.TimingAnalysis is { Length: > 1000 })
         {
-            return "feedback.timing_analysis must be at most 1000 characters.";
+            details.Add(new SyncValidationDetail("feedback.timing_analysis", "max_length_1000"));
         }
 
-        if (dto.Feedback.Strengths is { Count: > 20 } || (dto.Feedback.Strengths?.Any(s => s is null || s.Length > 500) ?? false))
+        if (feedback.Strengths is { Count: > 20 } || (feedback.Strengths?.Any(s => s is null || s.Length > 500) ?? false))
         {
-            return "feedback.strengths allows at most 20 items of up to 500 characters.";
+            details.Add(new SyncValidationDetail("feedback.strengths", "max_20_items_up_to_500_chars"));
         }
 
-        if (dto.Feedback.Weaknesses is { Count: > 20 } || (dto.Feedback.Weaknesses?.Any(w => w is null || w.Length > 500) ?? false))
+        if (feedback.Weaknesses is { Count: > 20 } || (feedback.Weaknesses?.Any(w => w is null || w.Length > 500) ?? false))
         {
-            return "feedback.weaknesses allows at most 20 items of up to 500 characters.";
+            details.Add(new SyncValidationDetail("feedback.weaknesses", "max_20_items_up_to_500_chars"));
         }
 
-        if (dto.Feedback.Recommendations is { Count: > 20 }
-            || (dto.Feedback.Recommendations?.Any(r => r is null || r.Topic is null || r.Topic.Length > 200 || r.Resource is null || r.Resource.Length > 500) ?? false))
+        if (feedback.Recommendations is { Count: > 20 }
+            || (feedback.Recommendations?.Any(r => r is null || r.Topic is null || r.Topic.Length > 200 || r.Resource is null || r.Resource.Length > 500) ?? false))
         {
-            return "feedback.recommendations allows at most 20 valid items.";
+            details.Add(new SyncValidationDetail("feedback.recommendations", "max_20_valid_items"));
         }
 
-        if (dto.Feedback.QuestionScores is { Count: > 50 })
+        if (feedback.QuestionScores is { Count: > 50 })
         {
-            return "feedback.question_scores allows at most 50 items.";
+            details.Add(new SyncValidationDetail("feedback.question_scores", "max_50_items"));
         }
-
-        if (dto.Feedback.QuestionScores is { Count: > 0 } qScores)
+        else if (feedback.QuestionScores is { Count: > 0 } qScores)
         {
             foreach (var q in qScores)
             {
@@ -746,18 +769,19 @@ public class InterviewsController : ControllerBase
                     || q.Comment is null || q.Comment.Length > 2000
                     || q.UserAnswer is null || q.UserAnswer.Length > 8000)
                 {
-                    return "Each item in feedback.question_scores must have valid lengths and score 0..100.";
+                    details.Add(new SyncValidationDetail("feedback.question_scores", "invalid_item_length_or_score_range"));
+                    break;
                 }
             }
 
             var roundedAvg = (int)Math.Round(qScores.Average(q => q.Score), MidpointRounding.AwayFromZero);
             if (Math.Abs(dto.Score - roundedAvg) > 2)
             {
-                return $"score ({dto.Score}) differs by more than 2 from rounded question_scores average ({roundedAvg}).";
+                logger.LogWarning("SyncInterview validation notice: score differs from rounded question_scores average by more than 2.");
             }
         }
 
-        return null;
+        return details;
     }
 
     // Simple per-instance in-memory rate limiter for /api/interviews/sync.
