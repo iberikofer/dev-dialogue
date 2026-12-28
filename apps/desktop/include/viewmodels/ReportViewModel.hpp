@@ -7,6 +7,7 @@
 #include <QVariantMap>
 #include <memory>
 
+#include "services/DemoPreparationService.hpp"
 #include "services/ICloudSyncService.hpp"
 #include "services/InterviewService.hpp"
 #include "viewmodels/ViewModelSupport.hpp"
@@ -32,6 +33,8 @@ class ReportViewModel : public QObject, public support::BackendAware {
     // Up to two criteria whose average over the scored answers is below 75, weakest first:
     // [{key: "completeness", score: 55}]. Drives the "how to answer" tips.
     Q_PROPERTY(QVariantList weakCriteria READ weakCriteria NOTIFY reportChanged)
+    // Library topics this interview went badly on: [{ id, titleUk, titleEn }], weakest first.
+    Q_PROPERTY(QVariantList weakTopics READ weakTopics NOTIFY reportChanged)
     // The advice of the "Tips" block (see ReportTips.hpp), shared with the PDF.
     Q_PROPERTY(QVariantMap tips READ tips NOTIFY uiLanguageChanged)
     Q_PROPERTY(int averageResponseSeconds READ averageResponseSeconds NOTIFY reportChanged)
@@ -67,6 +70,7 @@ public:
     QVariantList recommendations() const;
     QVariantList questionScores() const;
     QVariantList weakCriteria() const;
+    QVariantList weakTopics() const;
     QVariantMap tips() const;
     int averageResponseSeconds() const { return m_report.averageResponseSeconds; }
     int totalDurationSeconds() const { return m_report.totalDurationSeconds; }
@@ -111,6 +115,7 @@ private:
 
     std::shared_ptr<services::InterviewService> m_interviewService;
     std::shared_ptr<services::ICloudSyncService> m_cloudSyncService;
+    services::DemoPreparationService m_topicCatalog;
     models::InterviewFeedbackReport m_report;
     QString m_uiLanguage{QStringLiteral("en")};
     QString m_interviewId;

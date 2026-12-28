@@ -39,11 +39,16 @@ public:
         QString categoryEn;
         QString categoryUk;
         models::TopicPriority basePriority;
+        // What a candidate writes about a skill they have. Empty: the preparation
+        // analysis and the study plan skip the topic.
         QStringList keywords;
         QVector<models::StudyMaterial> materialsEn;
         QVector<models::StudyMaterial> materialsUk;
         bool isAdvanced;
         bool isFundamental;
+        // More words that name the topic in an interview question. They help to
+        // find the topic, but do not show that the candidate knows it.
+        QStringList questionKeywords{};
     };
 
     QVector<TopicDefinition> getDefinitionsForDirection(const QString& direction) const;

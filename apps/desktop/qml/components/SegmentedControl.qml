@@ -31,11 +31,84 @@ Rectangle {
     border.width: 1
     border.color: Theme.borderGlass
 
+    // The segment under the pill.
+    property Item activeItem: null
+
+    // Only another value makes the pill slide. A new width, language or label
+    // moves the segment itself, and the pill stays on it.
+    onCurrentValueChanged: {
+        const wasShown = visible && activeItem !== null && width > 0
+        const from = wasShown ? pill.x / width : 0
+        const share = wasShown ? pill.width / width : 0
+        slide.stop()
+        activeItem = segmentOf(currentValue)
+        pill.startX = from
+        pill.startWidth = share
+        pill.progress = wasShown ? 0 : 1
+        if (wasShown)
+            slide.start()
+    }
+    function segmentOf(value) {
+        for (let i = 0; i < segments.count; ++i) {
+            const item = segments.itemAt(i)
+            if (item && item.modelData.value === value)
+                return item
+        }
+        return null
+    }
+
     // Track pointer inside the tray padding itself (non-blocking).
     HoverHandler {
         id: trayHover
         blocking: false
         cursorShape: Qt.PointingHandCursor
+    }
+
+    // Pill of the active segment. Slides like the indicator bar of Sidebar.
+    Rectangle {
+        id: pill
+        // Where the slide began, as shares of the tray: it may resize meanwhile.
+        property real startX: 0
+        property real startWidth: 0
+        property real progress: 1
+        readonly property real targetX: control.activeItem ? row.x + control.activeItem.x : 0
+        readonly property real targetWidth: control.activeItem ? control.activeItem.width : 0
+
+        visible: control.activeItem !== null
+        x: startX * control.width * (1 - progress) + targetX * progress
+        y: row.y
+        width: startWidth * control.width * (1 - progress) + targetWidth * progress
+        height: row.height
+        radius: control.glassActive ? height / 2 : (control.compact ? Theme.radiusXs : Theme.radiusSm)
+        color: control.glassActive ? "transparent" : Theme.primary
+        gradient: control.glassActive ? glassFill : null
+        border.width: control.glassActive ? 1 : 0
+        border.color: Theme.alpha(Theme.blue400, 0.45)
+        scale: control.activeItem ? control.activeItem.scale : 1
+
+        NumberAnimation {
+            id: slide
+            target: pill; property: "progress"; from: 0; to: 1
+            duration: 220; easing.type: Easing.OutCubic
+        }
+
+        Gradient {
+            id: glassFill
+            orientation: Gradient.Horizontal
+            GradientStop { position: 0.0; color: Theme.alpha(Theme.blue600, 0.55) }
+            GradientStop { position: 0.55; color: Theme.alpha(Theme.blue600, 0.20) }
+            GradientStop { position: 1.0; color: Qt.rgba(1, 1, 1, 0.04) }
+        }
+
+        SoftGlow {
+            anchors.fill: parent
+            visible: control.glassActive
+            color: Theme.blue500
+            radius: pill.radius
+            blur: 10
+            offsetY: 0
+            strength: 0.25
+        }
     }
 
     RowLayout {
@@ -45,6 +118,7 @@ Rectangle {
         spacing: control.compact ? 4 : 2
 
         Repeater {
+            id: segments
             model: control.model
 
             Rectangle {
@@ -63,32 +137,12 @@ Rectangle {
                 implicitWidth: label.implicitWidth + (control.compact ? 24 : 16)
                 implicitHeight: control.compact ? 24 : 32
                 radius: control.glassActive ? height / 2 : (control.compact ? Theme.radiusXs : Theme.radiusSm)
-                color: (active && !control.glassActive)
-                    ? Theme.primary
-                    : (!active && isHovered && !control.quietInactiveHover ? Qt.rgba(1, 1, 1, 0.09) : "transparent")
-                gradient: (active && control.glassActive) ? glassFill : null
-                border.width: (active && control.glassActive) ? 1 : (!active && isHovered && control.glassActive && !control.quietInactiveHover ? 1 : 0)
-                border.color: active ? Theme.alpha(Theme.blue400, 0.45) : Theme.alpha(Theme.zinc400, 0.22)
+                color: !active && isHovered && !control.quietInactiveHover ? Qt.rgba(1, 1, 1, 0.09) : "transparent"
+                border.width: !active && isHovered && control.glassActive && !control.quietInactiveHover ? 1 : 0
+                border.color: Theme.alpha(Theme.zinc400, 0.22)
                 scale: tap.pressed ? 0.97 : 1.0
                 activeFocusOnTab: true
-
-                Gradient {
-                    id: glassFill
-                    orientation: Gradient.Horizontal
-                    GradientStop { position: 0.0; color: Theme.alpha(Theme.blue600, 0.55) }
-                    GradientStop { position: 0.55; color: Theme.alpha(Theme.blue600, 0.20) }
-                    GradientStop { position: 1.0; color: Qt.rgba(1, 1, 1, 0.04) }
-                }
-
-                SoftGlow {
-                    anchors.fill: parent
-                    visible: segment.active && control.glassActive
-                    color: Theme.blue500
-                    radius: segment.radius
-                    blur: 10
-                    offsetY: 0
-                    strength: 0.25
-                }
+                Component.onCompleted: if (active) control.activeItem = segment
 
                 Behavior on color { ColorAnimation { duration: Theme.durationFast } }
                 Behavior on scale {
@@ -143,6 +197,8 @@ Rectangle {
                 }
                 TapHandler {
                     id: tap
+                    // A hand that moves a little during the click still means a click.
+                    gesturePolicy: TapHandler.ReleaseWithinBounds
                     onTapped: control.activated(segment.modelData.value)
                 }
             }

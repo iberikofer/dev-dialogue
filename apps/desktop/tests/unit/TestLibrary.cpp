@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <QSet>
 #include <QString>
 #include <QTemporaryDir>
 #include <QVariantMap>
@@ -7,6 +8,7 @@
 #include <ostream>
 
 #include "services/DemoPreparationService.hpp"
+#include "services/LocalQuestionTrainingService.hpp"
 #include "services/LocalStore.hpp"
 #include "viewmodels/LibraryViewModel.hpp"
 
@@ -62,7 +64,7 @@ TEST_F(LibraryTest, ShowsEveryTopicOfTheDirectionWithLinks) {
         ASSERT_FALSE(links.isEmpty()) << map.value(QStringLiteral("topicId")).toString().toStdString();
         for (const QVariant& link : links) {
             EXPECT_TRUE(link.toMap().value(QStringLiteral("url")).toString().startsWith(QStringLiteral("https://")));
-            EXPECT_FALSE(link.toMap().value(QStringLiteral("bookmarked")).toBool());
+            EXPECT_FALSE(library->isBookmarked(link.toMap().value(QStringLiteral("url")).toString()));
         }
     }
 }
@@ -79,6 +81,78 @@ TEST_F(LibraryTest, LinksComeFromThePreparationCatalog) {
                       topic.materialsEn.first().url);
         }
     }
+}
+
+TEST_F(LibraryTest, FlashcardLinksJoinTheTopicWithoutRepeats) {
+    const auto cards = std::make_shared<LocalQuestionTrainingService>();
+    LibraryViewModel library(std::make_shared<DemoPreparationService>(), openStore(), cards);
+    library.setUiLanguage(QStringLiteral("uk"));
+
+    for (const QString& direction : LibraryViewModel::directions()) {
+        library.setDirection(direction);
+        for (const QVariant& entry : library.sections()) {
+            const QVariantMap map = entry.toMap();
+            QStringList urls;
+            for (const QVariant& link : map.value(QStringLiteral("links")).toList()) {
+                urls << link.toMap().value(QStringLiteral("url")).toString();
+                EXPECT_FALSE(link.toMap().value(QStringLiteral("title")).toString().isEmpty());
+            }
+            const std::string topicId = map.value(QStringLiteral("topicId")).toString().toStdString();
+            EXPECT_EQ(QSet<QString>(urls.cbegin(), urls.cend()).size(), urls.size()) << topicId;
+            for (const auto& card : cards->cardsFor(QString(), map.value(QStringLiteral("topicId")).toString())) {
+                EXPECT_TRUE(urls.contains(card.resourceUrl)) << topicId;
+            }
+        }
+    }
+
+    // The topic's own material stays first; a flashcard link can be saved too.
+    library.setDirection(QStringLiteral("frontend"));
+    const QVariantList links = section(library, QStringLiteral("fe-react-core")).value(QStringLiteral("links")).toList();
+    ASSERT_GT(links.size(), 1);
+    EXPECT_EQ(links.first().toMap().value(QStringLiteral("url")).toString(), QStringLiteral("https://react.dev/learn"));
+    library.toggleBookmark(links.last().toMap().value(QStringLiteral("url")).toString());
+    library.setSavedOnly(true);
+    ASSERT_EQ(library.sections().size(), 1);
+}
+
+TEST_F(LibraryTest, SavedLinkSharedByTopicsShowsOnce) {
+    LibraryViewModel library(std::make_shared<DemoPreparationService>(), openStore(),
+                             std::make_shared<LocalQuestionTrainingService>());
+    // Flashcards of both React and state management point here.
+    library.toggleBookmark(QStringLiteral("https://react.dev/learn/sharing-state-between-components"));
+    library.setSavedOnly(true);
+    EXPECT_EQ(library.sections().size(), library.bookmarkCount());
+}
+
+TEST_F(LibraryTest, StoreChangesDoNotRebuildAnUnchangedPage) {
+    const auto store = openStore();
+    LibraryViewModel library(std::make_shared<DemoPreparationService>(), store);
+    int rebuilt = 0;
+    int bookmarks = 0;
+    QObject::connect(&library, &LibraryViewModel::contentChanged, [&rebuilt]() { ++rebuilt; });
+    QObject::connect(&library, &LibraryViewModel::bookmarksChanged, [&bookmarks]() { ++bookmarks; });
+
+    // A rebuilt page would drop a note that is still being typed.
+    library.toggleBookmark(QStringLiteral("https://react.dev/learn"));
+    store->setNote(QStringLiteral("topic:fe-js-ts"), QStringLiteral("closures"), QStringLiteral("2026-12-28T10:00:00Z"));
+    EXPECT_EQ(rebuilt, 0);
+    EXPECT_GE(bookmarks, 1);
+
+    library.setSavedOnly(true);
+    EXPECT_EQ(rebuilt, 1);
+}
+
+TEST_F(LibraryTest, AnotherProfileStartsWithAFreshPage) {
+    const auto store = openStore();
+    LibraryViewModel library(std::make_shared<DemoPreparationService>(), store);
+    const auto topicCount = library.sections().size();
+    QVector<qsizetype> shown;
+    QObject::connect(&library, &LibraryViewModel::contentChanged, [&]() { shown.append(library.sections().size()); });
+
+    // The page empties first: this closes the editors, so that a note one user
+    // was typing cannot be saved to the next user's profile.
+    store->setProfileKey(QStringLiteral("someone-else"));
+    EXPECT_EQ(shown, (QVector<qsizetype>{0, topicCount}));
 }
 
 TEST_F(LibraryTest, TopicFilterAndDirectionChange) {
@@ -112,7 +186,7 @@ TEST_F(LibraryTest, BookmarkToggleAndSavedView) {
     const QString reactUrl = firstLink(section(*library, QStringLiteral("fe-react-core"))).value(QStringLiteral("url")).toString();
     library->toggleBookmark(reactUrl);
     EXPECT_EQ(library->bookmarkCount(), 1);
-    EXPECT_TRUE(firstLink(section(*library, QStringLiteral("fe-react-core"))).value(QStringLiteral("bookmarked")).toBool());
+    EXPECT_TRUE(library->isBookmarked(reactUrl));
 
     library->setDirection(QStringLiteral("backend"));
     const QString sqlUrl = firstLink(section(*library, QStringLiteral("be-sql-db"))).value(QStringLiteral("url")).toString();
@@ -143,7 +217,7 @@ TEST_F(LibraryTest, BookmarksSurviveRestart) {
     }
     auto reopened = openLibrary();
     EXPECT_EQ(reopened->bookmarkCount(), 1);
-    EXPECT_TRUE(firstLink(section(*reopened, QStringLiteral("fe-js-ts"))).value(QStringLiteral("bookmarked")).toBool());
+    EXPECT_TRUE(reopened->isBookmarked(firstLink(section(*reopened, QStringLiteral("fe-js-ts"))).value(QStringLiteral("url")).toString()));
     EXPECT_TRUE(openStore()->isBookmarked(url));
 }
 

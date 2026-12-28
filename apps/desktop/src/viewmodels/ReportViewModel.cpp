@@ -15,6 +15,7 @@
 #include <cmath>
 #include <variant>
 
+#include "services/InterviewInsights.hpp"
 #include "viewmodels/DemoData.hpp"
 #include "viewmodels/ReportPdf.hpp"
 #include "viewmodels/ReportTips.hpp"
@@ -111,6 +112,19 @@ QVariantList ReportViewModel::questionScores() const {
             {QStringLiteral("completeness"), comp},
             {QStringLiteral("terminology"), term},
             {QStringLiteral("clarity"), clar},
+        });
+    }
+    return result;
+}
+
+QVariantList ReportViewModel::weakTopics() const {
+    const auto tallies = services::insights::tallyTopics({{m_direction, m_report}}, m_topicCatalog);
+    QVariantList result;
+    for (const auto& topic : services::insights::weakTopics(tallies, static_cast<int>(tallies.size()))) {
+        result.append(QVariantMap{
+            {QStringLiteral("id"), topic.topicId},
+            {QStringLiteral("titleUk"), topic.titleUk},
+            {QStringLiteral("titleEn"), topic.titleEn},
         });
     }
     return result;

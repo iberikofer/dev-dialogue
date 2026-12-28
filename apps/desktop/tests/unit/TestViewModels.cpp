@@ -976,6 +976,38 @@ TEST_F(ViewModelTest, ReportOfAServerInterviewThatFailsToLoadShowsAnError) {
     EXPECT_TRUE(report.errorMessage().contains("Database unavailable"));
 }
 
+TEST_F(ViewModelTest, ReportNamesTheLibraryTopicsThatWentBadly) {
+    serve([](const Request&) {
+        const auto scored = [](const char* text, int score) {
+            models::QuestionScoreItem item;
+            item.question = text;
+            item.score = score;
+            return item;
+        };
+        models::InterviewDetail detail;
+        detail.id = "interview-topics";
+        detail.direction = models::InterviewDirection::Frontend;
+        models::InterviewFeedbackReport feedback;
+        feedback.questionScores = {scored("Що таке CORS і навіщо браузер робить preflight-запит?", 40),
+                                   scored("Навіщо React потрібен key при рендері списків?", 90),
+                                   scored("Розкажіть про себе.", 30)};
+        detail.feedback = feedback;
+        return jsonResponse(200, detail);
+    });
+
+    ReportViewModel report(interviewService);
+    EXPECT_TRUE(report.weakTopics().isEmpty());
+    report.load("interview-topics");
+    ASSERT_TRUE(waitUntil([&]() { return !report.loading(); }));
+
+    // The strong topic and the question of no known topic are left out.
+    ASSERT_EQ(report.weakTopics().size(), 1);
+    const QVariantMap topic = report.weakTopics().first().toMap();
+    EXPECT_EQ(topic.value("id").toString().toStdString(), "fe-network");
+    EXPECT_FALSE(topic.value("titleUk").toString().isEmpty());
+    EXPECT_FALSE(topic.value("titleEn").toString().isEmpty());
+}
+
 TEST_F(ViewModelTest, ReportOfAnOldInterviewWithCameraData_ShowsNoCamera) {
     serve([](const Request&) {
         models::InterviewDetail detail;

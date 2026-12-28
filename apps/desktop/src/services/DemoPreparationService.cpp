@@ -148,7 +148,9 @@ QVector<DemoPreparationService::TopicDefinition> DemoPreparationService::getDefi
             {QStringLiteral("html"), QStringLiteral("css"), QStringLiteral("flexbox"), QStringLiteral("grid"), QStringLiteral("гріди"), QStringLiteral("флекси"), QStringLiteral("семантика")},
             {{QStringLiteral("MDN Web Docs: HTML & CSS"), QStringLiteral("https://developer.mozilla.org/docs/Web/HTML")}},
             {{QStringLiteral("MDN Web Docs: Довідник з HTML та CSS"), QStringLiteral("https://developer.mozilla.org/docs/Web/HTML")}},
-            false, true
+            false, true,
+            {QStringLiteral("семантичн"), QStringLiteral("semantic html"), QStringLiteral("accessibility"), QStringLiteral("screen reader"), QStringLiteral("скрінрідер"),
+             QStringLiteral("a11y"), QStringLiteral("tailwind")}
         });
         list.append({
             QStringLiteral("fe-js-ts"),
@@ -158,7 +160,9 @@ QVector<DemoPreparationService::TopicDefinition> DemoPreparationService::getDefi
             {QStringLiteral("typescript"), QStringLiteral("тайпскрипт"), QStringLiteral("javascript"), QStringLiteral("джаваскрипт"), QStringLiteral("js"), QStringLiteral("ts"), QStringLiteral("es6"), QStringLiteral("async/await"), QStringLiteral("promise")},
             {{QStringLiteral("TypeScript Handbook"), QStringLiteral("https://www.typescriptlang.org/docs/handbook/intro.html")}},
             {{QStringLiteral("Документація TypeScript"), QStringLiteral("https://www.typescriptlang.org/docs/handbook/intro.html")}},
-            false, true
+            false, true,
+            {QStringLiteral("hoisting"), QStringLiteral("temporal dead zone"), QStringLiteral("closure"), QStringLiteral("замикання"), QStringLiteral("event loop"),
+             QStringLiteral("цикл подій"), QStringLiteral("циклу подій"), QStringLiteral("microtask"), QStringLiteral("мікрозадач")}
         });
         list.append({
             QStringLiteral("fe-react-core"),
@@ -168,7 +172,10 @@ QVector<DemoPreparationService::TopicDefinition> DemoPreparationService::getDefi
             {QStringLiteral("react"), QStringLiteral("реакт"), QStringLiteral("reactjs"), QStringLiteral("hooks"), QStringLiteral("хуки"), QStringLiteral("useeffect"), QStringLiteral("usestate")},
             {{QStringLiteral("React Official Documentation"), QStringLiteral("https://react.dev/learn")}},
             {{QStringLiteral("Офіційний посібник React"), QStringLiteral("https://react.dev/learn")}},
-            false, true
+            false, true,
+            {QStringLiteral("хук"), QStringLiteral("хуків"), QStringLiteral("jsx"), QStringLiteral("controlled component"), QStringLiteral("controlled input"),
+             QStringLiteral("controlled та"), QStringLiteral("controlled and"), QStringLiteral("контрольован"), QStringLiteral("неконтрольован"), QStringLiteral("usememo"),
+             QStringLiteral("usecallback"), QStringLiteral("virtual dom")}
         });
         list.append({
             QStringLiteral("fe-nextjs"),
@@ -178,7 +185,8 @@ QVector<DemoPreparationService::TopicDefinition> DemoPreparationService::getDefi
             {QStringLiteral("next.js"), QStringLiteral("nextjs"), QStringLiteral("некст"), QStringLiteral("ssr"), QStringLiteral("ssg"), QStringLiteral("server components")},
             {{QStringLiteral("Next.js Documentation"), QStringLiteral("https://nextjs.org/docs")}},
             {{QStringLiteral("Документація Next.js"), QStringLiteral("https://nextjs.org/docs")}},
-            true, false
+            true, false,
+            {QStringLiteral("isr")}
         });
         list.append({
             QStringLiteral("fe-state-mgmt"),
@@ -188,7 +196,8 @@ QVector<DemoPreparationService::TopicDefinition> DemoPreparationService::getDefi
             {QStringLiteral("zustand"), QStringLiteral("redux"), QStringLiteral("зустанд"), QStringLiteral("редакс"), QStringLiteral("state management"), QStringLiteral("керування станом")},
             {{QStringLiteral("Redux Toolkit Essentials"), QStringLiteral("https://redux.js.org/introduction/getting-started")}},
             {{QStringLiteral("Посібник з Redux Toolkit"), QStringLiteral("https://redux.js.org/introduction/getting-started")}},
-            false, false
+            false, false,
+            {QStringLiteral("global state"), QStringLiteral("глобальним станом"), QStringLiteral("глобальний стан")}
         });
         list.append({
             QStringLiteral("fe-performance"),
@@ -198,7 +207,10 @@ QVector<DemoPreparationService::TopicDefinition> DemoPreparationService::getDefi
             {QStringLiteral("performance"), QStringLiteral("продуктивність"), QStringLiteral("lighthouse"), QStringLiteral("лайтхаус"), QStringLiteral("core web vitals"), QStringLiteral("devtools"), QStringLiteral("bundle size")},
             {{QStringLiteral("web.dev Performance Overview"), QStringLiteral("https://web.dev/explore/fast")}},
             {{QStringLiteral("web.dev: Оптимізація швидкодії веб-сторінок"), QStringLiteral("https://web.dev/explore/fast")}},
-            true, false
+            true, false,
+            {QStringLiteral("продуктивніст"), QStringLiteral("продуктивност"), QStringLiteral("lcp"), QStringLiteral("inp"), QStringLiteral("cls"),
+             QStringLiteral("розмір бандла"), QStringLiteral("lazy loading"), QStringLiteral("debounce"), QStringLiteral("throttle"), QStringLiteral("memory leak"),
+             QStringLiteral("витік пам"), QStringLiteral("витоки пам")}
         });
         list.append({
             QStringLiteral("fe-testing"),
@@ -208,7 +220,9 @@ QVector<DemoPreparationService::TopicDefinition> DemoPreparationService::getDefi
             {QStringLiteral("vitest"), QStringLiteral("jest"), QStringLiteral("джест"), QStringLiteral("testing library"), QStringLiteral("rtl"), QStringLiteral("юніт тести")},
             {{QStringLiteral("React Testing Library Docs"), QStringLiteral("https://testing-library.com/docs/react-testing-library/intro/")}},
             {{QStringLiteral("Документація React Testing Library"), QStringLiteral("https://testing-library.com/docs/react-testing-library/intro/")}},
-            false, false
+            false, false,
+            {QStringLiteral("юніт-тест"), QStringLiteral("unit test"), QStringLiteral("integration test"), QStringLiteral("інтеграційні тест"), QStringLiteral("e2e"),
+             QStringLiteral("testing strategy"), QStringLiteral("стратегія тестування"), QStringLiteral("стратегії тестування"), QStringLiteral("стратегію тестування"), QStringLiteral("flaky test")}
         });
         list.append({
             QStringLiteral("fe-build-tools"),
@@ -218,7 +232,89 @@ QVector<DemoPreparationService::TopicDefinition> DemoPreparationService::getDefi
             {QStringLiteral("vite"), QStringLiteral("вайт"), QStringLiteral("webpack"), QStringLiteral("вебпак"), QStringLiteral("npm"), QStringLiteral("pnpm"), QStringLiteral("yarn")},
             {{QStringLiteral("Vite Guide"), QStringLiteral("https://vitejs.dev/guide/")}},
             {{QStringLiteral("Посібник з Vite"), QStringLiteral("https://vitejs.dev/guide/")}},
-            false, false
+            false, false,
+            {QStringLiteral("code splitting"), QStringLiteral("tree shaking"), QStringLiteral("bundler"), QStringLiteral("бандл")}
+        });
+        // Topics of the Library and the report only, see TopicDefinition::keywords.
+        list.append({
+            QStringLiteral("fe-browser"),
+            QStringLiteral("How the Browser Works (DOM, Events, Rendering, Storage)"), QStringLiteral("Як працює браузер (DOM, події, рендеринг, сховища)"),
+            QStringLiteral("Browser"), QStringLiteral("Браузер"),
+            models::TopicPriority::Medium,
+            {},
+            {{QStringLiteral("MDN: How browsers work"), QStringLiteral("https://developer.mozilla.org/docs/Web/Performance/Guides/How_browsers_work")},
+             {QStringLiteral("MDN: Event bubbling"), QStringLiteral("https://developer.mozilla.org/docs/Learn_web_development/Core/Scripting/Event_bubbling")},
+             {QStringLiteral("MDN: Web Storage API"), QStringLiteral("https://developer.mozilla.org/docs/Web/API/Web_Storage_API")}},
+            {{QStringLiteral("MDN: Як працюють браузери"), QStringLiteral("https://developer.mozilla.org/docs/Web/Performance/Guides/How_browsers_work")},
+             {QStringLiteral("MDN: Спливання подій"), QStringLiteral("https://developer.mozilla.org/docs/Learn_web_development/Core/Scripting/Event_bubbling")},
+             {QStringLiteral("MDN: Сховища localStorage і sessionStorage"), QStringLiteral("https://developer.mozilla.org/docs/Web/API/Web_Storage_API")}},
+            false, false,
+            {QStringLiteral("bubbling"), QStringLiteral("capturing"), QStringLiteral("event delegation"), QStringLiteral("делегування подій"), QStringLiteral("спливання под"),
+             QStringLiteral("dom event"), QStringLiteral("dom api"), QStringLiteral("dom tree"), QStringLiteral("dom-дерев"), QStringLiteral("cssom"),
+             QStringLiteral("critical rendering path"), QStringLiteral("reflow"), QStringLiteral("repaint"), QStringLiteral("localstorage"), QStringLiteral("sessionstorage"),
+             QStringLiteral("cookie")}
+        });
+        list.append({
+            QStringLiteral("fe-network"),
+            QStringLiteral("Network & APIs (HTTP, CORS, WebSocket)"), QStringLiteral("Мережа та API (HTTP, CORS, WebSocket)"),
+            QStringLiteral("Network"), QStringLiteral("Мережа"),
+            models::TopicPriority::Medium,
+            {},
+            {{QStringLiteral("MDN: HTTP"), QStringLiteral("https://developer.mozilla.org/docs/Web/HTTP")},
+             {QStringLiteral("MDN: CORS"), QStringLiteral("https://developer.mozilla.org/docs/Web/HTTP/Guides/CORS")},
+             {QStringLiteral("MDN: WebSockets API"), QStringLiteral("https://developer.mozilla.org/docs/Web/API/WebSockets_API")}},
+            {{QStringLiteral("MDN: Протокол HTTP"), QStringLiteral("https://developer.mozilla.org/docs/Web/HTTP")},
+             {QStringLiteral("MDN: Запити між доменами (CORS)"), QStringLiteral("https://developer.mozilla.org/docs/Web/HTTP/Guides/CORS")},
+             {QStringLiteral("MDN: WebSocket API"), QStringLiteral("https://developer.mozilla.org/docs/Web/API/WebSockets_API")}},
+            false, false,
+            {QStringLiteral("http request"), QStringLiteral("http-"), QStringLiteral("http status"), QStringLiteral("http method"), QStringLiteral("http header"),
+             QStringLiteral("http cach"), QStringLiteral("протокол http"), QStringLiteral("rest api"), QStringLiteral("graphql"), QStringLiteral("cors"),
+             QStringLiteral("preflight"), QStringLiteral("websocket"), QStringLiteral("server-sent events"), QStringLiteral("sse"), QStringLiteral("polling")}
+        });
+        list.append({
+            QStringLiteral("fe-security"),
+            QStringLiteral("Frontend Security & Authentication (XSS, CSRF)"), QStringLiteral("Безпека фронтенду та автентифікація (XSS, CSRF)"),
+            QStringLiteral("Security"), QStringLiteral("Безпека"),
+            models::TopicPriority::Medium,
+            {},
+            {{QStringLiteral("MDN: Web security"), QStringLiteral("https://developer.mozilla.org/docs/Web/Security")},
+             {QStringLiteral("OWASP: Preventing XSS"), QStringLiteral("https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html")},
+             {QStringLiteral("OWASP: Preventing CSRF"), QStringLiteral("https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html")},
+             {QStringLiteral("OWASP: Authentication"), QStringLiteral("https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html")}},
+            {{QStringLiteral("MDN: Безпека вебу"), QStringLiteral("https://developer.mozilla.org/docs/Web/Security")},
+             {QStringLiteral("OWASP: Захист від XSS"), QStringLiteral("https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html")},
+             {QStringLiteral("OWASP: Захист від CSRF"), QStringLiteral("https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html")},
+             {QStringLiteral("OWASP: Автентифікація"), QStringLiteral("https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html")}},
+            false, false,
+            {QStringLiteral("xss"), QStringLiteral("csrf"), QStringLiteral("content security policy"), QStringLiteral("web security"), QStringLiteral("безпека фронтенд"),
+             QStringLiteral("authentication"), QStringLiteral("автентифікац"), QStringLiteral("oauth"), QStringLiteral("jwt")}
+        });
+        list.append({
+            QStringLiteral("fe-architecture"),
+            QStringLiteral("Frontend Architecture (Micro-frontends, Monorepo, Deployment)"), QStringLiteral("Архітектура фронтенду (мікрофронтенди, монорепозиторій, деплой)"),
+            QStringLiteral("Architecture"), QStringLiteral("Архітектура"),
+            models::TopicPriority::Medium,
+            {},
+            {{QStringLiteral("Martin Fowler: Micro Frontends"), QStringLiteral("https://martinfowler.com/articles/micro-frontends.html")},
+             {QStringLiteral("Monorepo tools compared"), QStringLiteral("https://monorepo.tools/")},
+             {QStringLiteral("Storybook: Component libraries"), QStringLiteral("https://storybook.js.org/docs")},
+             {QStringLiteral("Vite: Deploying a static site"), QStringLiteral("https://vite.dev/guide/static-deploy.html")},
+             {QStringLiteral("MDN: HTTP caching"), QStringLiteral("https://developer.mozilla.org/docs/Web/HTTP/Guides/Caching")},
+             {QStringLiteral("Sentry: Monitoring JavaScript errors"), QStringLiteral("https://docs.sentry.io/platforms/javascript/")},
+             {QStringLiteral("W3C: Internationalization"), QStringLiteral("https://www.w3.org/International/getting-started/")}},
+            {{QStringLiteral("Martin Fowler: Мікрофронтенди"), QStringLiteral("https://martinfowler.com/articles/micro-frontends.html")},
+             {QStringLiteral("Порівняння інструментів для монорепозиторіїв"), QStringLiteral("https://monorepo.tools/")},
+             {QStringLiteral("Storybook: Бібліотеки компонентів"), QStringLiteral("https://storybook.js.org/docs")},
+             {QStringLiteral("Vite: Публікація сайту"), QStringLiteral("https://vite.dev/guide/static-deploy.html")},
+             {QStringLiteral("MDN: Кешування HTTP"), QStringLiteral("https://developer.mozilla.org/docs/Web/HTTP/Guides/Caching")},
+             {QStringLiteral("Sentry: Моніторинг помилок JavaScript"), QStringLiteral("https://docs.sentry.io/platforms/javascript/")},
+             {QStringLiteral("W3C: Інтернаціоналізація"), QStringLiteral("https://www.w3.org/International/getting-started/")}},
+            false, false,
+            {QStringLiteral("micro-frontend"), QStringLiteral("microfrontend"), QStringLiteral("мікрофронтенд"), QStringLiteral("monorepo"), QStringLiteral("монорепозитор"),
+             QStringLiteral("design system"), QStringLiteral("дизайн-систем"), QStringLiteral("legacy"), QStringLiteral("застарілий фронтенд"), QStringLiteral("deployment"),
+             QStringLiteral("деплой"), QStringLiteral("observability"), QStringLiteral("error handling and monitoring"), QStringLiteral("error monitoring"), QStringLiteral("error tracking"),
+             QStringLiteral("обробку помилок і моніторинг"), QStringLiteral("моніторинг помилок"), QStringLiteral("internationalization"), QStringLiteral("інтернаціоналізац"), QStringLiteral("i18n"),
+             QStringLiteral("technical decision"), QStringLiteral("технічне рішення")}
         });
     } else if (dir == QStringLiteral("backend")) {
         list.append({
@@ -560,10 +656,12 @@ models::PreparationPlanResult DemoPreparationService::evaluateSynchronously(
 
     QVector<TopicDefinition> definitions = getDefinitionsForDirection(direction);
     models::PreparationPlanResult plan;
-    plan.totalTopics = static_cast<int>(definitions.size());
     plan.coveredTopics = 0;
 
     for (const TopicDefinition& def : definitions) {
+        if (def.keywords.isEmpty()) {
+            continue;
+        }
         models::PreparationTopic topic;
         topic.id = def.id;
         topic.title = isUk ? def.titleUk : def.titleEn;
@@ -585,6 +683,7 @@ models::PreparationPlanResult DemoPreparationService::evaluateSynchronously(
 
         plan.topics.append(topic);
     }
+    plan.totalTopics = static_cast<int>(plan.topics.size());
 
     // Build structured overall summary
     if (plan.coveredTopics == plan.totalTopics) {

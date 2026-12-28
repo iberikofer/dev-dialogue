@@ -81,7 +81,8 @@ QVector<TopicTally> tallyTopics(const std::vector<FeedbackSample>& samples,
         for (const FeedbackItem& item : itemsOf(sample.report)) {
             const QString text = item.text.toLower();
             for (const auto& topic : topics) {
-                const bool mentioned = std::any_of(topic.keywords.cbegin(), topic.keywords.cend(),
+                const QStringList keywords = topic.keywords + topic.questionKeywords;
+                const bool mentioned = std::any_of(keywords.cbegin(), keywords.cend(),
                                                    [&text](const QString& keyword) {
                                                        return mentionsKeyword(text, keyword.toLower());
                                                    });

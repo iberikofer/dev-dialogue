@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import DevDialogue.App
 
@@ -612,7 +613,7 @@ AppPage {
 
                 // 1. Topics to study
                 TipsHeading {
-                    visible: reportVM.recommendations.length > 0
+                    visible: reportVM.recommendations.length > 0 || reportVM.weakTopics.length > 0
                     text: "1 · " + reportVM.tips.titles.study
                 }
                 Repeater {
@@ -624,6 +625,57 @@ AppPage {
                         cardRadius: Theme.radiusMd
                         title: resource.modelData.topic
                         url: resource.modelData.resource
+                    }
+                }
+                // Weak topics of this interview open in the Library.
+                Repeater {
+                    model: reportVM.weakTopics
+                    AbstractButton {
+                        id: topicLink
+                        required property var modelData
+                        Layout.fillWidth: true
+                        implicitHeight: 44
+                        leftPadding: 10
+                        rightPadding: 12
+                        hoverEnabled: true
+                        Accessible.name: topicTitle.text
+                        HoverHandler { cursorShape: Qt.PointingHandCursor }
+                        onClicked: {
+                            libraryVM.savedOnly = false
+                            libraryVM.direction = reportVM.direction
+                            libraryVM.topicId = modelData.id
+                            navVM.navigateToLibrary()
+                        }
+                        Keys.onReturnPressed: clicked()
+                        Keys.onEnterPressed: clicked()
+
+                        background: Rectangle {
+                            property color hoverStroke: Theme.alpha(Theme.blue400, topicLink.hovered ? 0.45 : 0.22)
+                            radius: Theme.radiusMd
+                            color: topicLink.hovered ? Theme.alpha(Theme.blue500, 0.14) : Theme.alpha(Theme.blue500, 0.07)
+                            border.width: topicLink.visualFocus ? 2 : 1
+                            border.color: topicLink.visualFocus ? Theme.focusRing : hoverStroke
+                            Behavior on color { ColorAnimation { duration: Theme.durationFast } }
+                            Behavior on hoverStroke { ColorAnimation { duration: Theme.durationFast } }
+                        }
+                        contentItem: RowLayout {
+                            spacing: 10
+                            Icon { name: "library"; size: 14; color: Theme.blue400 }
+                            AppText {
+                                id: topicTitle
+                                Layout.fillWidth: true
+                                text: I18n.t(topicLink.modelData.titleUk, topicLink.modelData.titleEn)
+                                font.pixelSize: Typography.xs
+                                font.weight: Typography.medium
+                                elide: Text.ElideRight
+                            }
+                            AppText {
+                                text: I18n.t("Матеріали в бібліотеці", "Materials in the Library")
+                                color: Theme.blue300
+                                font.pixelSize: Typography.tiny
+                            }
+                            Icon { name: "chevron-right"; size: 14; color: Theme.blue400 }
+                        }
                     }
                 }
 

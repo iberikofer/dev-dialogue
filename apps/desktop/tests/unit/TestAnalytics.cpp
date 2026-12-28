@@ -2,8 +2,12 @@
 
 #include <QString>
 #include <QVariantMap>
+#include <fstream>
+#include <map>
 #include <memory>
+#include <nlohmann/json.hpp>
 #include <ostream>
+#include <set>
 #include <vector>
 
 #include "services/DemoPreparationService.hpp"
@@ -160,6 +164,102 @@ TEST(TestInterviewInsights, UkrainianFeedbackIsFound) {
     ASSERT_NE(sql, nullptr);
     EXPECT_EQ(sql->weak, 1);
     EXPECT_EQ(sql->direction, QStringLiteral("backend"));
+}
+
+// Every question the interviewer takes from the frontend bank must lead to its
+// Library topics, no more and no fewer, in both languages. The table is keyed
+// by the "topic" field of the bank: a new question needs a line here.
+TEST(TestInterviewInsights, FrontendQuestionBankLeadsToTheRightTopics) {
+    const std::map<std::string, std::set<std::string>> expected = {
+        {"React Components & State", {"fe-react-core"}},
+        {"React Lifecycle & Hooks", {"fe-react-core"}},
+        {"CSS Layout", {"fe-html-css"}},
+        {"JavaScript Variables & Scope", {"fe-js-ts"}},
+        {"JavaScript Types & Equality", {"fe-js-ts"}},
+        {"Closures", {"fe-js-ts"}},
+        {"The this Keyword", {"fe-js-ts"}},
+        {"Promises & async/await", {"fe-js-ts"}},
+        {"DOM Events", {"fe-browser"}},
+        {"Semantic HTML & Accessibility", {"fe-html-css"}},
+        {"CSS Specificity & Cascade", {"fe-html-css"}},
+        {"React Lists & Keys", {"fe-react-core"}},
+        {"Props & State", {"fe-react-core"}},
+        {"HTTP Requests", {"fe-network"}},
+        {"Browser Storage", {"fe-browser"}},
+        {"Virtual DOM & Reconciliation", {"fe-react-core"}},
+        {"React Performance", {"fe-react-core"}},
+        {"Rendering Strategies", {"fe-nextjs"}},
+        {"JavaScript Runtime", {"fe-js-ts"}},
+        {"State Management", {"fe-react-core", "fe-state-mgmt"}},
+        {"Custom Hooks", {"fe-react-core"}},
+        {"React Context", {"fe-performance", "fe-react-core"}},
+        {"TypeScript", {"fe-js-ts"}},
+        {"Browser Rendering", {"fe-browser"}},
+        {"CORS", {"fe-network"}},
+        {"Frontend Security", {"fe-security"}},
+        {"Frontend Testing", {"fe-testing"}},
+        {"Bundling & Code Splitting", {"fe-build-tools", "fe-performance"}},
+        {"Data Fetching", {"fe-react-core"}},
+        {"Debounce & Throttle", {"fe-performance"}},
+        {"Frontend Architecture", {"fe-architecture", "fe-performance"}},
+        {"Web Performance", {"fe-performance"}},
+        {"Rendering Architecture", {"fe-nextjs", "fe-react-core"}},
+        {"Design Systems", {"fe-architecture"}},
+        {"Real-time Data", {"fe-network"}},
+        {"Monorepo & Tooling", {"fe-architecture"}},
+        {"Performance Monitoring", {"fe-performance"}},
+        {"Legacy Migration", {"fe-architecture", "fe-js-ts"}},
+        {"Error Handling & Observability", {"fe-architecture"}},
+        {"Authentication Architecture", {"fe-security"}},
+        {"Internationalization", {"fe-architecture"}},
+        {"Testing Strategy", {"fe-testing"}},
+        {"Memory Leaks", {"fe-performance"}},
+        {"Technical Decisions", {"fe-architecture"}},
+        {"Deployment & Caching", {"fe-architecture"}},
+    };
+
+    std::ifstream file(FRONTEND_QUESTION_BANK);
+    ASSERT_TRUE(file.is_open()) << FRONTEND_QUESTION_BANK;
+    const nlohmann::json bank = nlohmann::json::parse(file).at("questions");
+    ASSERT_EQ(bank.size(), expected.size());
+
+    DemoPreparationService catalog;
+    for (const auto& entry : bank) {
+        const std::string topic = entry["topic"];
+        ASSERT_TRUE(expected.contains(topic)) << "no expected Library topic for: " << topic;
+        for (const char* language : {"uk", "en"}) {
+            const std::string text = entry[language]["q"];
+            std::set<std::string> found;
+            for (const TopicTally& tally : tallyTopics({sample("frontend", {}, {text})}, catalog)) {
+                found.insert(tally.topicId.toStdString());
+            }
+            EXPECT_EQ(found, expected.at(topic)) << language << ": " << text;
+        }
+    }
+}
+
+// The interviewer rephrases questions, so other wordings must work as well.
+TEST(TestInterviewInsights, RephrasedQuestionsLeadToTheRightTopics) {
+    const std::vector<std::pair<std::string, std::string>> cases = {
+        {"How do you measure LCP and INP?", "fe-performance"},
+        {"Яка стратегія тестування підійде вашій команді?", "fe-testing"},
+        {"Коли варто обрати controlled input, а коли uncontrolled?", "fe-react-core"},
+        {"Чим контрольовані компоненти кращі за неконтрольовані?", "fe-react-core"},
+        {"Поясніть цикл подій у браузері.", "fe-js-ts"},
+        {"Що таке спливання події і як його зупинити?", "fe-browser"},
+        {"How does the browser build the DOM tree and the CSSOM?", "fe-browser"},
+        {"Які HTTP-методи ви знаєте?", "fe-network"},
+        {"When would you pick SSE over WebSocket?", "fe-network"},
+        {"What does error tracking give you in production?", "fe-architecture"},
+    };
+    DemoPreparationService catalog;
+    for (const auto& [text, topicId] : cases) {
+        const auto tallies = tallyTopics({sample("frontend", {}, {text})}, catalog);
+        ASSERT_EQ(tallies.size(), 1) << text;
+        EXPECT_EQ(tallies.first().topicId.toStdString(), topicId) << text;
+    }
+    // A link in a text is not a question about HTTP.
+    EXPECT_TRUE(tallyTopics({sample("frontend", {}, {"See https://example.com"})}, catalog).isEmpty());
 }
 
 TEST(TestInterviewInsights, StrongAndWeakListsSplitSortAndLimit) {
