@@ -528,8 +528,9 @@ AppPage {
                                             : (row.syncStatus === "not_eligible"
                                                 ? I18n.t("Без синхр.", "Not eligible")
                                                 : I18n.t("Очікує", "Pending")))
+                                    HoverHandler { id: syncBadgeHover }
                                     AppToolTip {
-                                        visible: parent.hovered && row.syncError !== ""
+                                        visible: syncBadgeHover.hovered && row.syncError !== ""
                                         text: row.syncError
                                     }
                                 }

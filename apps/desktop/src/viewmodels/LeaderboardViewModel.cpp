@@ -128,12 +128,12 @@ QVector<TermMatch> findCandidateTerms(const QString& text, bool isUkText) {
             QStringLiteral("кеш")
         };
         for (const QString& kw : kUkDict) {
-            const int idx = text.indexOf(kw, 0, Qt::CaseInsensitive);
+            const int idx = static_cast<int>(text.indexOf(kw, 0, Qt::CaseInsensitive));
             if (idx >= 0) {
                 bool overlaps = false;
                 for (const auto& existing : matches) {
                     const int exEnd = existing.start + existing.length;
-                    const int kwEnd = idx + kw.size();
+                    const int kwEnd = idx + static_cast<int>(kw.size());
                     if (!(kwEnd <= existing.start || idx >= exEnd)) {
                         overlaps = true;
                         break;
@@ -518,7 +518,7 @@ void LeaderboardViewModel::startBlitz() {
         });
 
         QString masked = answer;
-        for (int s = chosen.size() - 1; s >= 0; --s) {
+        for (int s = static_cast<int>(chosen.size()) - 1; s >= 0; --s) {
             const auto& m = chosen.at(s);
             const QString marker = QStringLiteral(" __SLOT_%1__ ").arg(s);
             masked.replace(m.start, m.length, marker);
@@ -602,7 +602,7 @@ void LeaderboardViewModel::placePuzzleTag(const QString& tag) {
         return;
     }
 
-    const int emptyIdx = m_puzzleSelectedSlots.indexOf(QString());
+    const int emptyIdx = static_cast<int>(m_puzzleSelectedSlots.indexOf(QString()));
     if (emptyIdx < 0) {
         return;
     }

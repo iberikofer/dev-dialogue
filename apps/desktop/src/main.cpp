@@ -161,11 +161,8 @@ int main(int argc, char *argv[]) {
                      if (auth && store) {
                        const QString nextKey =
                            services::LocalStore::profileKeyForUser(auth->currentUser());
-                       store->setProfileKey(nextKey);
-                       // Reset Demo Candidate on every login so achievements always start fresh.
-                       if (nextKey == QLatin1String("demo:candidate")) {
-                         store->clearCurrentProfileData();
-                       }
+                       // Reset Demo Candidate on every login in a single pass so ViewModels rebuild once.
+                       store->setProfileKey(nextKey, nextKey == QLatin1String("demo:candidate"));
                      }
                    });
 

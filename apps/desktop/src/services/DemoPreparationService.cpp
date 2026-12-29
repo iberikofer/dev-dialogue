@@ -77,7 +77,7 @@ models::PreparationTopicStatus DemoPreparationService::evaluateStatus(
     QString matchedKeyword;
 
     for (const QString& kw : keywords) {
-        int pos = descriptionLower.indexOf(kw);
+        const int pos = static_cast<int>(descriptionLower.indexOf(kw));
         if (pos != -1) {
             bestMatchPos = pos;
             matchedKeyword = kw;

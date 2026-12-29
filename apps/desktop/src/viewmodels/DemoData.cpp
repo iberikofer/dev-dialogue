@@ -105,8 +105,8 @@ models::InterviewFeedbackReport frontendSample(bool uk) {
         result.weaknesses = {"Варто глибше розібратися, як React групує оновлення стану"};
         result.questionScores = {
             {"Контрольовані та неконтрольовані компоненти у формах", 90,
-             "Точне пояснення з прикладом валідації форми."},
-            {"Як уникнути зайвих ререндерів", 86, "Добре про memo; бракувало вимірювання через React Profiler."},
+             "Точне пояснення з прикладом валідації форми.", 0, "", {}},
+            {"Як уникнути зайвих ререндерів", 86, "Добре про memo; бракувало вимірювання через React Profiler.", 0, "", {}},
         };
     } else {
         result.summary = "You explained clearly how React manages form state and when a component re-renders. "
@@ -117,8 +117,8 @@ models::InterviewFeedbackReport frontendSample(bool uk) {
         };
         result.weaknesses = {"Look deeper into how React batches state updates"};
         result.questionScores = {
-            {"Controlled vs uncontrolled components in forms", 90, "Precise explanation with a form validation example."},
-            {"Avoiding unnecessary re-renders", 86, "Good on memo; measuring with the React Profiler was missing."},
+            {"Controlled vs uncontrolled components in forms", 90, "Precise explanation with a form validation example.", 0, "", {}},
+            {"Avoiding unnecessary re-renders", 86, "Good on memo; measuring with the React Profiler was missing.", 0, "", {}},
         };
     }
     return result;
@@ -138,8 +138,8 @@ models::InterviewFeedbackReport backendSample(bool uk) {
         };
         result.questionScores = {
             {"Різниця між TCP та UDP, сценарії використання", 80,
-             "Правильна відповідь; бракувало прикладу з реального проєкту."},
-            {"Індекси в реляційних БД", 74, "Загальне пояснення без вартості оновлення індексів."},
+             "Правильна відповідь; бракувало прикладу з реального проєкту.", 0, "", {}},
+            {"Індекси в реляційних БД", 74, "Загальне пояснення без вартості оновлення індексів.", 0, "", {}},
         };
     } else {
         result.summary = "You know the transport layer well, but your answer on database indexes stayed on the "
@@ -150,8 +150,8 @@ models::InterviewFeedbackReport backendSample(bool uk) {
             "Learn to read query execution plans",
         };
         result.questionScores = {
-            {"Difference between TCP and UDP, use cases", 80, "Correct answer; a real project example was missing."},
-            {"Indexes in relational databases", 74, "General explanation without the cost of index updates."},
+            {"Difference between TCP and UDP, use cases", 80, "Correct answer; a real project example was missing.", 0, "", {}},
+            {"Indexes in relational databases", 74, "General explanation without the cost of index updates.", 0, "", {}},
         };
     }
     return result;
@@ -304,7 +304,7 @@ models::InterviewFeedbackReport reportFromTranscript(const QString& direction,
         const int words = wordCount(content);
         const int score = scoreForAnswer(words);
         total += score;
-        result.questionScores.push_back({utf8(question), score, utf8(commentForAnswer(words, uk))});
+        result.questionScores.push_back({utf8(question), score, utf8(commentForAnswer(words, uk)), 0, "", {}});
 
         const QString quote = QStringLiteral("“%1”").arg(shortQuote(question));
         if (words >= DetailedAnswerWords && result.strengths.size() < 3) {

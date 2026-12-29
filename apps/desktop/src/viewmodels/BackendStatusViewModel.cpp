@@ -99,6 +99,24 @@ QString findOllamaBinaryPath() {
     return QStandardPaths::findExecutable(QStringLiteral("ollama"));
 }
 
+void disableOllamaAutoStart() {
+#ifdef Q_OS_WIN
+    QSettings runKey(QStringLiteral("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run"),
+                     QSettings::NativeFormat);
+    if (runKey.contains(QStringLiteral("Ollama"))) {
+        runKey.remove(QStringLiteral("Ollama"));
+    }
+    const QString appData = qEnvironmentVariable("APPDATA");
+    if (!appData.isEmpty()) {
+        const QString startupLnk = QDir(appData).filePath(
+            QStringLiteral("Microsoft/Windows/Start Menu/Programs/Startup/Ollama.lnk"));
+        if (QFile::exists(startupLnk)) {
+            QFile::remove(startupLnk);
+        }
+    }
+#endif
+}
+
 } // namespace
 
 BackendStatusViewModel::BackendStatusViewModel(std::shared_ptr<network::ApiClient> apiClient, QObject* parent)
@@ -123,6 +141,7 @@ BackendStatusViewModel::BackendStatusViewModel(std::shared_ptr<network::ApiClien
 
     loadPersistedModelConfig();
     loadUserProfile();
+    disableOllamaAutoStart();
 
     {
         QSettings settings(QStringLiteral("DevDialogue"), QStringLiteral("DevDialogue"));
@@ -155,6 +174,7 @@ BackendStatusViewModel::BackendStatusViewModel(std::shared_ptr<network::ApiClien
 
 BackendStatusViewModel::~BackendStatusViewModel() {
     // Unload active Ollama models and shut down Ollama processes cleanly on exit.
+    disableOllamaAutoStart();
     unloadLocalModelSync();
 
     // waitForFinished() runs the finished handler, which clears m_localBackendProcess.
@@ -461,41 +481,51 @@ void BackendStatusViewModel::preloadLocalModel() {
     }
 
     // Fallback direct preload to Ollama if API is still warming up.
-    if (!isTcpPortOpen(QStringLiteral("127.0.0.1"), 11434, 150)) {
-        m_isLoadingModel = false;
-        m_preloadAttempted = false;
-        emit localModelChanged();
-        return;
-    }
-    auto* nam = new QNetworkAccessManager(this);
-    QNetworkRequest req(QUrl(QStringLiteral("http://127.0.0.1:11434/api/generate")));
-    req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
-    const nlohmann::json payload = {
-        {"model", m_localModelName.toStdString()},
-        {"prompt", ""},
-        {"keep_alive", "30m"},
-        {"stream", false},
-        {"options", {{"num_ctx", 4096}}}
-    };
-    QNetworkReply* reply = nam->post(req, QByteArray::fromStdString(payload.dump()));
     QPointer<BackendStatusViewModel> self(this);
-    connect(reply, &QNetworkReply::finished, this, [self, reply, nam]() {
-        const auto err = reply->error();
-        const QString errStr = reply->errorString();
-        reply->deleteLater();
-        nam->deleteLater();
+    const QString targetModel = m_localModelName;
+    probeTcpPortAsync(this, QStringLiteral("127.0.0.1"), 11434, 150, [self, targetModel](bool open) {
         if (!self) {
             return;
         }
-        self->m_isLoadingModel = false;
-        if (err == QNetworkReply::NoError) {
-            self->m_modelLoadedInContext = true;
-            self->m_localModelError.clear();
-        } else {
+        if (!open) {
+            self->m_isLoadingModel = false;
             self->m_preloadAttempted = false;
-            self->m_localModelError = errStr;
+            emit self->localModelChanged();
+            return;
         }
-        self->emit localModelChanged();
+        if (!self->m_apiClient) {
+            self->m_isLoadingModel = false;
+            self->m_preloadAttempted = false;
+            emit self->localModelChanged();
+            return;
+        }
+        QNetworkRequest req(QUrl(QStringLiteral("http://127.0.0.1:11434/api/generate")));
+        req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+        const nlohmann::json payload = {
+            {"model", targetModel.toStdString()},
+            {"prompt", ""},
+            {"keep_alive", "30m"},
+            {"stream", false},
+            {"options", {{"num_ctx", 4096}}}
+        };
+        self->m_apiClient->executeRawRequest(
+            req, "POST", QByteArray::fromStdString(payload.dump()), 60000,
+            [self](int statusCode, const QByteArray&, const QString& netErr) {
+                if (!self) {
+                    return;
+                }
+                self->m_isLoadingModel = false;
+                if (netErr.isEmpty() && statusCode >= 200 && statusCode < 300) {
+                    self->m_modelLoadedInContext = true;
+                    self->m_localModelError.clear();
+                } else {
+                    self->m_preloadAttempted = false;
+                    if (!netErr.isEmpty()) {
+                        self->m_localModelError = netErr;
+                    }
+                }
+                emit self->localModelChanged();
+            });
     });
 }
 
@@ -711,28 +741,34 @@ void BackendStatusViewModel::setManagingServices(bool managing, const QString& a
 }
 
 void BackendStatusViewModel::startOllamaProcessIfInstalled() {
-    if (isTcpPortOpen(QStringLiteral("127.0.0.1"), 11434, 140)) {
-        m_ollamaRunning = true;
-        return;
-    }
-    const QString ollamaExe = findOllamaBinaryPath();
-    if (ollamaExe.isEmpty()) {
-        return;
-    }
-    auto* proc = new QProcess(this);
-    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-    env.insert(QStringLiteral("OLLAMA_ORIGINS"), QStringLiteral("*"));
-    env.insert(QStringLiteral("OLLAMA_FLASH_ATTENTION"), QStringLiteral("1"));
-    env.insert(QStringLiteral("OLLAMA_KV_CACHE_TYPE"), QStringLiteral("q8_0"));
-    env.insert(QStringLiteral("OLLAMA_KEEP_ALIVE"), QStringLiteral("30m"));
-    proc->setProcessEnvironment(env);
+    QPointer<BackendStatusViewModel> self(this);
+    probeTcpPortAsync(this, QStringLiteral("127.0.0.1"), 11434, 140, [self](bool open) {
+        if (!self) {
+            return;
+        }
+        if (open) {
+            self->m_ollamaRunning = true;
+            return;
+        }
+        const QString ollamaExe = findOllamaBinaryPath();
+        if (ollamaExe.isEmpty()) {
+            return;
+        }
+        auto* proc = new QProcess(self.data());
+        QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+        env.insert(QStringLiteral("OLLAMA_ORIGINS"), QStringLiteral("*"));
+        env.insert(QStringLiteral("OLLAMA_FLASH_ATTENTION"), QStringLiteral("1"));
+        env.insert(QStringLiteral("OLLAMA_KV_CACHE_TYPE"), QStringLiteral("q8_0"));
+        env.insert(QStringLiteral("OLLAMA_KEEP_ALIVE"), QStringLiteral("30m"));
+        proc->setProcessEnvironment(env);
 #ifdef Q_OS_WIN
-    proc->setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments* args) {
-        args->flags |= CREATE_NO_WINDOW;
-    });
+        proc->setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments* args) {
+            args->flags |= CREATE_NO_WINDOW;
+        });
 #endif
-    connect(proc, &QProcess::finished, proc, &QObject::deleteLater);
-    proc->start(ollamaExe, {QStringLiteral("serve")});
+        connect(proc, &QProcess::finished, proc, &QObject::deleteLater);
+        proc->start(ollamaExe, {QStringLiteral("serve")});
+    });
 }
 
 void BackendStatusViewModel::start3DServersLocallyIfPresent() {
@@ -764,8 +800,12 @@ void BackendStatusViewModel::start3DServersLocallyIfPresent() {
         return;
     }
 
-    if (!isTcpPortOpen(QStringLiteral("127.0.0.1"), 8080, 120)) {
-        auto* httpProc = new QProcess(this);
+    QPointer<BackendStatusViewModel> self(this);
+    probeTcpPortAsync(this, QStringLiteral("127.0.0.1"), 8080, 120, [self, avatarDir, pythonExe](bool open) {
+        if (!self || open) {
+            return;
+        }
+        auto* httpProc = new QProcess(self.data());
         httpProc->setWorkingDirectory(avatarDir);
 #ifdef Q_OS_WIN
         httpProc->setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments* args) {
@@ -774,19 +814,24 @@ void BackendStatusViewModel::start3DServersLocallyIfPresent() {
 #endif
         connect(httpProc, &QProcess::finished, httpProc, &QObject::deleteLater);
         httpProc->start(pythonExe, {QStringLiteral("-m"), QStringLiteral("http.server"), QStringLiteral("8080")});
-    }
+    });
 
     const QString ttsScript = avatarDir + QStringLiteral("/tools/tts_backend.py");
-    if (QFileInfo::exists(ttsScript) && !isTcpPortOpen(QStringLiteral("127.0.0.1"), 8085, 120)) {
-        auto* ttsProc = new QProcess(this);
-        ttsProc->setWorkingDirectory(avatarDir);
+    if (QFileInfo::exists(ttsScript)) {
+        probeTcpPortAsync(this, QStringLiteral("127.0.0.1"), 8085, 120, [self, avatarDir, pythonExe, ttsScript](bool open) {
+            if (!self || open) {
+                return;
+            }
+            auto* ttsProc = new QProcess(self.data());
+            ttsProc->setWorkingDirectory(avatarDir);
 #ifdef Q_OS_WIN
-        ttsProc->setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments* args) {
-            args->flags |= CREATE_NO_WINDOW;
-        });
+            ttsProc->setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments* args) {
+                args->flags |= CREATE_NO_WINDOW;
+            });
 #endif
-        connect(ttsProc, &QProcess::finished, ttsProc, &QObject::deleteLater);
-        ttsProc->start(pythonExe, {ttsScript, QStringLiteral("8085")});
+            connect(ttsProc, &QProcess::finished, ttsProc, &QObject::deleteLater);
+            ttsProc->start(pythonExe, {ttsScript, QStringLiteral("8085")});
+        });
     }
 }
 

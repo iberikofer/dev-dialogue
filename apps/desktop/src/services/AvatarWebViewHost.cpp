@@ -387,8 +387,9 @@ void AvatarWebViewHost::ensureInitialized() {
             m_impl->loaderDll = LoadLibraryW(L"WebView2Loader.dll");
         }
         if (m_impl->loaderDll) {
-            m_impl->createEnv = reinterpret_cast<CreateEnvWithOptsFn>(
+            void* createEnvRaw = reinterpret_cast<void*>(
                 GetProcAddress(m_impl->loaderDll, "CreateCoreWebView2EnvironmentWithOptions"));
+            m_impl->createEnv = reinterpret_cast<CreateEnvWithOptsFn>(createEnvRaw);
         }
     }
     if (!m_impl->createEnv) {

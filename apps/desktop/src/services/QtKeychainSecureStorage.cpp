@@ -91,16 +91,13 @@ bool QtKeychainSecureStorage::deleteCredential(std::string_view key) {
     m_memoryCache.erase(keyStr);
 
 #ifdef HAS_QTKEYCHAIN
-    QKeychain::DeletePasswordJob job(QString::fromStdString(m_serviceName));
-    job.setAutoDelete(false);
-    job.setKey(QString::fromStdString(keyStr));
-
-    QEventLoop loop;
-    QObject::connect(&job, &QKeychain::Job::finished, &loop, &QEventLoop::quit);
-    job.start();
-    loop.exec();
-
-    return job.error() == QKeychain::NoError;
+    // Delete asynchronously so token clearing (e.g. demo login/logout) never blocks the UI thread
+    // in a nested QEventLoop waiting on Windows Credential Manager.
+    auto* job = new QKeychain::DeletePasswordJob(QString::fromStdString(m_serviceName));
+    job->setAutoDelete(true);
+    job->setKey(QString::fromStdString(keyStr));
+    job->start();
+    return true;
 #else
     return true;
 #endif
