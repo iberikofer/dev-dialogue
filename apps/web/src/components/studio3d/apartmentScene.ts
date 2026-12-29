@@ -38,7 +38,6 @@ import {
   createWallPosterTexture,
   createWoodPbrTextures,
 } from './textures';
-import { AvatarStudioHandle, createAvatarStudio } from './avatarStudio';
 
 export interface StudioAnchorProjection {
   id: StudioIntentId;
@@ -46,6 +45,8 @@ export interface StudioAnchorProjection {
   y: number;
   visible: boolean;
 }
+
+export type StudioLoadStage = 'ibl' | 'textures' | 'room' | 'shaders' | 'ready';
 
 export interface StudioSceneCallbacks {
   initialAllLightsOn?: boolean;
@@ -66,7 +67,7 @@ export interface StudioSceneCallbacks {
   onAuthorLinkHover?: (link: { label: string; href: string } | null) => void;
   onAuthorFrameFocus?: (index: number | null) => void;
   onAnchorsProject?: (anchors: StudioAnchorProjection[]) => void;
-  onLoadProgress?: (percent: number) => void;
+  onLoadProgress?: (percent: number, stage?: StudioLoadStage) => void;
   onReady?: () => void;
 }
 
@@ -83,6 +84,7 @@ export interface StudioSceneController {
   setPhoneScreenBlack: (black: boolean) => void;
   focusAuthorFrame: (index: number | null) => void;
   setIntroHoverLocked: (locked: boolean) => void;
+  onLoaderHidden: () => void;
   dispose: () => void;
 }
 
@@ -563,14 +565,21 @@ export function mountApartmentStudio(
   scene.fog = new THREE.FogExp2(0x0a0f18, 0.026);
 
   // ---------------------------------------------------------------------------
-  // Startup State (IBL + Avatar preloading start after first yieldToMain)
+  // Startup State (poster & MP4 video load lazily AFTER loader disappears)
   // ---------------------------------------------------------------------------
   let disposed = false;
   let sceneBuilt = false;
-  let avatarLoaded = false;
-  let avatarStudio: AvatarStudioHandle | null = null;
-  let pendingClip = STUDIO_INTENTS[0].avatarClip;
-  let onAvatarReadyCallback: (() => void) | null = null;
+  let loaderHidden = false;
+  let posterRequested = false;
+  let posterLoaded = false;
+  let posterFade = 0;
+  let posterTex: THREE.Texture | null = null;
+  let videoEl: HTMLVideoElement | null = null;
+  let videoTex: THREE.VideoTexture | null = null;
+  let videoFrameReady = false;
+  let videoFade = 0;
+  let videoPlayingRequested = false;
+  let videoPrewarmTimer = 0;
 
   const camera = new THREE.PerspectiveCamera(
     compactInit ? STUDIO_INTENTS[0].mobileFov : STUDIO_INTENTS[0].fov,
@@ -612,7 +621,17 @@ export function mountApartmentStudio(
     return t;
   };
 
-  const yieldToMain = () => new Promise<void>((r) => window.requestAnimationFrame(() => r()));
+  const yieldToMain = () =>
+    new Promise<void>((resolve) => {
+      window.setTimeout(() => {
+        window.requestAnimationFrame(() => resolve());
+      }, 0);
+    });
+  const reportProgress = (percent: number, stage: StudioLoadStage) => {
+    if (!disposed) {
+      callbacks.onLoadProgress?.(percent, stage);
+    }
+  };
   const cleanupFns: Array<() => void> = [];
   let liveController: Omit<StudioSceneController, 'dispose'> | null = null;
   let queuedIntent: StudioIntentId | null = null;
@@ -632,6 +651,7 @@ export function mountApartmentStudio(
   let candleGlowT = 0;
   let phoneHovered = false;
   let focusedAuthorIndex: number | null = null;
+  let hoveredAuthorIndex: number | null = null;
   let frameHovered = false;
   let introHoverLocked = false;
   const phoneRestWorldPos = new THREE.Vector3();
@@ -643,6 +663,7 @@ export function mountApartmentStudio(
   let lastFlyReported = 0;
 
   (async function initScene() {
+    reportProgress(16, 'ibl');
     await yieldToMain();
     if (disposed) return;
 
@@ -650,19 +671,7 @@ export function mountApartmentStudio(
     const envTex = trackTex(createTwilightReflectionEnv(renderer));
     scene.environment = envTex;
     scene.environmentIntensity = 0.48;
-
-    // Kick off /models/interviewer.glb download + Meshopt decode immediately IN PARALLEL with room construction!
-    const avatarPromise = createAvatarStudio(
-      envTex,
-      (pct) => {
-        if (!disposed) callbacks.onLoadProgress?.(pct);
-      },
-      () => {
-        avatarLoaded = true;
-        onAvatarReadyCallback?.();
-      },
-      compactInit
-    );
+    reportProgress(22, 'textures');
 
     await yieldToMain();
     if (disposed) return;
@@ -670,7 +679,8 @@ export function mountApartmentStudio(
     // ---------------------------------------------------------------------------
     // PBR Materials Library
     // ---------------------------------------------------------------------------
-  const woodRes = compactInit ? 512 : 1024;
+  // Small placeholder resolution since real photographic .webp maps replace these right after startup
+  const woodRes = 256;
   const floorPbr = createWoodPbrTextures(
     {
       baseColors: ['#70533b', '#664a34', '#785a40', '#5e432e', '#6c4f38'],
@@ -686,6 +696,7 @@ export function mountApartmentStudio(
   trackTex(floorPbr.map);
   trackTex(floorPbr.bumpMap);
   trackTex(floorPbr.roughnessMap);
+  reportProgress(26, 'textures');
   await yieldToMain();
   if (disposed) return;
 
@@ -704,6 +715,7 @@ export function mountApartmentStudio(
   trackTex(walnutPbr.map);
   trackTex(walnutPbr.bumpMap);
   trackTex(walnutPbr.roughnessMap);
+  reportProgress(30, 'textures');
   await yieldToMain();
   if (disposed) return;
 
@@ -722,6 +734,7 @@ export function mountApartmentStudio(
   trackTex(oakPbr.map);
   trackTex(oakPbr.bumpMap);
   trackTex(oakPbr.roughnessMap);
+  reportProgress(34, 'textures');
   await yieldToMain();
   if (disposed) return;
 
@@ -729,18 +742,28 @@ export function mountApartmentStudio(
   trackTex(plasterPbr.map);
   trackTex(plasterPbr.bumpMap);
   trackTex(plasterPbr.roughnessMap);
+  reportProgress(38, 'textures');
+  await yieldToMain();
+  if (disposed) return;
 
   const rugTex = createFabricTextures('#2b313d', '#f2b458', maxAniso, true);
   trackTex(rugTex.map);
   trackTex(rugTex.bumpMap);
+  reportProgress(41, 'textures');
+  await yieldToMain();
+  if (disposed) return;
 
   const boucleTex = createFabricTextures('#334e45', '#d9a452', maxAniso, false);
   trackTex(boucleTex.map);
   trackTex(boucleTex.bumpMap);
+  reportProgress(44, 'textures');
+  await yieldToMain();
+  if (disposed) return;
 
   const chairFabricTex = createFabricTextures('#273040', '#60a5fa', maxAniso, false);
   trackTex(chairFabricTex.map);
   trackTex(chairFabricTex.bumpMap);
+  reportProgress(48, 'room');
   await yieldToMain();
   if (disposed) return;
 
@@ -786,30 +809,42 @@ export function mountApartmentStudio(
   const brushedMetalPbr = createBrushedMetalPbrTextures(maxAniso);
   trackTex(brushedMetalPbr.bumpMap);
   trackTex(brushedMetalPbr.roughnessMap);
+  await yieldToMain();
+  if (disposed) return;
 
   const deskPadLeatherPbr = createLeatherPbrTextures('#171b24', maxAniso, false);
   trackTex(deskPadLeatherPbr.map);
   trackTex(deskPadLeatherPbr.bumpMap);
   trackTex(deskPadLeatherPbr.roughnessMap);
+  await yieldToMain();
+  if (disposed) return;
 
   const laptopMatLeatherPbr = createLeatherPbrTextures('#1e1916', maxAniso, true);
   trackTex(laptopMatLeatherPbr.map);
   trackTex(laptopMatLeatherPbr.bumpMap);
   trackTex(laptopMatLeatherPbr.roughnessMap);
+  await yieldToMain();
+  if (disposed) return;
 
   const bookLeatherPbr = createLeatherPbrTextures('#2d1e17', maxAniso, false);
   trackTex(bookLeatherPbr.map);
   trackTex(bookLeatherPbr.bumpMap);
   trackTex(bookLeatherPbr.roughnessMap);
+  await yieldToMain();
+  if (disposed) return;
 
   const stonewarePbr = createStonewarePbrTextures(maxAniso);
   trackTex(stonewarePbr.map);
   trackTex(stonewarePbr.bumpMap);
+  await yieldToMain();
+  if (disposed) return;
 
   const leafPbr = createLeafPbrTextures(maxAniso);
   trackTex(leafPbr.map);
   trackTex(leafPbr.bumpMap);
   trackTex(leafPbr.roughnessMap);
+  await yieldToMain();
+  if (disposed) return;
 
   const spunCopperTex = trackTex(createSpunCopperTexture(maxAniso));
 
@@ -1075,6 +1110,7 @@ export function mountApartmentStudio(
     return mesh;
   }
 
+  reportProgress(52, 'room');
   await yieldToMain();
   if (disposed) return;
 
@@ -1456,6 +1492,7 @@ export function mountApartmentStudio(
   const rug = addRoundedBox(room, 3.7, 0.016, 2.75, 0.006, matRug, -0.82, 0.008, 0.65, false);
   rug.receiveShadow = true;
 
+  reportProgress(58, 'room');
   await yieldToMain();
   if (disposed) return;
 
@@ -1535,7 +1572,7 @@ export function mountApartmentStudio(
   biasStrip.position.set(0, 0.39, -0.028);
   monitorGroup.add(biasStrip);
 
-  // Live 3D Avatar Video Tile Sub-Panel (aligned pixel-perfectly behind the rounded UI cutout!)
+  // Interviewer Video Tile Sub-Panel (poster first after loader hides, smooth crossfade to MP4 on Features)
   const avatarTileGeo = createCurvedSubPanelGeometry(
     monW,
     monH,
@@ -1549,13 +1586,28 @@ export function mountApartmentStudio(
   const avatarScreenMat = new THREE.MeshStandardMaterial({
     color: 0x050810,
     emissive: new THREE.Color(0xffffff),
-    emissiveIntensity: 0.88,
+    emissiveIntensity: 0.0,
     roughness: 0.72,
     metalness: 0.0,
   });
   const avatarScreenMesh = new THREE.Mesh(avatarTileGeo, avatarScreenMat);
   avatarScreenMesh.position.set(0, 0.39, 0.0004);
   monitorGroup.add(avatarScreenMesh);
+
+  const avatarVideoMat = new THREE.MeshStandardMaterial({
+    color: 0x000000,
+    emissive: new THREE.Color(0xffffff),
+    emissiveIntensity: 0.88,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    roughness: 0.72,
+    metalness: 0.0,
+  });
+  const avatarVideoMesh = new THREE.Mesh(avatarTileGeo, avatarVideoMat);
+  avatarVideoMesh.position.set(0, 0.39, 0.0006);
+  avatarVideoMesh.visible = false;
+  monitorGroup.add(avatarVideoMesh);
 
   // Authentic Dev Dialogue Qt 6 Desktop UI Layer (cached static base + lightweight dynamic overlay)
   const monitorHud = createMonitorHudTexture(maxAniso, compactInit);
@@ -2114,6 +2166,7 @@ export function mountApartmentStudio(
   makeSpeaker(-0.56, 0.24);
   makeSpeaker(0.52, -0.26);
 
+  reportProgress(64, 'room');
   await yieldToMain();
   if (disposed) return;
 
@@ -2778,6 +2831,7 @@ export function mountApartmentStudio(
   shadeRim.position.y = -0.106;
   dlHead.add(shadeRim);
 
+  reportProgress(70, 'room');
   await yieldToMain();
   if (disposed) return;
 
@@ -3399,6 +3453,7 @@ export function mountApartmentStudio(
   // ---------------------------------------------------------------------------
   // 4. ZONE 5: FAQ (Cozy Boucle Armchair + Oak Coffee Table + Open Notebook + Floor Lamp)
   // ---------------------------------------------------------------------------
+  reportProgress(76, 'room');
   await yieldToMain();
   if (disposed) return;
   const faqZone = new THREE.Group();
@@ -4117,6 +4172,7 @@ export function mountApartmentStudio(
   );
   scene.add(dustMotes);
 
+  reportProgress(81, 'room');
   await yieldToMain();
   if (disposed) return;
 
@@ -4389,25 +4445,65 @@ export function mountApartmentStudio(
     roughness: 0.48,
     metalness: 0.06,
   });
+  // Static brushed-gold material for all 4 gallery picture-light bars (no moving sheen band).
+  const picLightBarMat = new THREE.MeshStandardMaterial({
+    color: 0xc9a33c,
+    roughness: 0.62,
+    metalness: 0.55,
+    envMapIntensity: 0.6,
+  });
+  // Oleksandr's baroque gold frame: subtle uniform warm luster pulse (no right-to-left traveling dot).
   const baroqueGoldMat = new THREE.MeshStandardMaterial({
-    color: 0xd4af37,
-    roughness: 0.24,
-    metalness: 0.86,
+    color: 0xc9a33c,
+    roughness: 0.62,
+    metalness: 0.55,
+    envMapIntensity: 0.6,
+    emissive: 0xffd56a,
+    emissiveIntensity: 0.08,
+  });
+  const baroqueGoldTopRightMat = new THREE.MeshStandardMaterial({
+    color: 0xb38d2d,
+    roughness: 0.94,
+    metalness: 0.18,
+    envMapIntensity: 0.28,
+    emissive: 0xffd56a,
+    emissiveIntensity: 0.05,
   });
   const titaniumFrameMat = new THREE.MeshStandardMaterial({
     color: 0x262c38,
     roughness: 0.32,
     metalness: 0.72,
   });
-  const brickFrameTex = trackTex(createBrickFrameTexture(maxAniso));
+  const brickFrame = createBrickFrameTexture(maxAniso);
+  trackTex(brickFrame.map);
+  trackTex(brickFrame.emissiveMap);
+  trackTex(brickFrame.glowMap);
   const brickFrameMat = new THREE.MeshStandardMaterial({
-    map: brickFrameTex,
+    map: brickFrame.map,
+    emissive: 0xffffff,
+    emissiveMap: brickFrame.emissiveMap,
+    emissiveIntensity: 0,
     roughness: 0.78,
     metalness: 0.04,
   });
+  // Additive pre-blurred halo plane: delivers a silky threshold-free white glow regardless of room lights / bloomPass.
+  const brickGlowMat = new THREE.MeshBasicMaterial({
+    map: brickFrame.glowMap,
+    color: 0xffffff,
+    transparent: true,
+    opacity: 0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
   const rgbShimmerUniforms = { uTime: { value: 0 } };
-  const cyberpunkMat = new THREE.ShaderMaterial({
-    uniforms: rgbShimmerUniforms,
+  // Yaroslav's middle-step symmetric beam shader:
+  // Order: Red -> Cyan-Blue -> Lime-Green -> Yellow -> Red (Yellow and Blue never touch!)
+  const yaroslavStepUniforms = {
+    uTime: rgbShimmerUniforms.uTime,
+    uFrameCenter: { value: new THREE.Vector3(-0.12 - 0.84, 2.08, -2.31) },
+  };
+  const yaroslavBeamMat = new THREE.ShaderMaterial({
+    uniforms: yaroslavStepUniforms,
     vertexShader: `
       varying vec3 vWorldPos;
       void main() {
@@ -4418,23 +4514,93 @@ export function mountApartmentStudio(
     `,
     fragmentShader: `
       uniform float uTime;
+      uniform vec3 uFrameCenter;
       varying vec3 vWorldPos;
+
+      vec3 paletteColor(int idx) {
+        // Deep saturated ACES-safe linear RGB so colors stay vivid (never pastel/bleached) under lights or bloom
+        if (idx == 0) return vec3(0.72, 0.015, 0.025); // Rich Crimson Red
+        if (idx == 1) return vec3(0.00, 0.36, 0.84);   // Vivid Cyan-Blue
+        if (idx == 2) return vec3(0.14, 0.68, 0.01);   // Vibrant Lime-Green
+        return vec3(0.84, 0.56, 0.00);                 // Rich Golden Yellow
+      }
+
       void main() {
-        float wave = 0.5 + 0.5 * sin(vWorldPos.x * 5.0 - uTime * 1.4 + vWorldPos.y * 3.0);
-        vec3 cyan = vec3(0.08, 0.88, 0.92);
-        vec3 red = vec3(0.95, 0.18, 0.28);
-        vec3 col = mix(cyan, red, smoothstep(0.25, 0.85, wave));
-        gl_FragColor = vec4(col, 1.0);
+        vec2 lp = vWorldPos.xy - uFrameCenter.xy;
+        // Middle step centerline half-extents (matches mitered baguette Step 2: hw=0.211, hh=0.281)
+        float hw = 0.211;
+        float hh = 0.281;
+        float halfP = 2.0 * (hw + hh);
+        // Split symmetrically along exact 45-degree corner diagonals from top-left (q=0) to bottom-right (q=1)
+        bool horizRail = (abs(lp.y) - hh) > (abs(lp.x) - hw);
+        float d;
+        if (horizRail) {
+          if (lp.y >= 0.0) {
+            d = clamp(lp.x + hw, 0.0, 2.0 * hw);                // Top rail: TL -> TR
+          } else {
+            d = 2.0 * hh + clamp(lp.x + hw, 0.0, 2.0 * hw);     // Bottom rail: BL -> BR
+          }
+        } else {
+          if (lp.x <= 0.0) {
+            d = clamp(hh - lp.y, 0.0, 2.0 * hh);                // Left rail: TL -> BL
+          } else {
+            d = 2.0 * hw + clamp(hh - lp.y, 0.0, 2.0 * hh);     // Right rail: TR -> BR
+          }
+        }
+        float q = clamp(d / halfP, 0.0, 1.0);
+
+        float phaseDur = 2.6;
+        float totalT = uTime / phaseDur;
+        float phaseF = mod(totalT, 4.0);
+        int idx = int(floor(phaseF));
+        float u = fract(phaseF);
+        int nextIdx = idx + 1;
+        if (nextIdx >= 4) nextIdx = 0;
+
+        // Alternate diagonal sweep direction every phase:
+        // 0: Red->Blue (TL->BR), 1: Blue->Green (BR->TL), 2: Green->Yellow (TL->BR), 3: Yellow->Red (BR->TL)
+        float p = (idx == 0 || idx == 2) ? q : (1.0 - q);
+
+        vec3 bgCol = paletteColor(idx);
+        vec3 nextCol = paletteColor(nextIdx);
+
+        // Travel cleanly from behind the entry corner (-0.26) past the exit corner (1.26)
+        // so converging lines visibly enter the corner and vanish completely before resting.
+        float travelStart = 0.06;
+        float travelEnd = 0.84;
+        float travelT = clamp((u - travelStart) / (travelEnd - travelStart), 0.0, 1.0);
+        float head = mix(-0.26, 1.26, travelT);
+
+        // Strictly ascending smoothstep edges (GLSL ES safe) to repaint cleanly behind the traveling beam
+        float fillMask = 1.0 - smoothstep(head - 0.10, head + 0.015, p);
+        vec3 baseCol = mix(bgCol, nextCol, fillMask);
+
+        // Vivid saturated comet beam (uses safe squaring to avoid pow(negative, 2.0) NaN/flicker on WebGL)
+        float dist = p - head;
+        float coreD = dist / 0.042;
+        float haloD = dist / 0.085;
+        float core = exp(-coreD * coreD);
+        float halo = exp(-haloD * haloD);
+        // Strictly 0 before leaving entry corner and after sinking into exit corner (zero lingering glow)
+        float beamActive = smoothstep(-0.26, -0.14, head) * (1.0 - smoothstep(1.12, 1.26, head));
+
+        vec3 beamCol = mix(nextCol, vec3(1.0, 0.98, 0.95), 0.22);
+        // Uniform time breath on baseCol only (independent of nextCol & p) ensures a seamless phase boundary
+        vec3 finalCol = baseCol * (0.82 + 0.025 * sin(uTime * 2.2))
+          + beamCol * (halo * 0.34 + core * 0.56) * beamActive;
+        gl_FragColor = vec4(finalCol, 1.0);
       }
     `,
   });
-  const cyberYellowMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
+  // Anti-reflective museum glass: removes the milky haze over photos and dark plaque typography.
   const frameGlassMat = new THREE.MeshStandardMaterial({
-    color: 0xdbeafe,
+    color: 0xffffff,
     transparent: true,
-    opacity: 0.12,
-    roughness: 0.48,
-    metalness: 0.02,
+    opacity: 0.035,
+    roughness: 0.14,
+    metalness: 0.05,
+    envMapIntensity: 0.35,
+    depthWrite: false,
   });
 
   const rgbPerimeterMat = new THREE.ShaderMaterial({
@@ -4457,12 +4623,14 @@ export function mountApartmentStudio(
       }
       void main() {
         float phase = fract(vWorldPos.x * 1.45 - uTime * 0.22);
-        vec3 col = hsv2rgb(vec3(phase, 0.82, 0.95));
+        // Controlled linear luminance so Vitalii's RGB rainbow stays vividly saturated under bloom/full lights
+        vec3 col = hsv2rgb(vec3(phase, 0.96, 0.62));
         gl_FragColor = vec4(col, 1.0);
       }
     `,
   });
 
+  reportProgress(86, 'room');
   await yieldToMain();
   if (disposed) return;
 
@@ -4471,13 +4639,14 @@ export function mountApartmentStudio(
       x: -0.84,
       name: 'YAROSLAV SYCH',
       roleUk: 'ТІМ ЛІД · ДОКУМЕНТАЦІЯ',
-      descUk: 'Візія, документація та практична й теоретична участь у всіх частинах проєкту',
+      descUk: 'Візія, харнес агента, документація та практична/теоретична участь у всіх частинах проєкту',
       roleEn: 'TEAM LEAD · DOCUMENTATION',
-      descEn: 'Vision, documentation & hands-on involvement across every part of the project',
+      descEn: 'Vision, agent harness, documentation & practical/theoretical involvement in all parts of the project',
       email: 'yaroslav.sych.official@gmail.com',
       github: 'github.com/iberikofer',
       githubUrl: 'https://github.com/iberikofer',
-      accent: '#4ade80',
+      photoUrl: '/team/yaroslav.png',
+      accent: '#69d719',
       style: 'titanium' as const,
       roleStyle: 'solid' as const,
     },
@@ -4485,12 +4654,13 @@ export function mountApartmentStudio(
       x: -0.28,
       name: 'OLEKSANDR KOVAL',
       roleUk: 'ШІ · 3Д',
-      descUk: 'AI-пайплайн, 3D-аватар та інтерактивна сцена',
+      descUk: 'AI-пайплайн, локальні й хмарні LLM, STT/TTS, 3D-аватар та інтерактивна сцена',
       roleEn: 'AI · 3D',
-      descEn: 'AI Harness, 3D Avatar & Interactive Scene',
+      descEn: 'AI pipeline, local & cloud LLMs, STT/TTS, 3D avatar & interactive studio scene',
       email: 'oleksandr.kov.dm@gmail.com',
       github: 'github.com/oleksandkov',
       githubUrl: 'https://github.com/oleksandkov',
+      photoUrl: '/team/oleksandr.png',
       accent: '#fbbf24',
       style: 'baroque' as const,
       roleStyle: 'solid' as const,
@@ -4499,29 +4669,29 @@ export function mountApartmentStudio(
       x: 0.28,
       name: 'RUDENKO DANYIL',
       roleUk: 'БЕКЕНД · АРХІТЕКТУРА',
-      descUk: '.NET 9 API, SQLCipher та хмарна синхронізація',
+      descUk: '.NET 9 API, PostgreSQL, JWT, SQLCipher, хмарна синхронізація й автотести',
       roleEn: 'BACKEND · ARCHITECTURE',
-      descEn: '.NET 9 API, SQLCipher & Cloud Sync',
+      descEn: '.NET 9 API, PostgreSQL, JWT, SQLCipher, cloud sync & automated test suites',
       email: 'twnckc@gmail.com',
       github: 'github.com/DidoraRudenko',
       githubUrl: 'https://github.com/DidoraRudenko',
       accent: '#c85a44',
       style: 'brick' as const,
-      roleStyle: 'brick' as const,
+      roleStyle: 'solid' as 'solid' | 'brick' | 'rgb',
     },
     {
       x: 0.84,
       name: 'KAPLANSKYI VITALII',
       roleUk: 'UI/UX · ВЕБ/ДЕСКТОП',
-      descUk: 'Qt 6 Desktop, Next.js Web та дизайн-система',
+      descUk: 'Qt 6 Desktop, Next.js Web, дизайн-система, адаптивні екрани та локалізація',
       roleEn: 'UI/UX · WEB/DESKTOP',
-      descEn: 'Qt 6 Desktop, Next.js Web & Design System',
+      descEn: 'Qt 6 Desktop, Next.js Web, design system, responsive UI & UK/EN localization',
       email: 'peakmartial0@gmail.com',
       github: 'github.com/immmn',
       githubUrl: 'https://github.com/immmn',
       accent: '#38bdf8',
       style: 'rgb' as const,
-      roleStyle: 'rgb' as const,
+      roleStyle: 'solid' as 'solid' | 'brick' | 'rgb',
     },
   ];
 
@@ -4529,10 +4699,54 @@ export function mountApartmentStudio(
   const fh = 0.58;
   const railT = 0.032;
   const railD = 0.042;
-  const authorPicLights: THREE.PointLight[] = [];
+  const authorWashMats: THREE.MeshBasicMaterial[] = [];
   const authorLedMats: THREE.MeshStandardMaterial[] = [];
   const authorLinkHitboxes: THREE.Mesh[] = [];
   const authorFrameHitboxes: THREE.Mesh[] = [];
+  const authorFocusBlends: number[] = [];
+
+  // Single shared rear wall-grazer PointLight that glides to the hovered/focused frame.
+  // Eliminates 7 PointLights from every room shader (prevents ANGLE/D3D11 compile hangs & boosts FPS!).
+  const authorHoverLight = new THREE.PointLight(0xffc368, 0, 1.9, 1.35);
+  authorHoverLight.position.set(-0.84, -0.39, -0.09);
+  authorHoverLight.castShadow = false;
+  authorWallGroup.add(authorHoverLight);
+  let lastActiveAuthorLightIdx = 0;
+
+  // Feathered vertical spotlight cone painted onto the walnut slats behind & BELOW each frame
+  const createGallerySpotWashTex = () => {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 512;
+    const ctx = c.getContext('2d')!;
+    ctx.clearRect(0, 0, c.width, c.height);
+
+    // Rich focused warm gallery pool descending far past the bottom edge of the frame onto the slats
+    const topCone = ctx.createRadialGradient(128, 92, 16, 128, 285, 235);
+    topCone.addColorStop(0.0, 'rgba(255, 228, 170, 0.98)');
+    topCone.addColorStop(0.28, 'rgba(255, 202, 122, 0.72)');
+    topCone.addColorStop(0.62, 'rgba(255, 178, 86, 0.36)');
+    topCone.addColorStop(1.0, 'rgba(255, 162, 68, 0.0)');
+    ctx.fillStyle = topCone;
+    ctx.fillRect(0, 0, c.width, c.height);
+
+    // Soft side fade so the beam forms a crisp vertical gallery pool on the slats
+    ctx.globalCompositeOperation = 'destination-in';
+    const sideMask = ctx.createLinearGradient(0, 0, c.width, 0);
+    sideMask.addColorStop(0.0, 'rgba(0,0,0,0)');
+    sideMask.addColorStop(0.16, 'rgba(0,0,0,1)');
+    sideMask.addColorStop(0.84, 'rgba(0,0,0,1)');
+    sideMask.addColorStop(1.0, 'rgba(0,0,0,0)');
+    ctx.fillStyle = sideMask;
+    ctx.fillRect(0, 0, c.width, c.height);
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.minFilter = THREE.LinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    return tex;
+  };
+  const gallerySpotWashTex = trackTex(createGallerySpotWashTex());
   const authorLocaleBindings: Array<{
     a: (typeof authorsData)[number];
     plaqueMat: THREE.MeshStandardMaterial;
@@ -4549,7 +4763,7 @@ export function mountApartmentStudio(
     authorWallGroup.add(fg);
 
     const frameHit = new THREE.Mesh(
-      new THREE.BoxGeometry(fw + 0.04, fh + 0.04, 0.06),
+      new THREE.BoxGeometry(a.style === 'titanium' ? 0.506 : fw + 0.04, a.style === 'titanium' ? 0.646 : fh + 0.04, 0.085),
       new THREE.MeshBasicMaterial({ visible: false })
     );
     frameHit.position.set(0, 0, railD / 2);
@@ -4565,13 +4779,138 @@ export function mountApartmentStudio(
       );
       brickBacking.position.set(0, 0, railD / 2);
       fg.add(brickBacking);
+      // Positioned cleanly between brick front (z=0.042) and opaque plaque front (z=0.043) so glow wraps only the mortar border.
+      const brickGlowOverlay = new THREE.Mesh(
+        new THREE.PlaneGeometry(fw, fh),
+        brickGlowMat
+      );
+      brickGlowOverlay.position.set(0, 0, railD + 0.0004);
+      fg.add(brickGlowOverlay);
+    } else if (a.style === 'titanium') {
+      // Classic mitered 3-stepped black baguette frame (45° corner seams + sloped chamfers like a real gallery molding):
+      // Sweeps a [inwardOffset, zHeight] profile around all 4 corners with unshared flat-faceted normals so every ridge catches light!
+      const buildMiteredBaguette = (
+        outerW: number,
+        outerH: number,
+        profile: Array<[number, number]>,
+        mat: THREE.Material,
+        facetShade?: number[]
+      ) => {
+        const hw = outerW * 0.5;
+        const hh = outerH * 0.5;
+        const corners: Array<[number, number, number, number]> = [
+          [-hw, hh, 1, -1],   // TL
+          [hw, hh, -1, -1],   // TR
+          [hw, -hh, -1, 1],   // BR
+          [-hw, -hh, 1, 1],   // BL
+        ];
+        const pos: number[] = [];
+        const cols: number[] = [];
+        const pushQuad = (
+          ax: number, ay: number, az: number,
+          bx: number, by: number, bz: number,
+          cx: number, cy: number, cz: number,
+          dx: number, dy: number, dz: number,
+          shade: number
+        ) => {
+          pos.push(ax, ay, az, bx, by, bz, cx, cy, cz);
+          pos.push(ax, ay, az, cx, cy, cz, dx, dy, dz);
+          if (facetShade) {
+            for (let k = 0; k < 6; k++) cols.push(shade, shade, shade);
+          }
+        };
+        for (let s = 0; s < 4; s++) {
+          const [c0x, c0y, d0x, d0y] = corners[s];
+          const [c1x, c1y, d1x, d1y] = corners[(s + 1) % 4];
+          // Give top/left ridges slightly brighter subtle catchlight vs bottom/right for real 3D sculptural depth
+          const sideBias = s === 0 ? 1.12 : s === 3 ? 0.92 : s === 1 ? 0.96 : 0.80;
+          for (let p = 0; p < profile.length - 1; p++) {
+            const [off0, z0] = profile[p];
+            const [off1, z1] = profile[p + 1];
+            const a0x = c0x + d0x * off0;
+            const a0y = c0y + d0y * off0;
+            const b0x = c1x + d1x * off0;
+            const b0y = c1y + d1y * off0;
+            const b1x = c1x + d1x * off1;
+            const b1y = c1y + d1y * off1;
+            const a1x = c0x + d0x * off1;
+            const a1y = c0y + d0y * off1;
+            const sVal = facetShade ? (facetShade[p] ?? 1.0) * sideBias : 1.0;
+            pushQuad(
+              a1x, a1y, z1,
+              b1x, b1y, z1,
+              b0x, b0y, z0,
+              a0x, a0y, z0,
+              sVal
+            );
+          }
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        if (facetShade) {
+          geo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+        }
+        geo.computeVertexNormals();
+        const mesh = new THREE.Mesh(geo, mat);
+        fg.add(mesh);
+      };
+
+      const outerW = 0.496;
+      const outerH = 0.636;
+      // Outer matte-black baguette stair with baked per-facet relief so every chamfer reads clearly straight-on
+      const outerProfile: Array<[number, number]> = [
+        [0.000, 0.000],
+        [0.000, 0.072],
+        [0.006, 0.082],
+        [0.020, 0.082],
+        [0.026, 0.068],
+        [0.029, 0.064],
+      ];
+      const outerShade = [0.46, 1.35, 0.92, 0.42, 0.68];
+      // Middle recessed animated beam channel (carries alternating TL<->BR diagonal shader)
+      const middleBeamProfile: Array<[number, number]> = [
+        [0.029, 0.064],
+        [0.032, 0.059],
+        [0.044, 0.059],
+        [0.047, 0.052],
+      ];
+      // Inner narrow baguette bezel stepping down right onto the portrait (proud of plaque front z=0.043)
+      const innerProfile: Array<[number, number]> = [
+        [0.047, 0.052],
+        [0.052, 0.046],
+        [0.062, 0.046],
+        [0.066, 0.038],
+      ];
+      const innerShade = [1.28, 0.85, 0.48];
+
+      // Readable dark graphite (never collapses into flat #000000) so the stepped baguette volume shines
+      const baguetteBlackMat = new THREE.MeshStandardMaterial({
+        color: 0x3b4352,
+        roughness: 0.44,
+        metalness: 0.46,
+        envMapIntensity: 1.2,
+        vertexColors: true,
+        side: THREE.DoubleSide,
+      });
+      const baguetteInnerMat = new THREE.MeshStandardMaterial({
+        color: 0x4b5568,
+        roughness: 0.38,
+        metalness: 0.50,
+        envMapIntensity: 1.28,
+        vertexColors: true,
+        side: THREE.DoubleSide,
+      });
+      const yaroslavBeamDoubleMat = yaroslavBeamMat;
+      yaroslavBeamDoubleMat.side = THREE.DoubleSide;
+
+      buildMiteredBaguette(outerW, outerH, outerProfile, baguetteBlackMat, outerShade);
+      buildMiteredBaguette(outerW, outerH, middleBeamProfile, yaroslavBeamDoubleMat);
+      buildMiteredBaguette(outerW, outerH, innerProfile, baguetteInnerMat, innerShade);
     } else {
       const outerMat =
         a.style === 'baroque'
           ? baroqueGoldMat
-          : a.style === 'titanium'
-            ? titaniumFrameMat
-            : solidWoodMat;
+          : solidWoodMat;
 
       const topRail = new THREE.Mesh(new THREE.BoxGeometry(fw, railT, railD), outerMat);
       topRail.position.set(0, fh / 2 - railT / 2, railD / 2);
@@ -4628,40 +4967,28 @@ export function mountApartmentStudio(
         [fw / 2 - 0.016, -fh / 2 + 0.016],
       ];
       corners.forEach(([cx, cy]) => {
-        const outerR = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.032, 0.016, 16), baroqueGoldMat);
+        // Tone down specular reflection on the top-right rosette so it matches the left corner without bloom glare.
+        const rosetteMat = cx > 0 && cy > 0 ? baroqueGoldTopRightMat : baroqueGoldMat;
+        const outerR = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.032, 0.016, 40), rosetteMat);
         outerR.rotation.x = Math.PI / 2;
         outerR.position.set(cx, cy, railD + 0.006);
-        const innerR = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.016, 0.012, 12), baroqueGoldMat);
+        const innerR = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.016, 0.012, 32), rosetteMat);
         innerR.rotation.x = Math.PI / 2;
         innerR.position.set(cx, cy, railD + 0.014);
         fg.add(outerR, innerR);
       });
 
-      // Top & bottom baroque crest medallions
+      // Top & bottom baroque crest medallions (tone down top crest to avoid white specular glare)
       [fh / 2 - 0.006, -fh / 2 + 0.006].forEach((cy) => {
-        const crest = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.028, 0.018, 12), baroqueGoldMat);
+        const crestMat = cy > 0 ? baroqueGoldTopRightMat : baroqueGoldMat;
+        const crest = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.028, 0.018, 48), crestMat);
         crest.rotation.x = Math.PI / 2;
         crest.scale.set(1.6, 1, 0.85);
         crest.position.set(0, cy, railD + 0.008);
         fg.add(crest);
       });
     } else if (a.style === 'titanium') {
-      // Cyberpunk cyan/turquoise <-> crimson-red animated perimeter + yellow corner pips
-      const barTop = new THREE.Mesh(new THREE.BoxGeometry(fw - 0.04, 0.008, 0.008), cyberpunkMat);
-      barTop.position.set(0, fh / 2 - 0.014, railD + 0.003);
-      const barBot = new THREE.Mesh(new THREE.BoxGeometry(fw - 0.04, 0.008, 0.008), cyberpunkMat);
-      barBot.position.set(0, -fh / 2 + 0.014, railD + 0.003);
-      const barLeft = new THREE.Mesh(new THREE.BoxGeometry(0.008, fh - 0.06, 0.008), cyberpunkMat);
-      barLeft.position.set(-fw / 2 + 0.014, 0, railD + 0.003);
-      const barRight = new THREE.Mesh(new THREE.BoxGeometry(0.008, fh - 0.06, 0.008), cyberpunkMat);
-      barRight.position.set(fw / 2 - 0.014, 0, railD + 0.003);
-      fg.add(barTop, barBot, barLeft, barRight);
-
-      const pipTL = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.008, 0.01), cyberYellowMat);
-      pipTL.position.set(-fw / 2 + 0.02, fh / 2 - 0.014, railD + 0.005);
-      const pipBR = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.008, 0.01), cyberYellowMat);
-      pipBR.position.set(fw / 2 - 0.02, -fh / 2 + 0.014, railD + 0.005);
-      fg.add(pipTL, pipBR);
+      // Stepped matte-black frame + animated middle-step beam shader are built above.
     }
 
     const texUk = trackTex(
@@ -4674,13 +5001,19 @@ export function mountApartmentStudio(
         maxAniso,
         a.roleStyle,
         a.email,
-        a.github
+        a.github,
+        a.photoUrl
       )
     );
+    // Matte photo-print finish with subtle soft self-illumination so portraits & text stay vivid without washout.
     const plaqueMat = new THREE.MeshStandardMaterial({
       map: texUk,
-      roughness: 0.42,
-      metalness: 0.05,
+      emissive: 0xffffff,
+      emissiveMap: texUk,
+      emissiveIntensity: 0.30,
+      roughness: 0.92,
+      metalness: 0.0,
+      envMapIntensity: 0.16,
     });
     const plaque = new THREE.Mesh(
       new THREE.BoxGeometry(fw - railT * 2.1, fh - railT * 2.1, 0.022),
@@ -4693,6 +5026,7 @@ export function mountApartmentStudio(
     emailHit.position.set(0, -0.171, 0.048);
     emailHit.userData.label = a.email;
     emailHit.userData.href = `mailto:${a.email}`;
+    emailHit.userData.authorIndex = idx;
     fg.add(emailHit);
     authorLinkHitboxes.push(emailHit);
 
@@ -4700,6 +5034,7 @@ export function mountApartmentStudio(
     githubHit.position.set(0, -0.201, 0.048);
     githubHit.userData.label = a.github;
     githubHit.userData.href = a.githubUrl;
+    githubHit.userData.authorIndex = idx;
     fg.add(githubHit);
     authorLinkHitboxes.push(githubHit);
 
@@ -4754,7 +5089,7 @@ export function mountApartmentStudio(
       new THREE.PlaneGeometry(fw - railT * 1.9, fh - railT * 1.9),
       frameGlassMat
     );
-    glass.position.set(0, 0, railD + 0.004);
+    glass.position.set(0, 0, a.style === 'titanium' ? 0.0445 : railD + 0.004);
     fg.add(glass);
 
     // Mini gallery picture-light bar above each frame + warm emissive LED strip
@@ -4767,7 +5102,7 @@ export function mountApartmentStudio(
 
     const picLightBar = new THREE.Mesh(
       new THREE.BoxGeometry(0.2, 0.016, 0.026),
-      baroqueGoldMat
+      picLightBarMat
     );
     picLightBar.position.set(0, fh / 2 + 0.045, 0.11);
     fg.add(picLightBar);
@@ -4786,12 +5121,20 @@ export function mountApartmentStudio(
     picLightLed.position.set(0, fh / 2 + 0.036, 0.11);
     fg.add(picLightLed);
 
-    // Squared-radial gallery wash + PointLight positioned at top edge (half above, half on upper frame)
-    const picPoint = new THREE.PointLight(0xffcf7a, 0, 2.35, 1.0);
-    picPoint.position.set(0, fh / 2 + 0.02, 0.42);
-    picPoint.castShadow = false;
-    fg.add(picPoint);
-    authorPicLights.push(picPoint);
+    // Soft wall-wash decal directly on the walnut slats behind and far BELOW the frame (lights the wall without touching the portrait!)
+    const washMat = new THREE.MeshBasicMaterial({
+      map: gallerySpotWashTex,
+      color: 0xffcf7d,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const washMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.76, 1.56), washMat);
+    washMesh.position.set(0, -0.26, -0.174);
+    fg.add(washMesh);
+    authorWashMats.push(washMat);
+    authorFocusBlends.push(0);
   });
 
   // 3D Hover Beacon Ring disabled in-scene; rendered in z-[15] SVG overlay above the scrim so it stays bright
@@ -4817,14 +5160,95 @@ export function mountApartmentStudio(
   };
 
   // ---------------------------------------------------------------------------
-  // 7. LIVE 3D INTERVIEWER AVATAR (Already preloading in parallel!) + SHADER WARMUP
+  // 7. LAZY POSTER & MP4 VIDEO LOADER (loads strictly AFTER preloader disappears) + SHADER WARMUP
   // ---------------------------------------------------------------------------
+    // Lazily pre-warm MP4 video shortly after loader hides (never blocks initial load or first Features click)
+    const scheduleVideoPrewarm = () => {
+      if (disposed || videoPrewarmTimer) return;
+      videoPrewarmTimer = window.setTimeout(() => {
+        videoPrewarmTimer = 0;
+        if (!disposed) ensureVideoLoaded();
+      }, 950);
+    };
+    const ensurePosterLoaded = () => {
+    if (disposed || posterRequested) return;
+    posterRequested = true;
+    const loader = new THREE.TextureLoader();
+    loader.load(
+      '/video/interviewer-poster.webp',
+      (tex) => {
+        if (disposed) {
+          tex.dispose();
+          return;
+        }
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.minFilter = THREE.LinearFilter;
+        tex.magFilter = THREE.LinearFilter;
+        tex.generateMipmaps = false;
+        posterTex = tex;
+        avatarScreenMat.color.setHex(0x000000);
+        avatarScreenMat.emissiveMap = tex;
+        avatarScreenMat.needsUpdate = true;
+        posterLoaded = true;
+        scheduleVideoPrewarm();
+      },
+      undefined,
+      () => {
+        // Leave dark backing if poster fails to load
+        scheduleVideoPrewarm();
+      }
+    );
+  };
+
+  const ensureVideoLoaded = () => {
+    if (disposed || videoEl) return;
+    const vid = document.createElement('video');
+    vid.src = '/video/interviewer-loop.mp4';
+    vid.muted = true;
+    vid.defaultMuted = true;
+    vid.loop = true;
+    vid.playsInline = true;
+    vid.preload = 'auto';
+    vid.setAttribute('playsinline', '');
+    vid.setAttribute('muted', '');
+
+    const markFrameReady = () => {
+      if (disposed || videoFrameReady) return;
+      if (vid.readyState >= 2) {
+        videoFrameReady = true;
+      }
+    };
+    vid.addEventListener('loadeddata', markFrameReady);
+    vid.addEventListener('canplay', markFrameReady);
+    vid.addEventListener('playing', () => {
+      if (typeof vid.requestVideoFrameCallback === 'function') {
+        vid.requestVideoFrameCallback(() => {
+          if (!disposed) videoFrameReady = true;
+        });
+      } else {
+        markFrameReady();
+      }
+    });
+
+    const tex = new THREE.VideoTexture(vid);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.minFilter = THREE.LinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.generateMipmaps = false;
+
+    videoEl = vid;
+    videoTex = tex;
+    avatarVideoMat.emissiveMap = tex;
+    avatarVideoMat.needsUpdate = true;
+  };
+
   let readyFired = false;
   let bootReadyMs = 0;
 
   const finalizeReady = async () => {
-    if (disposed || readyFired || !sceneBuilt || !avatarLoaded || !avatarStudio) return;
+    if (disposed || readyFired || !sceneBuilt) return;
     readyFired = true;
+    reportProgress(90, 'shaders');
     try {
       // Compile shaders asynchronously (KHR_parallel_shader_compile) before first render
       await renderer.compileAsync(scene, camera);
@@ -4832,45 +5256,20 @@ export function mountApartmentStudio(
       // Ignore if parallel shader compile is unavailable
     }
     if (disposed) return;
+    reportProgress(96, 'shaders');
     await yieldToMain();
     if (disposed) return;
-    if (avatarStudio) {
-      avatarStudio.update(0.016, 0, 0, 0);
-      avatarStudio.render(renderer);
-      await yieldToMain();
-      if (disposed) return;
-    }
     if (mobileMode || bypassPostFx) {
       renderer.render(scene, camera);
     } else {
       composer.render();
     }
+    reportProgress(100, 'ready');
     await yieldToMain();
     if (disposed) return;
     bootReadyMs = Math.round(performance.now() - bootStartMs);
     callbacks.onReady?.();
   };
-
-  avatarPromise.then((handle) => {
-    if (disposed) {
-      handle.dispose();
-      return;
-    }
-    avatarStudio = handle;
-    avatarScreenMat.map = handle.texture;
-    avatarScreenMat.emissiveMap = handle.texture;
-    avatarScreenMat.color.setHex(0x000000);
-    avatarScreenMat.needsUpdate = true;
-    handle.playClip(pendingClip);
-
-    if (avatarLoaded) {
-      void finalizeReady();
-    } else {
-      onAvatarReadyCallback = () => {
-        void finalizeReady();
-      };
-    }
-  });
 
   // ---------------------------------------------------------------------------
   // 8. RESPONSIVE CAMERA CHOREOGRAPHY (Desktop / Laptop / Mobile Portrait)
@@ -4989,8 +5388,6 @@ export function mountApartmentStudio(
         callbacks.onAuthorFrameFocus?.(null);
       }
       activeIntentId = intentId;
-      pendingClip = found.avatarClip;
-      avatarStudio?.playClip(found.avatarClip);
       if (notify) callbacks.onIntentChange?.(intentId);
     }
   }
@@ -5057,15 +5454,15 @@ export function mountApartmentStudio(
     lastInteractionMs = performance.now();
   };
 
-  const pickAuthorLinkAt = (clientX: number, clientY: number): { label: string; href: string } | null => {
+  const pickAuthorLinkAt = (clientX: number, clientY: number): { label: string; href: string; authorIndex: number | null } | null => {
     if (activeIntentId !== 'team') return null;
     ndcPointer.x = (clientX / window.innerWidth) * 2 - 1;
     ndcPointer.y = -(clientY / window.innerHeight) * 2 + 1;
     raycaster.setFromCamera(ndcPointer, camera);
     const hits = raycaster.intersectObjects(authorLinkHitboxes, false);
     if (hits.length > 0) {
-      const { label, href } = hits[0].object.userData as { label?: string; href?: string };
-      if (label && href) return { label, href };
+      const { label, href, authorIndex } = hits[0].object.userData as { label?: string; href?: string; authorIndex?: number };
+      if (label && href) return { label, href, authorIndex: typeof authorIndex === 'number' ? authorIndex : null };
     }
     return null;
   };
@@ -5093,9 +5490,9 @@ export function mountApartmentStudio(
     focusedAuthorIndex = clamped;
     const frameX = -0.12 + authorsData[clamped].x;
     mode = 'intent';
-    desiredPos.set(frameX, 2.08, mobileMode ? -1.08 : -1.16);
-    desiredTarget.set(frameX, 2.08, -2.31);
-    desiredFov = mobileMode ? 36 : 30;
+    desiredPos.set(frameX, 2.09, mobileMode ? -0.50 : -0.58);
+    desiredTarget.set(frameX, 2.09, -2.31);
+    desiredFov = mobileMode ? 40 : 30;
 
     const dist = currentPos.distanceTo(desiredPos);
     arcTransition.active = !reducedMotion && dist > 0.03;
@@ -5173,6 +5570,8 @@ export function mountApartmentStudio(
         hoveredAuthorLink = null;
         callbacks.onAuthorLinkHover?.(null);
       }
+      hoveredAuthorIndex = null;
+      frameHovered = false;
       return;
     }
 
@@ -5301,7 +5700,6 @@ export function mountApartmentStudio(
   }));
   let lastHudTick = -1;
   let lastLaptopTick = -1;
-  let lastAvatarOffscreenTick = -1;
   let lastRainTick = -1;
   let lastRaycastTick = -1;
   let activeInstallVersion = 'v1.0.0';
@@ -5318,6 +5716,22 @@ export function mountApartmentStudio(
     const dt = Math.min(rawDt, 0.05);
     const elapsed = timer.getElapsed();
     rgbShimmerUniforms.uTime.value = elapsed;
+    // Soft uniform gold shimmer on Oleksandr's baroque frame (no traveling spot; lamps stay static).
+    const goldPulse = reducedMotion ? 0.35 : 0.5 - 0.5 * Math.cos((elapsed / 5.8) * Math.PI * 2);
+    baroqueGoldMat.emissiveIntensity = 0.04 + 0.11 * goldPulse;
+    baroqueGoldTopRightMat.emissiveIntensity = 0.02 + 0.065 * goldPulse;
+    // Danyil's Tetris mortar glow: continuous slow C-infinity wave (7.6s period, zero flat hold at peak).
+    // Keeps emissiveIntensity strictly below bloomPass hard cutoff (1.42) and uses additive pre-blurred
+    // brickGlowMat so the glow halo fades in and out seamlessly with room lights ON or OFF.
+    if (reducedMotion) {
+      brickFrameMat.emissiveIntensity = 0;
+      brickGlowMat.opacity = 0;
+    } else {
+      const waveRaw = 0.5 - 0.5 * Math.cos((elapsed / 7.6) * Math.PI * 2);
+      const brickGlow = Math.pow(waveRaw, 1.35);
+      brickFrameMat.emissiveIntensity = 0.56 * brickGlow;
+      brickGlowMat.opacity = 0.34 * brickGlow;
+    }
 
     const fullMode = allLightsOn;
     bloomPass.enabled = fullMode;
@@ -5373,11 +5787,42 @@ export function mountApartmentStudio(
     flShadeMat.emissiveIntensity = THREE.MathUtils.lerp(flShadeMat.emissiveIntensity, fullMode || isFaq ? 1.85 : 0.03, lightDamp);
 
     const authorsLit = fullMode || isTeam;
-    for (let i = 0; i < authorPicLights.length; i++) {
-      authorPicLights[i].intensity = THREE.MathUtils.lerp(authorPicLights[i].intensity, authorsLit ? 0.85 : 0, lightDamp);
+    const frameLightDamp = 1 - Math.exp(-5.5 * dt);
+    const activeLightIdx = isTeam ? (focusedAuthorIndex !== null ? focusedAuthorIndex : hoveredAuthorIndex) : null;
+    if (activeLightIdx !== null) {
+      lastActiveAuthorLightIdx = activeLightIdx;
     }
-    for (let i = 0; i < authorLedMats.length; i++) {
-      authorLedMats[i].emissiveIntensity = THREE.MathUtils.lerp(authorLedMats[i].emissiveIntensity, authorsLit ? 1.25 : 0.15, lightDamp);
+    const targetLightX = authorsData[lastActiveAuthorLightIdx]?.x ?? -0.84;
+    authorHoverLight.position.x = THREE.MathUtils.lerp(
+      authorHoverLight.position.x,
+      targetLightX,
+      1 - Math.exp(-8.5 * dt)
+    );
+    authorHoverLight.intensity = THREE.MathUtils.lerp(
+      authorHoverLight.intensity,
+      activeLightIdx !== null ? 0.95 : 0,
+      frameLightDamp
+    );
+
+    // Keep portrait content evenly exposed when full room lights turn on (prevents washout!)
+    const targetPlaqueEmissive = fullMode ? 0.18 : 0.30;
+    for (let i = 0; i < authorLocaleBindings.length; i++) {
+      const pm = authorLocaleBindings[i].plaqueMat;
+      pm.emissiveIntensity = THREE.MathUtils.lerp(pm.emissiveIntensity, targetPlaqueEmissive, lightDamp);
+    }
+
+    for (let i = 0; i < authorWashMats.length; i++) {
+      const isHighlightedFrame = isTeam && (hoveredAuthorIndex === i || focusedAuthorIndex === i);
+      const targetBlend = isHighlightedFrame ? 1 : 0;
+      authorFocusBlends[i] = THREE.MathUtils.lerp(authorFocusBlends[i], targetBlend, frameLightDamp);
+      const b = authorFocusBlends[i];
+      const baseWash = authorsLit ? 0.08 : 0;
+      const baseLed = authorsLit ? 0.85 : 0.15;
+
+      // Subtle, controlled spotlight cone behind/below the hovered or focused frame
+      authorWashMats[i].opacity = baseWash + (0.34 - baseWash) * b;
+      // Overhead LED strip intensifies smoothly without blowing out
+      authorLedMats[i].emissiveIntensity = baseLed + (1.75 - baseLed) * b;
     }
     if (rawDt > 0.0005 && rawDt < 0.25) {
       smoothFps = THREE.MathUtils.lerp(smoothFps, 1 / rawDt, 0.08);
@@ -5415,7 +5860,13 @@ export function mountApartmentStudio(
         phoneHovered = overPhone;
         callbacks.onPhoneHoverChange?.(overPhone);
       }
-      const overFrame = !overSwitch && !authorLink && !overPhone && pointerOverCanvas ? pickAuthorFrameAt(lastClientX, lastClientY) !== null : false;
+      // Keep the frame hover spotlight lit when hovering contact links inside that frame.
+      const pickedFrameIdx =
+        !overSwitch && !overPhone && pointerOverCanvas
+          ? (pickAuthorFrameAt(lastClientX, lastClientY) ?? authorLink?.authorIndex ?? null)
+          : null;
+      hoveredAuthorIndex = pickedFrameIdx;
+      const overFrame = pickedFrameIdx !== null;
       frameHovered = overFrame;
       const hit = !overSwitch && !authorLink && !overPhone && !overFrame && pointerOverCanvas ? pickIntentAt(lastClientX, lastClientY) : null;
       if (hit !== hoveredIntent) {
@@ -5773,10 +6224,57 @@ export function mountApartmentStudio(
       (mode === 'scroll' && Math.abs(targetScrollProgress - smoothScrollProgress) > 0.008);
     const monitorVisible = activeIntentId === 'overview' || activeIntentId === 'features';
     const effectivePreview = activeIntentId === 'features' ? activeFeaturePreview : 'interview';
-    const avatarActive = activeIntentId === 'features' && effectivePreview === 'interview';
-    avatarScreenMesh.visible = avatarActive;
-    if (!cameraInFlight && monitorVisible && elapsed - lastHudTick > 0.16) {
-      monitorHud.update(elapsed, hudLines[activeIntentId], effectivePreview);
+    const tileVisible = effectivePreview === 'interview';
+    const videoWanted = loaderHidden && activeIntentId === 'features' && tileVisible;
+    avatarScreenMesh.visible = tileVisible;
+
+    // Fade poster smoothly in after loader hides (loaded strictly last)
+    if (posterLoaded && posterFade < 1) {
+      posterFade = Math.min(1, posterFade + dt * 3.0);
+      avatarScreenMat.emissiveIntensity = 0.88 * posterFade;
+    }
+
+    // Pre-warmed MP4 video plays on Features -> Interview; wait until camera sweep settles before first decode if uncached
+    if (videoWanted) {
+      if (videoEl || !cameraInFlight) {
+        ensureVideoLoaded();
+      }
+      if (videoEl && !videoPlayingRequested && (videoEl.readyState >= 2 || !cameraInFlight)) {
+        videoPlayingRequested = true;
+        void videoEl.play().catch(() => {
+          videoPlayingRequested = false;
+        });
+      }
+      if (videoFrameReady && videoFade < 1) {
+        videoFade = Math.min(1, videoFade + dt * 3.2);
+      }
+    } else {
+      if (videoFade > 0) {
+        videoFade = Math.max(0, videoFade - dt * 4.0);
+      }
+      if (videoFade <= 0.005 && videoEl && !videoEl.paused) {
+        videoEl.pause();
+        videoPlayingRequested = false;
+      }
+    }
+    avatarVideoMesh.visible = tileVisible && videoFade > 0.005;
+    avatarVideoMat.opacity = videoFade;
+
+    // Drive equalizer waves strictly during the actual opening (0-4.0s) & closing (11.55-14.93s) speech windows
+    let speechAmp = 0;
+    if (videoWanted && videoEl && !videoEl.paused && videoFade > 0.25) {
+      const vt = videoEl.currentTime;
+      const smooth = (edge0: number, edge1: number, x: number) => {
+        const k = Math.max(0, Math.min(1, (x - edge0) / Math.max(0.0001, edge1 - edge0)));
+        return k * k * (3 - 2 * k);
+      };
+      const openingEnv = vt <= 4.1 ? smooth(0.0, 0.22, vt) * (1 - smooth(3.5, 4.1, vt)) : 0;
+      const closingEnv = vt >= 11.55 ? smooth(11.55, 11.82, vt) * (1 - smooth(14.6, 14.93, vt)) : 0;
+      speechAmp = Math.max(openingEnv, closingEnv);
+    }
+    const hudInterval = speechAmp > 0.04 ? 0.05 : 0.16;
+    if (!cameraInFlight && monitorVisible && elapsed - lastHudTick > hudInterval) {
+      monitorHud.update(elapsed, hudLines[activeIntentId], effectivePreview, speechAmp);
       lastHudTick = elapsed;
     }
     if (
@@ -5788,22 +6286,14 @@ export function mountApartmentStudio(
       lastLaptopTick = elapsed;
     }
 
-    // Render live 3D interviewer bust only when Features -> Interview is active
-    if (avatarStudio && avatarActive) {
-      if (elapsed - lastAvatarOffscreenTick > 0.036) {
-        avatarStudio.update(dt, elapsed, pointerX, pointerY);
-        avatarStudio.render(renderer);
-        lastAvatarOffscreenTick = elapsed;
-      }
-    }
-
-    // Adaptive idle frame pacing: full 60fps during transitions/interaction/avatar/phone fly, 30fps when idle
+    // Adaptive idle frame pacing: full 60fps during transitions/interaction/video/phone fly, 30fps when idle
     const nowMs = performance.now();
     const phoneAnimating = Math.abs(phoneFlyT - (phoneOpen ? 1 : 0)) > 0.001;
+    const videoAnimating = (videoWanted && videoFrameReady) || (videoFade > 0.005 && videoFade < 0.995) || (posterLoaded && posterFade < 0.995);
     const isIdle =
       !cameraInFlight &&
       !arcTransition.active &&
-      !avatarActive &&
+      !videoAnimating &&
       !phoneAnimating &&
       nowMs - lastInteractionMs > 1600;
     if (isIdle && nowMs - lastRenderMs < 32) {
@@ -5835,9 +6325,7 @@ export function mountApartmentStudio(
   };
 
   sceneBuilt = true;
-  if (avatarLoaded) {
-    void finalizeReady();
-  }
+  void finalizeReady();
 
   const syncInitMs = Math.round(performance.now() - bootStartMs);
   if (!tabHidden && !disposed) {
@@ -5866,7 +6354,9 @@ export function mountApartmentStudio(
       markInteraction();
       activeFeaturePreview = featureId || 'interview';
       const effective = activeIntentId === 'features' ? activeFeaturePreview : 'interview';
-      avatarScreenMesh.visible = effective === 'interview';
+      const tileVisible = effective === 'interview';
+      avatarScreenMesh.visible = tileVisible;
+      avatarVideoMesh.visible = tileVisible && videoFade > 0.005;
       monitorHud.update(timer.getElapsed(), hudLines[activeIntentId], effective);
     },
     setLocale(nextLocale: 'uk' | 'en') {
@@ -5894,11 +6384,14 @@ export function mountApartmentStudio(
               maxAniso,
               b.a.roleStyle,
               b.a.email,
-              b.a.github
+              b.a.github,
+              b.a.photoUrl
             )
           );
         }
-        b.plaqueMat.map = nextLocale === 'en' ? (b.texEn ?? b.texUk) : b.texUk;
+        const nextPlaqueTex = nextLocale === 'en' ? (b.texEn ?? b.texUk) : b.texUk;
+        b.plaqueMat.map = nextPlaqueTex;
+        b.plaqueMat.emissiveMap = nextPlaqueTex;
         b.plaqueMat.needsUpdate = true;
         if (b.rgbMat && b.maskUk) {
           if (nextLocale === 'en' && !b.maskEn) {
@@ -5958,8 +6451,13 @@ export function mountApartmentStudio(
         pointerDirty = true;
       }
     },
+    onLoaderHidden() {
+      loaderHidden = true;
+      ensurePosterLoaded();
+    },
   };
 
+  if (loaderHidden) liveController.onLoaderHidden();
   if (queuedLights !== null) liveController.setAllLightsOn(queuedLights);
   if (queuedLocale !== null) liveController.setLocale(queuedLocale);
   if (queuedInstall !== null) liveController.setInstallVersion(queuedInstall);
@@ -6028,10 +6526,27 @@ export function mountApartmentStudio(
     setIntroHoverLocked(locked) {
       if (liveController) liveController.setIntroHoverLocked(locked);
     },
+    onLoaderHidden() {
+      loaderHidden = true;
+      if (liveController) liveController.onLoaderHidden();
+    },
     dispose() {
       disposed = true;
+      if (videoPrewarmTimer) {
+        window.clearTimeout(videoPrewarmTimer);
+        videoPrewarmTimer = 0;
+      }
       cleanupFns.forEach((fn) => fn());
-      avatarStudio?.dispose();
+      if (videoEl) {
+        videoEl.pause();
+        videoEl.removeAttribute('src');
+        videoEl.load();
+        videoEl = null;
+      }
+      videoTex?.dispose();
+      videoTex = null;
+      posterTex?.dispose();
+      posterTex = null;
       gradePass.dispose();
       composer.dispose();
       composerTarget.dispose();

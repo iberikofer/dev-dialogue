@@ -1476,7 +1476,7 @@ export function createMonitorHudTexture(
   compact = false
 ): {
   texture: THREE.CanvasTexture;
-  update: (elapsed: number, activeLine: string, featureId?: string) => void;
+  update: (elapsed: number, activeLine: string, featureId?: string, speechAmp?: number) => void;
 } {
   // Logical design space stays 2048x1024 while physical canvas is scaled cleanly (saves 61-75% GPU texImage2D bandwidth!)
   const logicalW = 2048;
@@ -2063,7 +2063,7 @@ export function createMonitorHudTexture(
     }
   };
 
-  const update = (elapsed: number, activeLine: string, featureId = 'interview') => {
+  const update = (elapsed: number, activeLine: string, featureId = 'interview', speechAmp = 0) => {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, physW, physH);
     ctx.drawImage(staticBase, 0, 0);
@@ -2095,14 +2095,39 @@ export function createMonitorHudTexture(
     ctx.arc(366, 157, 6.5, 0, Math.PI * 2);
     ctx.fill();
 
-    // Bottom live speech spectrum + caption inside video tile
+    // Bottom speech spectrum inside video tile — animates organically ONLY when avatar is actively speaking
+    const clampedAmp = Math.max(0, Math.min(1, speechAmp));
+    // Asymmetric human-voice formant profile (distinct bass/mid peaks & quieter outer bins)
+    const barWeights = [
+      0.28, 0.48, 0.82, 0.62, 1.0, 0.76, 0.94, 0.58, 0.98,
+      0.66, 0.88, 0.95, 0.52, 0.78, 0.64, 0.44, 0.36, 0.24,
+    ];
+    const barSeeds = [
+      1.1, 4.3, 0.7, 5.9, 2.2, 4.8, 1.5, 6.4, 2.9,
+      0.4, 5.2, 3.6, 4.1, 1.8, 6.1, 2.7, 0.9, 4.6,
+    ];
+    // Crisp syllable bursts + brief natural micro-pauses mimicking real spoken cadence
+    const wordPulse = Math.pow(0.5 + 0.5 * Math.sin(elapsed * 5.8 + 0.4), 0.7);
+    const syllableBurst =
+      0.22 +
+      0.56 * Math.abs(Math.sin(elapsed * 9.6 + Math.sin(elapsed * 2.7) * 1.4)) +
+      0.34 * Math.max(0, Math.sin(elapsed * 16.4));
+    const voiceEnv = Math.min(1.25, wordPulse * syllableBurst);
     for (let i = 0; i < 18; i++) {
-      const barH = 8 + Math.abs(Math.sin(elapsed * 4.4 + i * 0.52)) * 28;
+      const seed = barSeeds[i];
+      const wave =
+        0.48 * Math.pow(Math.abs(Math.sin(elapsed * (10.8 + (i % 5) * 2.3) + seed)), 1.35) +
+        0.34 * Math.pow(Math.abs(Math.cos(elapsed * (17.9 + (i % 4) * 3.2) - seed * 1.9)), 1.25) +
+        0.18 * Math.abs(Math.sin(elapsed * 27.3 + i * 2.61));
+      const dynamicH = Math.min(44, wave * voiceEnv * barWeights[i] * 56);
+      const barH = 4 + dynamicH * clampedAmp;
+      ctx.globalAlpha = 0.36 + clampedAmp * 0.64;
       ctx.fillStyle = i % 3 === 0 ? '#f2b458' : '#60a5fa';
       ctx.beginPath();
       ctx.roundRect(346 + i * 11, 822 - barH / 2, 5.5, barH, 3);
       ctx.fill();
     }
+    ctx.globalAlpha = 1;
     ctx.fillStyle = '#e4e4e7';
     ctx.font = '500 19px system-ui, sans-serif';
     ctx.fillText(activeLine, 566, 829);
@@ -3449,51 +3474,102 @@ export function createEarbudsLidTexture(anisotropy = 4): THREE.CanvasTexture {
   return tex;
 }
 
-export function createBrickFrameTexture(anisotropy = 4): THREE.CanvasTexture {
+export function createBrickFrameTexture(anisotropy = 4): {
+  map: THREE.CanvasTexture;
+  emissiveMap: THREE.CanvasTexture;
+  glowMap: THREE.CanvasTexture;
+} {
   const c = document.createElement('canvas');
   c.width = 512;
   c.height = 672;
   const ctx = c.getContext('2d')!;
 
-  // Minecraft-style gray mortar between interlocking Tetris-shaped bricks
-  ctx.fillStyle = '#73757a';
+  // Subtle dim white-grey glowing mortar mask between orange Tetris bricks (never blows out into bloom).
+  const em = document.createElement('canvas');
+  em.width = 512;
+  em.height = 672;
+  const emCtx = em.getContext('2d')!;
+
+  // Clean white mortar base (visible with zero glow at rest) + pure white emissive mask
+  // so only the gaps between terracotta Tetris blocks light up brightly at pulse peak.
+  ctx.fillStyle = '#eceff4';
   ctx.fillRect(0, 0, c.width, c.height);
+  emCtx.fillStyle = '#ffffff';
+  emCtx.fillRect(0, 0, em.width, em.height);
 
   const cell = 32;
   const cols = 16;
   const rows = 21;
-  const tones = ['#9e4332', '#b5523d', '#873626', '#c26b4a', '#a64b35', '#8f4a38'];
+  const tones = ['#a8412d', '#bf5138', '#8d3322', '#c96844', '#9e4630', '#7e3a2c', '#b64a31'];
 
   const grid: number[][] = Array.from({ length: rows }, () => Array(cols).fill(-1));
+  // Rich varied Tetris/polyomino set (every shape includes [0, 0] so no cell like the top-left corner is ever skipped!)
   const shapes: Array<Array<[number, number]>> = [
-    [[0, 0], [1, 0], [2, 0], [2, 1]],
-    [[0, 0], [1, 0], [2, 0], [1, 1]],
-    [[0, 0], [1, 0], [1, 1], [2, 1]],
-    [[1, 0], [2, 0], [0, 1], [1, 1]],
-    [[0, 0], [0, 1], [0, 2], [1, 2]],
-    [[0, 0], [1, 0], [2, 0], [3, 0]],
-    [[0, 0], [0, 1], [0, 2], [0, 3]],
+    [[0, 0], [1, 0], [2, 0], [1, 1]],                   // T down
+    [[0, 0], [-1, 1], [0, 1], [1, 1]],                  // T up
+    [[0, 0], [1, 0], [2, 0], [2, 1]],                   // J
+    [[0, 0], [1, 0], [2, 0], [0, 1]],                   // L
+    [[0, 0], [0, 1], [0, 2], [1, 2]],                   // L tall
+    [[0, 0], [0, 1], [0, 2], [-1, 2]],                  // J tall
+    [[0, 0], [1, 0], [1, 1], [2, 1]],                   // Z
+    [[0, 0], [1, 0], [-1, 1], [0, 1]],                  // S
+    [[0, 0], [0, 1], [1, 1], [1, 2]],                   // S vertical
+    [[0, 0], [1, 0], [0, 1], [1, 1]],                   // O 2x2
+    [[0, 0], [1, 0], [2, 0], [3, 0]],                   // I-4 horiz
+    [[0, 0], [0, 1], [0, 2], [0, 3]],                   // I-4 vert
+    [[0, 0], [1, 0], [2, 0]],                           // I-3 horiz
+    [[0, 0], [0, 1], [0, 2]],                           // I-3 vert
+    [[0, 0], [1, 0], [0, 1]],                           // L-3
+    [[0, 0], [1, 0], [1, 1]],                           // L-3 rot
+    [[0, 0], [-1, 1], [0, 1], [1, 1], [0, 2]],          // + cross pentomino
+    [[0, 0], [2, 0], [0, 1], [1, 1], [2, 1]],           // U pentomino
+    [[0, 0], [1, 0]],                                   // 2x1 domino
+    [[0, 0], [0, 1]],                                   // 1x2 domino
+    [[0, 0]],                                           // 1x1 monomino
   ];
 
-  let pieceId = 0;
+  // Deterministic PRNG + Fisher-Yates shuffle so neighboring blocks never form repeating stripes
+  const rand = mulberry32(20261229);
   const pieceTone: number[] = [];
+  const shuffledIdx = shapes.map((_, i) => i);
+  const shuffle = (arr: number[]) => {
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(rand() * (i + 1));
+      const tmp = arr[i];
+      arr[i] = arr[j];
+      arr[j] = tmp;
+    }
+  };
+  let pieceId = 0;
   for (let r = 0; r < rows; r++) {
     for (let col = 0; col < cols; col++) {
       if (grid[r][col] !== -1) continue;
-      const startIdx = (r * 7 + col * 11) % shapes.length;
+      shuffle(shuffledIdx);
       let placed = false;
-      for (let sOff = 0; sOff < shapes.length; sOff++) {
-        const shape = shapes[(startIdx + sOff) % shapes.length];
+      for (let sOff = 0; sOff < shuffledIdx.length; sOff++) {
+        const shape = shapes[shuffledIdx[sOff]];
         const fits = shape.every(([dx, dy]) => {
           const nx = col + dx;
           const ny = r + dy;
           return nx >= 0 && nx < cols && ny >= 0 && ny < rows && grid[ny][nx] === -1;
         });
         if (fits) {
+          // Pick a tone different from immediate neighbors when possible
+          const used = new Set<number>();
+          shape.forEach(([dx, dy]) => {
+            const nx = col + dx;
+            const ny = r + dy;
+            if (ny > 0 && grid[ny - 1][nx] !== -1) used.add(pieceTone[grid[ny - 1][nx]]);
+            if (nx > 0 && grid[ny][nx - 1] !== -1) used.add(pieceTone[grid[ny][nx - 1]]);
+          });
+          let chosenTone = Math.floor(rand() * tones.length);
+          for (let tries = 0; tries < 6 && used.has(chosenTone); tries++) {
+            chosenTone = (chosenTone + 1) % tones.length;
+          }
           shape.forEach(([dx, dy]) => {
             grid[r + dy][col + dx] = pieceId;
           });
-          pieceTone[pieceId] = (pieceId * 5 + r + col) % tones.length;
+          pieceTone[pieceId] = chosenTone;
           pieceId++;
           placed = true;
           break;
@@ -3501,13 +3577,27 @@ export function createBrickFrameTexture(anisotropy = 4): THREE.CanvasTexture {
       }
       if (!placed) {
         grid[r][col] = pieceId;
-        pieceTone[pieceId] = (pieceId * 3 + r) % tones.length;
+        pieceTone[pieceId] = Math.floor(rand() * tones.length);
         pieceId++;
       }
     }
   }
 
-  const gap = 2;
+  // Split the middle 1x3 bar among the three consecutive vertical bars on the top-left border (col 0, rows 3..5)
+  // into a 1x1 square (row 3) + a 1x2 bar (rows 4..5) so it doesn't look like repeating vertical stripes.
+  if (grid[3][0] === grid[4][0] && grid[4][0] === grid[5][0]) {
+    const splitId = pieceId++;
+    const prevTone = pieceTone[grid[3][0]];
+    const aboveTone = pieceTone[grid[2][0]];
+    grid[3][0] = splitId;
+    let newTone = (prevTone + 1) % tones.length;
+    if (newTone === aboveTone || newTone === prevTone) {
+      newTone = (newTone + 1) % tones.length;
+    }
+    pieceTone[splitId] = newTone;
+  }
+
+  const gap = 3;
   for (let r = 0; r < rows; r++) {
     for (let col = 0; col < cols; col++) {
       const id = grid[r][col];
@@ -3526,6 +3616,8 @@ export function createBrickFrameTexture(anisotropy = 4): THREE.CanvasTexture {
 
       ctx.fillStyle = color;
       ctx.fillRect(x0, y0, w, h);
+      emCtx.fillStyle = '#000000';
+      emCtx.fillRect(x0, y0, w, h);
 
       ctx.fillStyle = 'rgba(255,255,255,0.16)';
       if (!sameUp) ctx.fillRect(x0, y0, w, 3);
@@ -3536,10 +3628,74 @@ export function createBrickFrameTexture(anisotropy = 4): THREE.CanvasTexture {
     }
   }
 
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = anisotropy;
-  return tex;
+  // Soft pre-blurred halo texture so the white mortar glow fades smoothly with zero UnrealBloomPass cutoff pop.
+  const glowCanvas = document.createElement('canvas');
+  glowCanvas.width = 256;
+  glowCanvas.height = 336;
+  const gCtx = glowCanvas.getContext('2d')!;
+  gCtx.fillStyle = '#000000';
+  gCtx.fillRect(0, 0, glowCanvas.width, glowCanvas.height);
+  if ('filter' in gCtx) {
+    gCtx.filter = 'blur(4.5px)';
+  }
+  gCtx.drawImage(em, 0, 0, glowCanvas.width, glowCanvas.height);
+  if ('filter' in gCtx) {
+    gCtx.filter = 'none';
+  }
+
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = anisotropy;
+  const emissiveMap = new THREE.CanvasTexture(em);
+  emissiveMap.colorSpace = THREE.SRGBColorSpace;
+  emissiveMap.anisotropy = anisotropy;
+  const glowMap = new THREE.CanvasTexture(glowCanvas);
+  glowMap.colorSpace = THREE.SRGBColorSpace;
+  glowMap.wrapS = THREE.ClampToEdgeWrapping;
+  glowMap.wrapT = THREE.ClampToEdgeWrapping;
+  return { map, emissiveMap, glowMap };
+}
+
+const authorPhotoCache = new Map<string, HTMLImageElement>();
+
+function drawAuthorPhotoCover(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement,
+  px: number,
+  py: number,
+  pw: number,
+  ph: number,
+  accentHex: string
+): void {
+  const natW = img.naturalWidth || img.width;
+  const natH = img.naturalHeight || img.height;
+  if (!natW || !natH) return;
+  const imgRatio = natW / natH;
+  const boxRatio = pw / ph;
+  let sx = 0;
+  let sy = 0;
+  let sw = natW;
+  let sh = natH;
+  if (imgRatio > boxRatio) {
+    sw = natH * boxRatio;
+    sx = (natW - sw) * 0.5;
+  } else {
+    sh = natW / boxRatio;
+    sy = (natH - sh) * 0.25; // keep headroom for portraits
+  }
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect(px, py, pw, ph, 28);
+  ctx.clip();
+  ctx.drawImage(img, sx, sy, sw, sh, px, py, pw, ph);
+  ctx.restore();
+
+  ctx.strokeStyle = accentHex;
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.roundRect(px, py, pw, ph, 28);
+  ctx.stroke();
 }
 
 export function createAuthorPlaqueTexture(
@@ -3551,7 +3707,8 @@ export function createAuthorPlaqueTexture(
   anisotropy = 4,
   roleStyle: 'solid' | 'brick' | 'rgb' = 'solid',
   email?: string,
-  github?: string
+  github?: string,
+  photoUrl?: string
 ): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 768;
@@ -3661,6 +3818,24 @@ export function createAuthorPlaqueTexture(
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = anisotropy;
+
+  if (photoUrl) {
+    const cached = authorPhotoCache.get(photoUrl);
+    if (cached && cached.complete && cached.naturalWidth > 0) {
+      drawAuthorPhotoCover(ctx, cached, px, py, pw, ph, accentHex);
+      tex.needsUpdate = true;
+    } else {
+      const img = new Image();
+      img.decoding = 'async';
+      img.onload = () => {
+        authorPhotoCache.set(photoUrl, img);
+        drawAuthorPhotoCover(ctx, img, px, py, pw, ph, accentHex);
+        tex.needsUpdate = true;
+      };
+      img.src = photoUrl;
+    }
+  }
+
   return tex;
 }
 

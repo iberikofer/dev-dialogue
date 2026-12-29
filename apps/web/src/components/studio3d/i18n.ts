@@ -4,6 +4,15 @@ export type StudioLocale = 'uk' | 'en';
 
 export interface StudioUiCopy {
   loading: string;
+  loadingFirstVisit: string;
+  loadingReturnVisit: string;
+  loadingStages: {
+    ibl: string;
+    textures: string;
+    room: string;
+    shaders: string;
+    ready: string;
+  };
   canvasAria: string;
   navAria: string;
   releaseVersion: string;
@@ -35,6 +44,16 @@ export interface StudioUiCopy {
 export const STUDIO_UI_COPY: Record<StudioLocale, StudioUiCopy> = {
   uk: {
     loading: 'Завантаження...',
+    loadingFirstVisit:
+      'Зачекайте, будь ласка — триває завантаження 3D-ресурсів. Наш сайт-презентація містить інтерактивні 3D-елементи, тому перше завантаження може тривати трохи довше. Очікування будуть варті того.',
+    loadingReturnVisit: 'Зачекайте, будь ласка — завантажуємо потрібні ресурси.',
+    loadingStages: {
+      ibl: 'Налаштування освітлення...',
+      textures: 'Генерація текстур та матеріалів...',
+      room: 'Побудова 3D-інтерʼєру...',
+      shaders: 'Компіляція шейдерів...',
+      ready: 'Готово!',
+    },
     canvasAria: 'Інтерактивна 3D-квартира Dev Dialogue',
     navAria: 'Навігація по 3D-кімнаті',
     releaseVersion: 'Актуальна версія',
@@ -65,6 +84,16 @@ export const STUDIO_UI_COPY: Record<StudioLocale, StudioUiCopy> = {
   },
   en: {
     loading: 'Loading...',
+    loadingFirstVisit:
+      'Please wait — loading 3D resources. Our showcase features interactive 3D elements, so the first load may take a little longer. It will be worth the wait.',
+    loadingReturnVisit: 'Please wait — loading required resources.',
+    loadingStages: {
+      ibl: 'Preparing studio lighting...',
+      textures: 'Generating textures & materials...',
+      room: 'Building 3D interior...',
+      shaders: 'Compiling shaders...',
+      ready: 'Ready!',
+    },
     canvasAria: 'Interactive 3D Dev Dialogue studio',
     navAria: '3D room navigation',
     releaseVersion: 'Latest release',
