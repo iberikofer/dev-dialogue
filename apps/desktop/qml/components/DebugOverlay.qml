@@ -586,6 +586,21 @@ Window {
                                     }
                                 }
                             }
+
+                            // Keep wheel scrolling confined to the console instead of scrolling debugScroll.
+                            MouseArea {
+                                anchors.fill: parent
+                                acceptedButtons: Qt.NoButton
+                                z: 2
+                                onWheel: (wheel) => {
+                                    const dy = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.pixelDelta.y
+                                    const maxY = Math.max(0, consoleList.contentHeight - consoleList.height)
+                                    if (maxY > 0) {
+                                        consoleList.contentY = Math.max(0, Math.min(maxY, consoleList.contentY - dy * 0.45))
+                                    }
+                                    wheel.accepted = true
+                                }
+                            }
                         }
                     }
                 }
@@ -826,24 +841,147 @@ Window {
 
                         // Test Expressions
                         ColumnLayout {
+                            id: testExprCol
                             Layout.fillWidth: true
                             spacing: 6
-                            MonoText { text: qsTr("Test Expressions"); color: Theme.zinc400; font.pixelSize: Typography.micro }
+
+                            readonly property var expressions: ["smile", "laugh", "thinking", "skeptical", "surprise", "anger", "wink", "speaking"]
+                            readonly property int speakingDurationMs: 5000
+                            readonly property int expressionDurationMs: 4200
+                            readonly property int loopPauseMs: 500
+                            property string loopMode: "single" // "off" | "single" | "all"
+                            property string activeExpr: ""
+                            property int cycleIndex: 0
+                            property bool waitingPause: false
+
+                            function triggerExpr(expr) {
+                                activeExpr = expr
+                                waitingPause = false
+                                exprLoopTimer.stop()
+                                speakingStopTimer.stop()
+                                chatVM.triggerTestEmotion(expr)
+                                if (expr === "speaking") {
+                                    speakingStopTimer.restart()
+                                }
+                                if (loopMode !== "off") {
+                                    exprLoopTimer.interval = (expr === "speaking") ? speakingDurationMs : expressionDurationMs
+                                    exprLoopTimer.restart()
+                                }
+                            }
+
+                            function stopLoop() {
+                                exprLoopTimer.stop()
+                                speakingStopTimer.stop()
+                                waitingPause = false
+                                activeExpr = ""
+                                chatVM.stopAvatarSpeech()
+                            }
+
+                            Timer {
+                                id: speakingStopTimer
+                                interval: testExprCol.speakingDurationMs
+                                repeat: false
+                                onTriggered: chatVM.stopAvatarSpeech()
+                            }
+
+                            Timer {
+                                id: exprLoopTimer
+                                repeat: false
+                                onTriggered: {
+                                    if (!root.visible || testExprCol.loopMode === "off") {
+                                        testExprCol.waitingPause = false
+                                        return
+                                    }
+                                    if (!testExprCol.waitingPause) {
+                                        // 500ms pause between loops so clips reset/transition cleanly.
+                                        testExprCol.waitingPause = true
+                                        interval = testExprCol.loopPauseMs
+                                        restart()
+                                        return
+                                    }
+                                    if (testExprCol.loopMode === "all") {
+                                        testExprCol.cycleIndex = (testExprCol.cycleIndex + 1) % testExprCol.expressions.length
+                                        testExprCol.triggerExpr(testExprCol.expressions[testExprCol.cycleIndex])
+                                    } else if (testExprCol.activeExpr !== "") {
+                                        testExprCol.triggerExpr(testExprCol.activeExpr)
+                                    }
+                                }
+                            }
+
+                            Connections {
+                                target: root
+                                function onVisibleChanged() {
+                                    if (!root.visible)
+                                        testExprCol.stopLoop()
+                                }
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 6
+                                MonoText {
+                                    Layout.fillWidth: true
+                                    text: qsTr("Test Expressions")
+                                    color: Theme.zinc400
+                                    font.pixelSize: Typography.micro
+                                }
+                                TactileButton {
+                                    variant: testExprCol.loopMode === "single" ? "primary" : "secondary"
+                                    text: testExprCol.loopMode === "single" ? qsTr("Loop: On") : qsTr("Loop: Off")
+                                    fontSize: Typography.micro
+                                    leftPadding: 8; rightPadding: 8
+                                    implicitHeight: 24
+                                    onClicked: {
+                                        if (testExprCol.loopMode === "single") {
+                                            testExprCol.loopMode = "off"
+                                            exprLoopTimer.stop()
+                                            testExprCol.waitingPause = false
+                                        } else {
+                                            testExprCol.loopMode = "single"
+                                            if (testExprCol.activeExpr !== "")
+                                                testExprCol.triggerExpr(testExprCol.activeExpr)
+                                        }
+                                    }
+                                }
+                                TactileButton {
+                                    variant: testExprCol.loopMode === "all" ? "primary" : "secondary"
+                                    text: testExprCol.loopMode === "all" ? qsTr("Stop Cycle") : qsTr("Cycle All")
+                                    fontSize: Typography.micro
+                                    leftPadding: 8; rightPadding: 8
+                                    implicitHeight: 24
+                                    onClicked: {
+                                        if (testExprCol.loopMode === "all") {
+                                            testExprCol.loopMode = "off"
+                                            testExprCol.stopLoop()
+                                        } else {
+                                            testExprCol.loopMode = "all"
+                                            testExprCol.cycleIndex = 0
+                                            testExprCol.triggerExpr(testExprCol.expressions[0])
+                                        }
+                                    }
+                                }
+                            }
 
                             Flow {
                                 Layout.fillWidth: true
                                 spacing: 6
 
                                 Repeater {
-                                    model: ["smile", "laugh", "thinking", "skeptical", "surprise", "anger", "wink"]
+                                    model: testExprCol.expressions
                                     TactileButton {
                                         required property string modelData
                                         variant: chatVM.avatarEmotion === modelData ? "primary" : "secondary"
-                                        text: modelData.charAt(0).toUpperCase() + modelData.slice(1)
+                                        text: modelData === "speaking"
+                                            ? qsTr("Speaking (5s)")
+                                            : (modelData.charAt(0).toUpperCase() + modelData.slice(1))
                                         fontSize: Typography.micro
                                         leftPadding: 10; rightPadding: 10
                                         implicitHeight: 28
-                                        onClicked: chatVM.triggerTestEmotion(modelData)
+                                        onClicked: {
+                                            const idx = testExprCol.expressions.indexOf(modelData)
+                                            if (idx >= 0) testExprCol.cycleIndex = idx
+                                            testExprCol.triggerExpr(modelData)
+                                        }
                                     }
                                 }
                             }
@@ -1059,7 +1197,7 @@ Window {
                         }
                     }
 
-                    // Pass wheel through to debugScroll when traceList has nothing to scroll or hits a boundary.
+                    // Keep wheel scrolling confined to traceList instead of scrolling debugScroll.
                     MouseArea {
                         anchors.fill: parent
                         acceptedButtons: Qt.NoButton
@@ -1067,14 +1205,10 @@ Window {
                         onWheel: (wheel) => {
                             const dy = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.pixelDelta.y
                             const maxY = Math.max(0, traceList.contentHeight - traceList.height)
-                            const canScrollUp = dy > 0 && traceList.contentY > 0.5
-                            const canScrollDown = dy < 0 && traceList.contentY < maxY - 0.5
-                            if (maxY > 0 && (canScrollUp || canScrollDown)) {
+                            if (maxY > 0) {
                                 traceList.contentY = Math.max(0, Math.min(maxY, traceList.contentY - dy * 0.45))
-                                wheel.accepted = true
-                            } else {
-                                wheel.accepted = false
                             }
+                            wheel.accepted = true
                         }
                     }
                 }
@@ -1168,7 +1302,7 @@ Window {
                         }
                     }
 
-                    // Pass wheel through to debugScroll when poolList has nothing to scroll or hits a boundary.
+                    // Keep wheel scrolling confined to poolList instead of scrolling debugScroll.
                     MouseArea {
                         anchors.fill: parent
                         acceptedButtons: Qt.NoButton
@@ -1176,14 +1310,10 @@ Window {
                         onWheel: (wheel) => {
                             const dy = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.pixelDelta.y
                             const maxY = Math.max(0, poolList.contentHeight - poolList.height)
-                            const canScrollUp = dy > 0 && poolList.contentY > 0.5
-                            const canScrollDown = dy < 0 && poolList.contentY < maxY - 0.5
-                            if (maxY > 0 && (canScrollUp || canScrollDown)) {
+                            if (maxY > 0) {
                                 poolList.contentY = Math.max(0, Math.min(maxY, poolList.contentY - dy * 0.45))
-                                wheel.accepted = true
-                            } else {
-                                wheel.accepted = false
                             }
+                            wheel.accepted = true
                         }
                     }
                 }

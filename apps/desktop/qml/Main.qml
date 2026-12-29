@@ -335,23 +335,25 @@ ApplicationWindow {
                 navVM.navigateToDashboard()
         }
         function onAuthStateChanged() {
-            backendVM.refreshLocalModelStatus()
             if (!authVM.isAdmin && navVM.currentViewIndex === 5)
                 navVM.navigateToDashboard()
             if (authVM.isAuthenticated || authVM.isOfflineGuest) {
                 rootWindow.accountOpen = false
                 rootWindow.settingsOpen = false
                 navVM.navigateToDashboard()
-                rootWindow.syncModelToastsForCurrentState()
+                Qt.callLater(() => {
+                    rootWindow.syncModelToastsForCurrentState()
+                    backendVM.refreshLocalModelStatus()
+                    if (rootWindow.sidebarSection !== "")
+                        achievementsVM.recordTabVisited(rootWindow.sidebarSection)
+                })
             } else {
                 rootWindow.accountOpen = false
                 rootWindow.settingsOpen = false
                 rootWindow.profilePromptToastShown = false
                 rootWindow.dismissModelToasts()
+                Qt.callLater(() => backendVM.refreshLocalModelStatus())
             }
-            backendVM.refreshLocalModelStatus()
-            if (rootWindow.sidebarSection !== "")
-                achievementsVM.recordTabVisited(rootWindow.sidebarSection)
         }
         function onErrorOccurred(error) {
             if (error !== "" && !authVM.isLoginModalOpen)
@@ -669,7 +671,7 @@ ApplicationWindow {
                     null,
                     { dedupeKey: "local_model_ready" }
                 )
-                rootWindow.showAdaptiveProfilePromptToast()
+                Qt.callLater(() => rootWindow.showAdaptiveProfilePromptToast())
             } else if (state === "missing") {
                 rootWindow.showLocalModelMissingToast()
             } else if (state === "error") {
@@ -823,7 +825,7 @@ ApplicationWindow {
                 current: rootWindow.sidebarSection
                 onNavigate: (target) => rootWindow.go(target)
                 onOpenModelSettings: rootWindow.openProfileTab(2)
-                onQuitRequested: rootWindow.close()
+                onQuitRequested: rootWindow.confirmExitOpen = true
             }
 
             // Centered resize handle sitting right inside the gap between Sidebar and contentPanel.
@@ -978,7 +980,14 @@ ApplicationWindow {
     // server does not know yet. Closing sends the delete and waits for the
     // answer (a few seconds at most) so the question does not come back.
     property bool closeAfterDeletes: false
+    property bool confirmExitOpen: false
+    property bool exitConfirmed: false
     onClosing: (close) => {
+        if (!exitConfirmed && !closeAfterDeletes) {
+            close.accepted = false
+            confirmExitOpen = true
+            return
+        }
         if (!closeAfterDeletes && adminVM.sendPendingDeletes()) {
             close.accepted = false
             closeAfterDeletes = true
@@ -988,7 +997,80 @@ ApplicationWindow {
     Timer {
         id: closeAnyway
         interval: 4000
-        onTriggered: rootWindow.close()
+        onTriggered: {
+            rootWindow.exitConfirmed = true
+            rootWindow.close()
+        }
+    }
+
+    // Exit confirmation modal (triggered by Quit button, window close, or Alt+F4).
+    ModalOverlay {
+        open: rootWindow.confirmExitOpen
+        dialogWidth: 440
+        closeOnBackdrop: true
+        onCloseRequested: rootWindow.confirmExitOpen = false
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 16
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 12
+                Rectangle {
+                    Layout.preferredWidth: 38
+                    Layout.preferredHeight: 38
+                    radius: Theme.radiusMd
+                    color: Theme.alpha(Theme.red500, 0.14)
+                    border.width: 1
+                    border.color: Theme.alpha(Theme.red500, 0.3)
+                    Icon {
+                        anchors.centerIn: parent
+                        name: "power"
+                        size: 18
+                        color: Theme.red300
+                    }
+                }
+                AppText {
+                    Layout.fillWidth: true
+                    text: I18n.t("Вийти з Dev Dialogue?", "Exit Dev Dialogue?")
+                    font.pixelSize: Typography.lg
+                    font.weight: Typography.bold
+                }
+            }
+
+            AppText {
+                Layout.fillWidth: true
+                text: I18n.t(
+                    "Локальні сервіси та фонові моделі буде зупинено. Незбережені зміни в поточній сесії можуть бути втрачені.",
+                    "Local services and background models will be stopped. Any unsaved changes in your current session may be lost."
+                )
+                color: Theme.zinc300
+                font.pixelSize: Typography.sm
+                lineHeight: Typography.leadingRelaxed
+                wrapMode: Text.WordWrap
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 10
+                Item { Layout.fillWidth: true }
+                TactileButton {
+                    variant: "secondary"
+                    text: I18n.t("Скасувати", "Cancel")
+                    onClicked: rootWindow.confirmExitOpen = false
+                }
+                TactileButton {
+                    variant: "danger"
+                    text: I18n.t("Вийти", "Exit")
+                    onClicked: {
+                        rootWindow.confirmExitOpen = false
+                        rootWindow.exitConfirmed = true
+                        rootWindow.close()
+                    }
+                }
+            }
+        }
     }
 
     LocalModelOverlay {

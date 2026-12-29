@@ -830,7 +830,7 @@ void ChatViewModel::cycleAvatarSoundEffect() {
   for (int i = 0; i < list.size(); ++i) {
     if (list.at(i).toMap().value(QStringLiteral("id")).toString() ==
         m_avatarSoundEffect) {
-      idx = (i + 1) % list.size();
+      idx = (i + 1) % static_cast<int>(list.size());
       break;
     }
   }
@@ -902,6 +902,15 @@ void ChatViewModel::triggerTestEmotion(const QString &emotion) {
     m_avatarEmotion = clean;
     emit avatarEmotionChanged();
   }
+  if (clean == QLatin1String("speaking")) {
+    // ~15 words drives roughly 5 seconds of lip-sync speech animation.
+    emit avatarSpeakRequested(
+        QStringLiteral("Tell me about a challenging technical problem you "
+                       "solved recently and how you debugged it."),
+        QStringLiteral("neutral"), {}, QJsonArray());
+    return;
+  }
+  emit avatarSpeechStopRequested();
   const QString clip = clean.left(1).toUpper() + clean.mid(1);
   emit avatarReactRequested(clean, {clip}, QJsonArray());
 }
