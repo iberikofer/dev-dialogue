@@ -5,7 +5,7 @@ import { ArrowUpRight, ArrowUp, Download, ChevronDown, ChevronLeft, ChevronRight
 import type { ReleaseAssetItem, ReleaseVersionItem } from '@/app/api/releases/route';
 import { STUDIO_INTENTS, StudioIntentId } from './types';
 import { getLocalizedIntent, STUDIO_UI_COPY, StudioLocale } from './i18n';
-import { mountApartmentStudio, StudioAnchorProjection, StudioSceneController } from './apartmentScene';
+import { mountApartmentStudio, StudioAnchorProjection, StudioLoadStage, StudioSceneController } from './apartmentScene';
 
 function formatReleaseDate(iso: string, dateLocale: string): string {
   try {
@@ -90,7 +90,13 @@ export const StudioSceneCanvas: React.FC = () => {
   const [activeIntent, setActiveIntent] = useState<StudioIntentId>('overview');
   const [openFaqIndex, setOpenFaqIndex] = useState(0);
   const [openFeatureId, setOpenFeatureId] = useState<string>('interview');
-  const [loadProgress, setLoadProgress] = useState(14);
+  const [loadProgress, setLoadProgress] = useState(0);
+  const [loadStage, setLoadStage] = useState<StudioLoadStage>('ibl');
+  const loaderTargetProgressRef = useRef(12);
+  const loaderDisplayProgressRef = useRef(0);
+  const sceneFinishedRef = useRef(false);
+  const revealTriggeredRef = useRef(false);
+  const [isFirstVisit, setIsFirstVisit] = useState(true);
   const [sceneReady, setSceneReady] = useState(false);
   const [preloaderGone, setPreloaderGone] = useState(false);
   const [showLightsHint, setShowLightsHint] = useState(false);
@@ -342,7 +348,14 @@ export const StudioSceneCanvas: React.FC = () => {
       if (saved === 'en' || saved === 'uk') {
         localeRef.current = saved;
         setLocale(saved);
+      } else {
+        const sysLang = (navigator.language || 'uk').toLowerCase();
+        const detected: StudioLocale = sysLang.startsWith('uk') ? 'uk' : 'en';
+        localeRef.current = detected;
+        setLocale(detected);
       }
+      const visited = window.localStorage.getItem('dd_studio_visited') === '1';
+      setIsFirstVisit(!visited);
       const savedLights = window.localStorage.getItem('dd_studio_lights_on');
       const lightsOn = savedLights === 'true';
       initialLightsOnRef.current = lightsOn;
@@ -875,11 +888,59 @@ export const StudioSceneCanvas: React.FC = () => {
     window.addEventListener('resize', handleResize);
     window.addEventListener('keydown', handleKeyDown);
 
+    // Smoothly interpolate displayed progress bar so cached/fast loads glide evenly instead of jumping to 88%/100%.
+    loaderTargetProgressRef.current = 12;
+    loaderDisplayProgressRef.current = 0;
+    sceneFinishedRef.current = false;
+    revealTriggeredRef.current = false;
+    let loaderProgressRaf = 0;
+    let lastProgressTs = performance.now();
+
+    const triggerFastReveal = () => {
+      if (disposed || revealTriggeredRef.current) return;
+      revealTriggeredRef.current = true;
+      revealTimer = window.setTimeout(() => {
+        if (disposed) return;
+        setSceneReady(true);
+        unmountTimer = window.setTimeout(() => {
+          if (disposed) return;
+          setPreloaderGone(true);
+          controllerRef.current?.onLoaderHidden();
+        }, 520);
+      }, 60);
+    };
+
+    const tickProgress = (ts: number) => {
+      if (disposed || revealTriggeredRef.current) return;
+      const dt = Math.min(0.05, Math.max(0.001, (ts - lastProgressTs) / 1000));
+      lastProgressTs = ts;
+      const target = loaderTargetProgressRef.current;
+      const cur = loaderDisplayProgressRef.current;
+      if (cur < target) {
+        // Gentle capped speed so the bar always fills fluidly even if the scene finishes in <200ms
+        const maxStep = sceneFinishedRef.current ? 115 * dt : 70 * dt;
+        const easedStep = Math.max(12 * dt, (target - cur) * 6.5 * dt);
+        const next = Math.min(target, cur + Math.min(maxStep, easedStep));
+        loaderDisplayProgressRef.current = next;
+        const rounded = Math.round(next);
+        setLoadProgress((prev) => (prev === rounded ? prev : rounded));
+      }
+      if (sceneFinishedRef.current && loaderDisplayProgressRef.current >= 99.6) {
+        loaderDisplayProgressRef.current = 100;
+        setLoadProgress(100);
+        setLoadStage('ready');
+        triggerFastReveal();
+        return;
+      }
+      loaderProgressRaf = window.requestAnimationFrame(tickProgress);
+    };
+    loaderProgressRaf = window.requestAnimationFrame(tickProgress);
+
     const fallbackTimer = window.setTimeout(() => {
-      setLoadProgress(100);
-      setSceneReady(true);
-      unmountTimer = window.setTimeout(() => setPreloaderGone(true), 650);
-    }, 6000);
+      loaderTargetProgressRef.current = 100;
+      sceneFinishedRef.current = true;
+      setLoadStage('ready');
+    }, 18000);
 
     // Defer heavy synchronous 3D scene construction by 2 frames so the preloader paints & animates smoothly first.
     raf1 = window.requestAnimationFrame(() => {
@@ -1230,15 +1291,18 @@ export const StudioSceneCanvas: React.FC = () => {
               }
             }
           },
-          onLoadProgress: (pct) => {
-            setLoadProgress((prev) => Math.max(prev, pct));
+          onLoadProgress: (pct, stage) => {
+            loaderTargetProgressRef.current = Math.max(loaderTargetProgressRef.current, pct);
+            if (stage) setLoadStage(stage);
           },
           onReady: () => {
-            setLoadProgress(100);
-            revealTimer = window.setTimeout(() => {
-              setSceneReady(true);
-              unmountTimer = window.setTimeout(() => setPreloaderGone(true), 650);
-            }, 220);
+            loaderTargetProgressRef.current = 100;
+            sceneFinishedRef.current = true;
+            try {
+              window.localStorage.setItem('dd_studio_visited', '1');
+            } catch {
+              // Ignore storage errors
+            }
           },
         });
         controller = mounted;
@@ -1298,6 +1362,7 @@ export const StudioSceneCanvas: React.FC = () => {
       window.cancelAnimationFrame(raf1);
       window.cancelAnimationFrame(raf2);
       window.cancelAnimationFrame(progressRaf);
+      window.cancelAnimationFrame(loaderProgressRaf);
       window.removeEventListener('pointermove', handlePointerMove);
       document.removeEventListener('pointerleave', handlePointerLeave);
       window.removeEventListener('wheel', handleWheel);
@@ -1369,13 +1434,19 @@ export const StudioSceneCanvas: React.FC = () => {
 
   return (
     <div className="relative w-full overflow-x-hidden max-[900px]:h-screen max-[900px]:overflow-hidden bg-[#090d14]">
-      {/* Minimal Studio Preloader (clean visual pulse, no technical loading text) */}
+      {/* Minimal Studio Preloader with smooth dissolve into the twilight room */}
       {!preloaderGone && (
         <div
           aria-live="polite"
-          className={`fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#080b12] transition-all duration-700 ease-out ${
-            sceneReady ? 'pointer-events-none opacity-0 scale-[1.02]' : 'opacity-100 scale-100'
+          className={`fixed inset-0 z-50 flex flex-col items-center justify-center transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            sceneReady
+              ? 'pointer-events-none opacity-0 scale-[1.03]'
+              : 'opacity-100 scale-100'
           }`}
+          style={{
+            background:
+              'radial-gradient(circle at 50% 48%, #0b101b 0%, #090d14 55%, #06090f 100%)',
+          }}
         >
           <div
             aria-hidden="true"
@@ -1387,61 +1458,14 @@ export const StudioSceneCanvas: React.FC = () => {
           />
 
           <div className="relative flex flex-col items-center gap-5">
-            <style>{`
-              @keyframes ddBlueLayerFade {
-                0%, 100% { opacity: 0; }
-                50% { opacity: 1; }
-              }
-              @keyframes ddBadgePulse {
-                0%, 100% { transform: scale(1); }
-                50% { transform: scale(1.06); }
-              }
-              @keyframes ddBorderSpin {
-                from { transform: rotate(0deg); }
-                to { transform: rotate(360deg); }
-              }
-            `}</style>
             <div className="flex items-center gap-3.5">
-              <div
-                className="relative flex h-11 w-11 items-center justify-center rounded-xl p-[1.5px]"
-                style={{ animation: 'ddBadgePulse 2.8s ease-in-out infinite', willChange: 'transform' }}
-              >
-                {/* GPU-composited yellow -> blue ambient glow */}
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute -inset-1 rounded-2xl bg-amber-400/20 blur-sm"
-                />
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute -inset-1 rounded-2xl bg-sky-400/25 blur-sm"
-                  style={{ animation: 'ddBlueLayerFade 2.8s ease-in-out infinite', willChange: 'opacity' }}
-                />
-
-                {/* Animated rotating yellow/blue border */}
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 overflow-hidden rounded-xl"
-                >
-                  <span
-                    className="absolute -inset-4 bg-[conic-gradient(from_0deg,rgba(251,191,36,0.9),rgba(56,189,248,0.95),rgba(253,224,71,0.85),rgba(59,130,246,0.95),rgba(251,191,36,0.9))]"
-                    style={{ animation: 'ddBorderSpin 3.6s linear infinite', willChange: 'transform' }}
-                  />
-                </span>
-
-                {/* Inner badge surface with smooth yellow -> blue wash */}
-                <div className="relative flex h-full w-full items-center justify-center overflow-hidden rounded-[10.5px] bg-[#0b101a] font-mono text-sm font-bold">
-                  <span
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 bg-gradient-to-br from-amber-400/30 via-amber-500/15 to-amber-300/25"
-                  />
-                  <span
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 bg-gradient-to-br from-sky-400/35 via-cyan-400/20 to-blue-500/35"
-                    style={{ animation: 'ddBlueLayerFade 2.8s ease-in-out infinite', willChange: 'opacity' }}
-                  />
-                  <span className="relative z-10 text-amber-200">&gt;_</span>
-                </div>
-              </div>
+              <img
+                src="/logo.png"
+                alt="Dev Dialogue"
+                width={44}
+                height={44}
+                className="h-11 w-11 rounded-xl object-contain"
+              />
               <span className="text-xl font-semibold tracking-tight text-zinc-100">
                 Dev Dialogue
               </span>
@@ -1449,12 +1473,19 @@ export const StudioSceneCanvas: React.FC = () => {
 
             <div className="h-[2px] w-48 overflow-hidden rounded-full bg-white/[0.08]">
               <div
-                className="h-full rounded-full bg-gradient-to-r from-sky-400 via-amber-300 to-amber-400 transition-all duration-300 ease-out"
+                className="h-full rounded-full bg-gradient-to-r from-sky-400 via-amber-300 to-amber-400"
                 style={{ width: `${loadProgress}%` }}
               />
             </div>
 
-            <span className="text-xs text-zinc-400/80">{ui.loading}</span>
+            <div className="flex flex-col items-center gap-2 text-center">
+              <span className="font-mono text-[11px] font-medium text-amber-300/90">
+                {ui.loadingStages[loadStage]} · {loadProgress}%
+              </span>
+              <p className="max-w-[340px] px-4 text-xs leading-relaxed text-zinc-400/90">
+                {isFirstVisit ? ui.loadingFirstVisit : ui.loadingReturnVisit}
+              </p>
+            </div>
           </div>
         </div>
       )}
@@ -2078,7 +2109,7 @@ export const StudioSceneCanvas: React.FC = () => {
             >
               <span
                 className={`pointer-events-none absolute right-full top-1/2 mr-1 -translate-y-1/2 whitespace-nowrap rounded-full border px-2.5 py-0.5 md:px-3 md:py-1 text-[11px] md:text-xs font-medium transition-all duration-200 ${
-                  isActive
+                  isActive && focusedAuthorIdx === null
                     ? 'translate-x-0 opacity-100 border-white/[0.14] bg-[#0b101a]/92 text-zinc-100 shadow-lg'
                     : 'translate-x-2 opacity-0 border-white/[0.1] bg-[#0b101a]/88 text-zinc-300 group-hover:translate-x-0 group-hover:opacity-100'
                 }`}
@@ -2157,7 +2188,11 @@ export const StudioSceneCanvas: React.FC = () => {
         aria-label={ui.navAria}
         className="fixed inset-x-3 bottom-3.5 z-30 flex flex-col items-center min-[374px]:inset-x-auto min-[374px]:left-1/2 min-[374px]:-translate-x-1/2 min-[901px]:hidden"
       >
-        <div className="pointer-events-none relative z-20 -mb-[1px] flex items-end justify-center max-[373px]:mb-1.5">
+        <div
+          className={`pointer-events-none relative z-20 -mb-[1px] flex items-end justify-center max-[373px]:mb-1.5 transition-all duration-200 ${
+            focusedAuthorIdx !== null ? 'opacity-0 translate-y-1' : 'opacity-100 translate-y-0'
+          }`}
+        >
           {/* Left concave fillet (opaque #151e2e covers the tab's vertical border and aligns 1:1 with dot-bar border-t) */}
           <svg
             aria-hidden="true"
@@ -2703,12 +2738,12 @@ export const StudioSceneCanvas: React.FC = () => {
         </div>
       )}
 
-      {/* Zero-Lag, Zero-Re-Render Floating Cursor Micro-Cue (no backdrop-blur over WebGL) */}
+      {/* Floating Cursor Micro-Cue with frosted blur backdrop (fixed invalid /94 opacity class) */}
       <div
         ref={hoverPillRef}
         aria-hidden="true"
         style={{ opacity: 0 }}
-        className="pointer-events-none fixed left-0 top-0 z-40 hidden md:flex items-center gap-1.5 rounded-full border border-white/[0.16] bg-[#0a0f18]/94 px-2.5 py-1 text-[11px] font-medium text-zinc-100 shadow-lg will-change-transform transition-opacity duration-150"
+        className="pointer-events-none fixed left-0 top-0 z-40 hidden md:flex items-center gap-1.5 rounded-full border border-white/20 bg-[#0a0f18]/80 px-3 py-1 text-[11px] font-medium text-zinc-100 shadow-xl backdrop-blur-md will-change-transform transition-opacity duration-150"
       >
         <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
         <span ref={hoverPillLabelRef} />
