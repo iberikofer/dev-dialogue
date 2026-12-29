@@ -10,7 +10,7 @@ AppPage {
     id: page
 
     active: StackLayout.isCurrentItem
-    scrollable: true
+    scrollable: false
     title: I18n.t("Бібліотека", "Library")
     subtitle: libraryVM.savedOnly
         ? I18n.t("Збережені посилання з усіх напрямів.", "Links you saved, across all directions.")
@@ -40,6 +40,7 @@ AppPage {
             return
         switching = true
         materials.opacity = 0
+        materialsScroller.contentY = 0
         libraryVM.savedOnly = savedOnly
         libraryVM.direction = direction
         libraryVM.topicId = topicId
@@ -153,96 +154,120 @@ AppPage {
         }
     ]
 
-    SegmentedControl {
-        visible: !libraryVM.savedOnly
+    ColumnLayout {
         Layout.fillWidth: true
-        model: page.directionModel
-        currentValue: libraryVM.direction
-        onActivated: (value) => page.show(false, value, value === libraryVM.direction ? libraryVM.topicId : "")
-    }
-
-    SelectBox {
-        visible: page.narrow && !libraryVM.savedOnly
-        Layout.fillWidth: true
-        model: [{ value: "", label: page.allTopicsLabel }].concat(
-            libraryVM.topics.map(topic => ({ value: topic.id, label: topic.title })))
-        currentIndex: libraryVM.topics.findIndex(topic => topic.id === libraryVM.topicId) + 1
-        Accessible.name: I18n.t("Тема", "Topic")
-        onActivated: page.show(false, libraryVM.direction, currentValue)
-    }
-
-    RowLayout {
-        Layout.fillWidth: true
+        Layout.fillHeight: true
         spacing: 16
 
-        // ------------------------------------------------------- Topic list
-        DarkCard {
-            visible: !page.narrow && !libraryVM.savedOnly
-            Layout.preferredWidth: 280
-            Layout.alignment: Qt.AlignTop
-            padding: 8
+        SegmentedControl {
+            visible: !libraryVM.savedOnly
+            Layout.fillWidth: true
+            model: page.directionModel
+            currentValue: libraryVM.direction
+            onActivated: (value) => page.show(false, value, value === libraryVM.direction ? libraryVM.topicId : "")
+        }
 
-            Item {
-                anchors.left: parent.left
-                anchors.right: parent.right
-                implicitHeight: topicColumn.implicitHeight
+        SelectBox {
+            visible: page.narrow && !libraryVM.savedOnly
+            Layout.fillWidth: true
+            model: [{ value: "", label: page.allTopicsLabel }].concat(
+                libraryVM.topics.map(topic => ({ value: topic.id, label: topic.title })))
+            currentIndex: libraryVM.topics.findIndex(topic => topic.id === libraryVM.topicId) + 1
+            Accessible.name: I18n.t("Тема", "Topic")
+            onActivated: page.show(false, libraryVM.direction, currentValue)
+        }
 
-                Column {
-                    id: topicColumn
-                    width: parent.width
-                    spacing: 4
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            spacing: 16
 
-                    TopicButton {
-                        topicId: ""
-                        label: page.allTopicsLabel
-                        detail: I18n.t("Тем: %1", "%1 topics").arg(libraryVM.topics.length)
-                    }
-                    Repeater {
-                        model: libraryVM.topics
-                        TopicButton {
-                            required property var modelData
-                            topicId: modelData.id
-                            label: modelData.title
-                            detail: modelData.category
+            // --------------------------------------------------- Topic list (sticky, stretched to bottom)
+            DarkCard {
+                visible: !page.narrow && !libraryVM.savedOnly
+                Layout.preferredWidth: 280
+                Layout.fillHeight: true
+                padding: 8
+
+                Flickable {
+                    anchors.fill: parent
+                    clip: true
+                    contentWidth: width
+                    contentHeight: topicContainer.height
+                    boundsBehavior: Flickable.StopAtBounds
+                    ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+                    Item {
+                        id: topicContainer
+                        width: parent.width
+                        height: topicColumn.implicitHeight
+
+                        Column {
+                            id: topicColumn
+                            width: parent.width
+                            spacing: 4
+
+                            TopicButton {
+                                topicId: ""
+                                label: page.allTopicsLabel
+                                detail: I18n.t("Тем: %1", "%1 topics").arg(libraryVM.topics.length)
+                            }
+                            Repeater {
+                                model: libraryVM.topics
+                                TopicButton {
+                                    required property var modelData
+                                    topicId: modelData.id
+                                    label: modelData.title
+                                    detail: modelData.category
+                                }
+                            }
+                        }
+
+                        // Bar on the card edge next to the selected topic, as in Sidebar.
+                        Rectangle {
+                            property real target: page.activeTopic ? page.activeTopic.y + (page.activeTopic.height - height) / 2 : 0
+                            x: -8
+                            // Stays on the card when the next direction has a shorter list.
+                            y: Math.min(target, parent.height - height)
+                            width: 3
+                            height: 20
+                            radius: 2
+                            color: Theme.blue400
+                            visible: page.activeTopic !== null
+                            Behavior on target {
+                                enabled: page.switching
+                                NumberAnimation { duration: 220; easing.type: Easing.OutCubic }
+                            }
+
+                            SoftGlow {
+                                anchors.fill: parent
+                                color: Theme.blue400
+                                radius: 2
+                                blur: 10
+                                offsetY: 0
+                                strength: 0.9
+                            }
                         }
                     }
                 }
-
-                // Bar on the card edge next to the selected topic, as in Sidebar.
-                Rectangle {
-                    property real target: page.activeTopic ? page.activeTopic.y + (page.activeTopic.height - height) / 2 : 0
-                    x: -8
-                    // Stays on the card when the next direction has a shorter list.
-                    y: Math.min(target, parent.height - height)
-                    width: 3
-                    height: 20
-                    radius: 2
-                    color: Theme.blue400
-                    visible: page.activeTopic !== null
-                    Behavior on target {
-                        enabled: page.switching
-                        NumberAnimation { duration: 220; easing.type: Easing.OutCubic }
-                    }
-
-                    SoftGlow {
-                        anchors.fill: parent
-                        color: Theme.blue400
-                        radius: 2
-                        blur: 10
-                        offsetY: 0
-                        strength: 0.9
-                    }
-                }
             }
-        }
 
-        // -------------------------------------------------------- Materials
-        ColumnLayout {
-            id: materials
-            Layout.fillWidth: true
-            Layout.alignment: Qt.AlignTop
-            spacing: 12
-            transform: Translate { id: materialsShift }
+            // ---------------------------------------------------- Materials (independently scrollable)
+            Flickable {
+                id: materialsScroller
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                contentWidth: width
+                contentHeight: materials.implicitHeight + 8
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+                ColumnLayout {
+                    id: materials
+                    width: parent.width
+                    spacing: 12
+                    transform: Translate { id: materialsShift }
 
             // Nothing saved yet
             DarkCard {
@@ -336,6 +361,8 @@ AppPage {
                     }
                 }
             }
+            }
         }
     }
+}
 }
