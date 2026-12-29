@@ -127,17 +127,24 @@ QString LocalStore::storagePathForProfile(const QString& baseDir, const QString&
     return QDir(effectiveBase).filePath(QStringLiteral("profiles/") + fileName);
 }
 
-void LocalStore::setProfileKey(const QString& profileKey) {
+void LocalStore::setProfileKey(const QString& profileKey, bool resetData) {
     const QString normalized = profileKey.trimmed().isEmpty()
                                    ? QStringLiteral("guest")
                                    : profileKey.trimmed();
     const QString nextPath = storagePathForProfile(m_baseDir, normalized);
-    if (m_profileKey == normalized && m_filePath == nextPath) {
+    if (!resetData && m_profileKey == normalized && m_filePath == nextPath) {
         return;
     }
     m_profileKey = normalized;
     m_filePath = nextPath;
-    load();
+    if (resetData) {
+        resetToDefaults();
+        if (!m_filePath.isEmpty() && QFile::exists(m_filePath)) {
+            QFile::remove(m_filePath);
+        }
+    } else {
+        load();
+    }
     emit profileChanged();
     emit storeChanged();
 }

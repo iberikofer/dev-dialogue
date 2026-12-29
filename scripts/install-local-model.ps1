@@ -66,12 +66,26 @@ function Install-OrUpdateOllama {
         }
         Start-Sleep -Milliseconds 300
     }
+    Disable-OllamaAutoStart
     Remove-Item $installerPath -Force -ErrorAction SilentlyContinue
     $exe = Find-OllamaExe
     if (-not $exe) {
         throw "Ollama was installed, but ollama.exe could not be located."
     }
     return $exe
+}
+
+function Disable-OllamaAutoStart {
+    $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+    if (Test-Path $runKey) {
+        Remove-ItemProperty -Path $runKey -Name 'Ollama' -ErrorAction SilentlyContinue
+    }
+    if ($env:APPDATA) {
+        $startupLnk = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Startup\Ollama.lnk'
+        if (Test-Path $startupLnk) {
+            Remove-Item -Path $startupLnk -Force -ErrorAction SilentlyContinue
+        }
+    }
 }
 
 function Ensure-OllamaServing {
@@ -95,6 +109,9 @@ Write-Host "== Dev Dialogue: Local AI Model Setup ($Model) =="
 $ollama = Find-OllamaExe
 if (-not $ollama) {
     $ollama = Install-OrUpdateOllama
+}
+else {
+    Disable-OllamaAutoStart
 }
 
 Ensure-OllamaServing -OllamaExe $ollama -Url $OllamaUrl

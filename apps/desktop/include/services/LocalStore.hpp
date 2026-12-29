@@ -33,7 +33,7 @@ public:
     static QString storagePathForProfile(const QString& baseDir, const QString& profileKey);
 
     QString profileKey() const { return m_profileKey; }
-    void setProfileKey(const QString& profileKey);
+    void setProfileKey(const QString& profileKey, bool resetData = false);
     // Clears all persisted learning/achievement state for the active profile (used for fresh demo sessions).
     void clearCurrentProfileData();
 
